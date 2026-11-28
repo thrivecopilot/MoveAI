@@ -83,6 +83,9 @@ enum AID {
         static let healthCard = "Profile.HealthCard"
         static let quickStatsCard = "Profile.QuickStatsCard"
         static let settingsCard = "Profile.SettingsCard"
+        static let accountCard = "Profile.AccountCard"
+        static let signOutButton = "Profile.SignOutButton"
+        static let deleteAccountButton = "Profile.DeleteAccountButton"
     }
 
     // MARK: - Movement Selection
@@ -91,6 +94,15 @@ enum AID {
         static let modePicker = "MovementSelection.ModePicker"
         static let grid = "MovementSelection.Grid"
         static let card = "MovementSelection.Card"
+    }
+
+    // MARK: - Muay Thai Technique Selection
+    enum MuayThai {
+        static let root = "MuayThai.TechniqueSelection"
+        static let modePicker = "MuayThai.ModePicker"
+        static let stancePicker = "MuayThai.StancePicker"
+        static let continueButton = "MuayThai.ContinueButton"
+        static let techniqueRow = "MuayThai.TechniqueRow"
     }
 
     // MARK: - Onboarding

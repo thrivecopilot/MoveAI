@@ -81,13 +81,7 @@ class HealthManager: ObservableObject {
         let weightStatus = healthStore.authorizationStatus(for: HKObjectType.quantityType(forIdentifier: .bodyMass)!)
         let dateOfBirthStatus = healthStore.authorizationStatus(for: HKObjectType.characteristicType(forIdentifier: .dateOfBirth)!)
         
-        // Debug logging to help troubleshoot permission issues
-        print("HealthKit Permission Status:")
-        print("  Workout: \(workoutStatus.rawValue) (\(workoutStatus))")
-        print("  Heart Rate: \(heartRateStatus.rawValue) (\(heartRateStatus))")
-        print("  Height: \(heightStatus.rawValue) (\(heightStatus))")
-        print("  Weight: \(weightStatus.rawValue) (\(weightStatus))")
-        print("  Date of Birth: \(dateOfBirthStatus.rawValue) (\(dateOfBirthStatus))")
+        Log.health.debug("HealthKit permissions: workout=\(workoutStatus.rawValue), heartRate=\(heartRateStatus.rawValue), height=\(heightStatus.rawValue), weight=\(weightStatus.rawValue), dob=\(dateOfBirthStatus.rawValue)")
         
         // For read permissions, we need .sharingAuthorized status
         let hasWorkoutPermission = workoutStatus == .sharingAuthorized
@@ -108,7 +102,7 @@ class HealthManager: ObservableObject {
                               dateOfBirthStatus == .notDetermined
         
         if allNotDetermined {
-            print("All permissions are .notDetermined - user may have dismissed the dialog without responding")
+            Log.health.debug("All HealthKit permissions are notDetermined")
         }
         
         // Check for denied permissions
@@ -119,10 +113,10 @@ class HealthManager: ObservableObject {
                        dateOfBirthStatus == .sharingDenied
         
         if anyDenied {
-            print("Some permissions were denied by the user")
+            Log.health.info("Some HealthKit permissions were denied by the user")
         }
         
-        print("  Overall: \(hasPermissions)")
+        Log.health.debug("HealthKit overall hasPermissions=\(self.hasPermissions)")
     }
 }
 

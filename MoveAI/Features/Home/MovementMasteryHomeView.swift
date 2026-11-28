@@ -100,12 +100,14 @@ struct MovementMasteryHomeView: View {
             }
         }
         .sheet(isPresented: $showingMuayThaiTechniqueSelection, onDismiss: {
-            if !didConfirmMuayThaiTechniqueSelection {
+            if didConfirmMuayThaiTechniqueSelection {
+                didConfirmMuayThaiTechniqueSelection = false
+                showingActionSheet = true
+            } else {
                 selectedMovement = nil
                 selectedMuayThaiTechnique = nil
                 selectedFightStance = nil
             }
-            didConfirmMuayThaiTechniqueSelection = false
         }) {
             MuayThaiTechniqueSelectionView { technique, stance in
                 selectedMovement = .muayThai
@@ -113,7 +115,6 @@ struct MovementMasteryHomeView: View {
                 selectedFightStance = stance
                 didConfirmMuayThaiTechniqueSelection = true
                 showingMuayThaiTechniqueSelection = false
-                showingActionSheet = true
             }
         }
         .confirmationDialog("Choose Option", isPresented: $showingActionSheet, presenting: selectedMovement) { movement in

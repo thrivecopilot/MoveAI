@@ -34,7 +34,7 @@ struct MainTabView: View {
 
     var body: some View {
         TabView(selection: $selectedTab) {
-            MovementMasteryHomeView()
+            MovementMasteryHomeView(sessionManager: sessionManager)
                 .environmentObject(sessionManager)
                 .environmentObject(cameraService)
                 .environmentObject(tabBarVisibility)
@@ -67,8 +67,13 @@ private struct CustomTabBar: View {
     @Environment(\.colorScheme) private var colorScheme
     @Binding var selectedTab: MainTab
 
-    private let activeColor = Color.white
-    private let inactiveColor = Color.white.opacity(0.48)
+    private var activeColor: Color {
+        colorScheme == .dark ? .white : .primary
+    }
+
+    private var inactiveColor: Color {
+        colorScheme == .dark ? Color.white.opacity(0.48) : Color.secondary.opacity(0.75)
+    }
 
     var body: some View {
         VStack(spacing: 0) {

@@ -10,7 +10,8 @@ PROJECT="$ROOT_DIR/MoveAI.xcodeproj"
 #
 #   --only session-history   Run only testSessionHistoryScreenshots (12 PNGs)
 #   --only video-review      Run only testVideoReviewScreenshots   ( 9 PNGs)
-#   (omitted)                Run all ScreenshotTests               (21 PNGs)
+#   --only muay-thai         Run only testMuayThaiScreenshots      ( 3 PNGs)
+#   (omitted)                Run all ScreenshotTests               (24 PNGs)
 #
 #   --keep-previous          Don't delete previous screenshot folders
 # ---------------------------------------------------------------------------
@@ -30,7 +31,7 @@ while [[ $# -gt 0 ]]; do
       ;;
     *)
       echo "Unknown option: $1" >&2
-      echo "Usage: capture_screenshots.sh [--only session-history|video-review] [--keep-previous]" >&2
+      echo "Usage: capture_screenshots.sh [--only session-history|video-review|muay-thai] [--keep-previous]" >&2
       exit 1
       ;;
   esac
@@ -42,9 +43,10 @@ case "$ONLY_FILTER" in
   "")                TEST_TARGET="MoveAIUITests/ScreenshotTests" ;;
   session-history)   TEST_TARGET="MoveAIUITests/ScreenshotTests/testSessionHistoryScreenshots" ;;
   video-review)      TEST_TARGET="MoveAIUITests/ScreenshotTests/testVideoReviewScreenshots" ;;
+  muay-thai)         TEST_TARGET="MoveAIUITests/ScreenshotTests/testMuayThaiScreenshots" ;;
   *)
     echo "Unknown --only filter: $ONLY_FILTER" >&2
-    echo "Valid values: session-history, video-review" >&2
+    echo "Valid values: session-history, video-review, muay-thai" >&2
     exit 1
     ;;
 esac
@@ -156,6 +158,8 @@ log "Results will be saved to: $OUTPUT_DIR"
 log "xcresult bundle (temp): $RESULT_BUNDLE_TMP"
 
 set +e
+# Screenshot attachments are .deleteOnSuccess unless the test runner sees this flag.
+export TEST_RUNNER_MOVEAI_KEEP_UI_SCREENSHOTS=1
 xcodebuild test \
   -project "$PROJECT" \
   -scheme "$SCHEME" \
