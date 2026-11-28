@@ -173,6 +173,12 @@ enum TrendsInsightsEngine {
     private static let warningWeight = 1.0
     private static let criticalWeight = 2.0
     private static let lookbackRecencyWeights: [Double] = [1.00, 0.85, 0.70, 0.55, 0.40]
+    private static let nonActionableCaptureIssueKinds: Set<MovementIssueKind> = [
+        .squatCameraAngleLimited,
+        .muayThaiCaptureQualityLimited,
+        .muayThaiAnalysisCoverageLimited,
+        .runningCaptureQualityLimited,
+    ]
 
     private struct IssueAccumulator {
         let kind: MovementIssueKind
@@ -212,6 +218,7 @@ enum TrendsInsightsEngine {
             for item in feedback {
                 guard item.severity == .warning || item.severity == .critical else { continue }
                 guard let kind = MovementIssueResolver.resolve(for: item) else { continue }
+                guard !nonActionableCaptureIssueKinds.contains(kind) else { continue }
 
                 let severityWeight = severityWeight(for: item.severity)
                 perSessionBurden[sessionIndex] += severityWeight
@@ -385,6 +392,7 @@ enum TrendsInsightsEngine {
                 for item in feedback {
                     guard item.severity == .warning || item.severity == .critical else { continue }
                     guard let kind = MovementIssueResolver.resolve(for: item) else { continue }
+                    guard !nonActionableCaptureIssueKinds.contains(kind) else { continue }
                     guard TrendsMappings.dimensions(for: kind).contains(dimension) else { continue }
 
                     let weight = severityWeight(for: item.severity)

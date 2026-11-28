@@ -14,7 +14,8 @@ enum AnalysisSummaryBuilder {
         reps: [SquatRep]?,
         depthMetrics: [DepthAnalysis]?,
         attemptsCount: Int? = nil,
-        attemptsNeedingAttention: Int? = nil
+        attemptsNeedingAttention: Int? = nil,
+        judgeDepth: Bool = true
     ) -> AnalysisSummary? {
         switch movementType {
         case .muayThai:
@@ -29,29 +30,49 @@ enum AnalysisSummaryBuilder {
             return buildRepSummary(
                 feedback: feedback,
                 reps: reps,
-                depthMetrics: depthMetrics
+                depthMetrics: depthMetrics,
+                judgeDepth: judgeDepth
             )
         }
     }
 
     static func buildLegacy(from result: AnalysisResult) -> AnalysisSummary? {
         if let summary = result.analysisSummary {
+            // Reconcile previously persisted front-view squat summaries that marked
+            // clean reps as needing attention from unjudged depth metrics even though
+            // score was 100 and no warnings were emitted.
+            if summary.unitKind == .rep,
+               let reps = result.reps, !reps.isEmpty,
+               summary.warningEvents == 0,
+               summary.unitsNeedingAttention > 0,
+               result.score >= 99.5,
+               reps.allSatisfy(\.isFullRep) {
+                return buildRepSummary(
+                    feedback: result.feedback,
+                    reps: reps,
+                    depthMetrics: result.depthMetrics,
+                    judgeDepth: false
+                )
+            }
             return summary
         }
 
         return buildRepSummary(
             feedback: result.feedback,
             reps: result.reps,
-            depthMetrics: result.depthMetrics
+            depthMetrics: result.depthMetrics,
+            judgeDepth: true
         )
     }
 
     private static func buildRepSummary(
         feedback: [FormFeedback],
         reps: [SquatRep]?,
-        depthMetrics: [DepthAnalysis]?
+        depthMetrics: [DepthAnalysis]?,
+        judgeDepth: Bool
     ) -> AnalysisSummary? {
-        let warningEvents = warningFeedback(from: feedback).count
+        let warnings = warningFeedback(from: feedback)
+        let warningEvents = warnings.count
 
         if let reps, !reps.isEmpty {
             let depthByRep: [Int: [DepthAnalysis]] = Dictionary(
@@ -61,16 +82,22 @@ enum AnalysisSummaryBuilder {
                 },
                 by: { $0.repNumber! }
             )
+            let warningRepNumbers = Set(warnings.compactMap(\.repNumber))
 
             var unitsNeedingAttention = 0
             for rep in reps {
                 var reachedProperDepth = true
-                if let repDepthMetrics = depthByRep[rep.repNumber],
-                   let deepestPoint = repDepthMetrics.max(by: { $0.depthPercentage < $1.depthPercentage }) {
-                    reachedProperDepth = deepestPoint.isAtDepth
+                if judgeDepth, let repDepthMetrics = depthByRep[rep.repNumber] {
+                    // Match SquatAnalyzer's exact depth rule: a rep reached depth if
+                    // any of its frames did, otherwise fall back to its deepest frame.
+                    if let deepestPoint = repDepthMetrics.first(where: { $0.isAtDepth })
+                        ?? repDepthMetrics.max(by: { $0.depthPercentage < $1.depthPercentage }) {
+                        reachedProperDepth = deepestPoint.isAtDepth
+                    }
                 }
 
-                if !(rep.isFullRep && reachedProperDepth) {
+                let hasRepWarning = warningRepNumbers.contains(rep.repNumber)
+                if !rep.isFullRep || (judgeDepth && !reachedProperDepth) || hasRepWarning {
                     unitsNeedingAttention += 1
                 }
             }
@@ -148,6 +175,10 @@ enum AnalysisSummaryBuilder {
         let actionableFeedback = feedback.filter { item in
             guard let kind = item.issueKind else { return true }
             return !excludedWarningIssueKinds.contains(kind)
+        }
+
+        guard !actionableFeedback.isEmpty else {
+            return nil
         }
 
         let warningItems = warningFeedback(from: actionableFeedback)

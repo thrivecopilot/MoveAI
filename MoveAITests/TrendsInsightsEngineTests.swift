@@ -160,6 +160,20 @@ final class TrendsInsightsEngineTests: XCTestCase {
         XCTAssertNotNil(fullSnapshot.quickRoutine)
     }
 
+    func testBuildSnapshot_excludesNonActionableCaptureAngleWarnings() {
+        let sessions: [Session] = [
+            makeSession(daysAgo: 1, score: 100, feedback: [feedback(.squatCameraAngleLimited)]),
+            makeSession(daysAgo: 2, score: 100, feedback: [feedback(.squatCameraAngleLimited)]),
+            makeSession(daysAgo: 3, score: 100, feedback: [feedback(.squatCameraAngleLimited)]),
+        ]
+
+        let snapshot = TrendsInsightsEngine.buildSnapshot(sessions: sessions)
+
+        XCTAssertNil(snapshot.primaryFix, "Camera angle metadata warnings must not become a Primary Fix")
+        XCTAssertTrue(snapshot.troubleAreas.isEmpty)
+        XCTAssertTrue(snapshot.qualitySummary.allSatisfy { $0.score == 100 })
+    }
+
     private func feedback(_ kind: MovementIssueKind, severity: FeedbackSeverity = .warning) -> FormFeedback {
         FormFeedback(
             category: .safety,

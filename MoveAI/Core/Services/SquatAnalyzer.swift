@@ -378,17 +378,6 @@ struct SquatAnalyzer {
             knee.repNumber != nil ? knee : assignRepNumberToKneeMetric(knee, reps: reps)
         }
         
-        // Calculate overall score based on all reps (not just worst case)
-        let score = calculateOverallScore(
-            reps: reps,
-            depthMetrics: depthMetricsWithReps.isEmpty ? depthMetrics : depthMetricsWithReps,
-            kneeMetrics: kneeMetricsWithReps.isEmpty ? kneeMetrics : kneeMetricsWithReps,
-            formDeviations: formDeviations,
-            // From the front, hip height against knee height can't be read reliably
-            // (the thighs point at the camera), so depth is not scored there.
-            judgeDepth: !(normalizeCamera && cameraAngle == .front)
-        )
-        
         // Generate feedback (using relative timestamps from start of recording)
         // Use the first pose timestamp (not first *valid* pose) to avoid shifting time when frames are filtered.
         let startTime = poseHistory.first?.timestamp ?? Date()
@@ -405,6 +394,24 @@ struct SquatAnalyzer {
             camera: camera,
             segmentLengths: segmentLengths,
             formDeviations: formDeviations
+        )
+
+        let valgusReps = Set(
+            feedback
+                .filter { $0.issueKind == .squatKneeValgus }
+                .compactMap(\.repNumber)
+        )
+
+        // Calculate overall score based on all reps (not just worst case)
+        let score = calculateOverallScore(
+            reps: reps,
+            depthMetrics: depthMetricsWithReps.isEmpty ? depthMetrics : depthMetricsWithReps,
+            kneeMetrics: kneeMetricsWithReps.isEmpty ? kneeMetrics : kneeMetricsWithReps,
+            formDeviations: formDeviations,
+            // From the front, hip height against knee height can't be read reliably
+            // (the thighs point at the camera), so depth is not scored there.
+            judgeDepth: !(normalizeCamera && cameraAngle == .front),
+            valgusReps: valgusReps
         )
         
         let result = SquatAnalysisResult(
@@ -1881,7 +1888,8 @@ struct SquatAnalyzer {
         depthMetrics: [DepthAnalysis],
         kneeMetrics: [KneeAnalysis],
         formDeviations: [FormDeviationAnalyzer.FormDeviation] = [],
-        judgeDepth: Bool = true
+        judgeDepth: Bool = true,
+        valgusReps: Set<Int> = []
     ) -> Double {
         guard !reps.isEmpty else {
             return 0.0
@@ -1943,12 +1951,14 @@ struct SquatAnalyzer {
             // Knee angle scoring (30% weight)
             // Optional analysis - don't penalize if missing (ankles may not be detected)
             if let knee = repWorstKnee {
-                if knee.hasValgus {
+                if knee.hasValgus || valgusReps.contains(rep.repNumber) {
                     repScore -= 20 // Knee valgus is dangerous
                 }
                 if knee.minAngle < 60 {
                     repScore -= 10 // Very deep, but check if controlled
                 }
+            } else if valgusReps.contains(rep.repNumber) {
+                repScore -= 20 // Knee valgus flagged in feedback
             }
             // No penalty for missing knee data - it's an optional analysis
             

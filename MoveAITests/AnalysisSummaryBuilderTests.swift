@@ -274,4 +274,169 @@ final class AnalysisSummaryBuilderTests: XCTestCase {
         XCTAssertNil(decoded.detectedTechnique)
         XCTAssertNil(decoded.detectionConfidence)
     }
+
+    private func makeFullRep(_ index: Int) -> SquatRep {
+        let startFrame = (index - 1) * 30
+        let endFrame = index * 30
+        let startTime = Double(index - 1)
+        let endTime = Double(index)
+        return SquatRep(
+            repNumber: index,
+            startFrame: startFrame,
+            endFrame: endFrame,
+            startTime: startTime,
+            endTime: endTime,
+            isFullRep: true,
+            bottomFrame: startFrame + 15,
+            bottomTime: startTime + 0.5,
+            reachedDepth: true,
+            returnedToStart: true
+        )
+    }
+
+    func testBuildRepSummaryDoesNotFlagFrontViewUnjudgedDepthAsNeedingAttention() {
+        let reps: [SquatRep] = [makeFullRep(1), makeFullRep(2), makeFullRep(3)]
+
+        // Front-view hip-vs-knee depth reads false because thighs point at the camera.
+        let depthMetrics: [DepthAnalysis] = reps.map { rep in
+            DepthAnalysis(
+                hipHeight: 0.55,
+                kneeHeight: 0.50,
+                isAtDepth: false,
+                depthPercentage: 75,
+                timestamp: Date(timeIntervalSince1970: rep.bottomTime),
+                repNumber: rep.repNumber
+            )
+        }
+
+        let summary = AnalysisSummaryBuilder.build(
+            movementType: .squat,
+            feedback: [],
+            reps: reps,
+            depthMetrics: depthMetrics,
+            judgeDepth: false
+        )
+
+        XCTAssertEqual(summary?.totalUnits, 3)
+        XCTAssertEqual(summary?.goodUnits, 3)
+        XCTAssertEqual(summary?.unitsNeedingAttention, 0)
+        XCTAssertEqual(summary?.warningEvents, 0)
+    }
+
+    func testBuildRepSummaryCountsRepsWithNonDepthWarningsAsNeedingAttention() {
+        let reps: [SquatRep] = [makeFullRep(1), makeFullRep(2)]
+
+        let depthMetrics: [DepthAnalysis] = reps.map { rep in
+            DepthAnalysis(
+                hipHeight: 0.42,
+                kneeHeight: 0.50,
+                isAtDepth: true,
+                depthPercentage: 100,
+                timestamp: Date(timeIntervalSince1970: rep.bottomTime),
+                repNumber: rep.repNumber
+            )
+        }
+
+        let feedback = [
+            FormFeedback(
+                category: .safety,
+                message: "Knees caving inward",
+                severity: .critical,
+                timestamp: 0.5,
+                repNumber: 1,
+                issueKind: .squatKneeValgus
+            )
+        ]
+
+        let summary = AnalysisSummaryBuilder.build(
+            movementType: .squat,
+            feedback: feedback,
+            reps: reps,
+            depthMetrics: depthMetrics,
+            judgeDepth: true
+        )
+
+        XCTAssertEqual(summary?.totalUnits, 2)
+        XCTAssertEqual(summary?.goodUnits, 1)
+        XCTAssertEqual(summary?.unitsNeedingAttention, 1)
+        XCTAssertEqual(summary?.warningEvents, 1)
+    }
+
+    func testBuildRepSummaryMatchesSquatAnalyzerAnyFrameAtDepthRule() {
+        let rep = makeFullRep(1)
+
+        // Frame A reached depth; Frame B has slightly higher percentage but isAtDepth=false.
+        let depthMetrics = [
+            DepthAnalysis(hipHeight: 0.40, kneeHeight: 0.45, isAtDepth: true, depthPercentage: 95, timestamp: Date(timeIntervalSince1970: 0.48), repNumber: 1),
+            DepthAnalysis(hipHeight: 0.46, kneeHeight: 0.45, isAtDepth: false, depthPercentage: 99, timestamp: Date(timeIntervalSince1970: 0.52), repNumber: 1),
+        ]
+
+        let summary = AnalysisSummaryBuilder.build(
+            movementType: .squat,
+            feedback: [],
+            reps: [rep],
+            depthMetrics: depthMetrics,
+            judgeDepth: true
+        )
+
+        XCTAssertEqual(summary?.goodUnits, 1)
+        XCTAssertEqual(summary?.unitsNeedingAttention, 0)
+    }
+
+    func testBuildLegacyReconcilesPersistedFrontViewScore100Summary() {
+        let reps: [SquatRep] = [makeFullRep(1), makeFullRep(2), makeFullRep(3)]
+
+        let staleSummary = AnalysisSummary(
+            unitKind: .rep,
+            totalUnits: 3,
+            goodUnits: 0,
+            unitsNeedingAttention: 3,
+            warningEvents: 0
+        )
+
+        let depthMetrics: [DepthAnalysis] = reps.map { rep in
+            DepthAnalysis(
+                hipHeight: 0.55,
+                kneeHeight: 0.50,
+                isAtDepth: false,
+                depthPercentage: 70,
+                timestamp: Date(timeIntervalSince1970: rep.bottomTime),
+                repNumber: rep.repNumber
+            )
+        }
+
+        let result = AnalysisResult(
+            score: 100,
+            feedback: [],
+            reps: reps,
+            depthMetrics: depthMetrics,
+            analysisSummary: staleSummary
+        )
+
+        let reconciled = AnalysisSummaryBuilder.buildLegacy(from: result)
+        XCTAssertEqual(reconciled?.totalUnits, 3)
+        XCTAssertEqual(reconciled?.goodUnits, 3)
+        XCTAssertEqual(reconciled?.unitsNeedingAttention, 0)
+    }
+
+    func testBuildRunningSummaryReturnsNilWhenOnlyCaptureQualityWarningExists() {
+        let feedback = [
+            FormFeedback(
+                category: .safety,
+                message: "Running capture quality limited",
+                severity: .warning,
+                timestamp: 0,
+                issueKind: .runningCaptureQualityLimited
+            )
+        ]
+
+        let summary = AnalysisSummaryBuilder.build(
+            movementType: .running,
+            feedback: feedback,
+            reps: nil,
+            depthMetrics: nil
+        )
+
+        XCTAssertNil(summary)
+    }
 }
