@@ -246,7 +246,7 @@ public enum VideoProcessingHelpers {
                 progressHandler?(progress)
                 
             } catch {
-                print("⚠️ VideoProcessingHelpers: Failed to extract frame at time \(CMTimeGetSeconds(time)): \(error.localizedDescription)")
+                Log.video.warning("VideoProcessingHelpers failed to extract frame at \(CMTimeGetSeconds(time), format: .fixed(precision: 2))s: \(error.localizedDescription, privacy: .public)")
                 // Continue with next frame instead of failing completely
             }
         }

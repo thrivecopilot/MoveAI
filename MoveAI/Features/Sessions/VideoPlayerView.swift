@@ -609,7 +609,7 @@ class PlayerStatusObserver: NSObject, ObservableObject {
                 self?.status = playerItem.status
                 self?.onStatusChange?(playerItem.status)
                 if playerItem.status == .failed {
-                    print("❌ VideoPlayerView: Player failed to load: \(playerItem.error?.localizedDescription ?? "Unknown error")")
+                    Log.video.error("VideoPlayerView player failed to load: \(playerItem.error?.localizedDescription ?? "Unknown error", privacy: .public)")
                 }
             }
         }

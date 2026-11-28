@@ -15,16 +15,11 @@ class PoseAnalysisService: ObservableObject {
     // MARK: - Pose Detection
     
     func analyzeFrame(_ pixelBuffer: CVPixelBuffer) {
-        guard !isAnalyzing else { 
-            print("⚠️ PoseAnalysisService: Skipping frame - already analyzing")
-            return 
-        }
+        guard !isAnalyzing else { return }
         
         isAnalyzing = true
         frameCount += 1
         let currentFrameCount = frameCount
-        
-        print("🔍 PoseAnalysisService: Starting analysis for frame \(currentFrameCount)")
         
         visionQueue.async { [weak self] in
             Task { @MainActor in
@@ -34,31 +29,25 @@ class PoseAnalysisService: ObservableObject {
     }
     
     private func performPoseDetection(on pixelBuffer: CVPixelBuffer, frameIndex: Int) async {
-        print("🔍 PoseAnalysisService: Creating pose detection request for frame \(frameIndex)")
-        
         let request = VNDetectHumanBodyPoseRequest { [weak self] request, error in
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 self.isAnalyzing = false
                 
                 if let error = error {
-                    print("❌ PoseAnalysisService: Pose detection failed for frame \(frameIndex) - \(error.localizedDescription)")
+                    Log.analysis.error("PoseAnalysisService pose detection failed for frame \(frameIndex): \(error.localizedDescription, privacy: .public)")
                     return
                 }
                 
                 guard let observations = request.results as? [VNHumanBodyPoseObservation] else {
-                    print("⚠️ PoseAnalysisService: No observations returned for frame \(frameIndex)")
                     // Store empty frame to maintain sequence
                     self.processPoseObservation(nil, frameIndex: frameIndex)
                     return
                 }
                 
-                print("🔍 PoseAnalysisService: Found \(observations.count) pose observations in frame \(frameIndex)")
-                
                 if let observation = observations.first {
                     self.processPoseObservation(observation, frameIndex: frameIndex)
                 } else {
-                    print("⚠️ PoseAnalysisService: No pose detected in frame \(frameIndex)")
                     // Store empty frame to maintain sequence
                     self.processPoseObservation(nil, frameIndex: frameIndex)
                 }
@@ -70,12 +59,11 @@ class PoseAnalysisService: ObservableObject {
         let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: .up)
         
         do {
-            print("🔍 PoseAnalysisService: Performing pose detection for frame \(frameIndex)")
             try handler.perform([request])
         } catch {
             DispatchQueue.main.async {
                 self.isAnalyzing = false
-                print("❌ PoseAnalysisService: Failed to perform pose detection for frame \(frameIndex) - \(error.localizedDescription)")
+                Log.analysis.error("PoseAnalysisService failed to perform pose detection for frame \(frameIndex): \(error.localizedDescription, privacy: .public)")
             }
         }
     }
@@ -85,7 +73,6 @@ class PoseAnalysisService: ObservableObject {
         
         // Handle case where no pose was detected
         guard let observation = observation else {
-            print("⚠️ PoseAnalysisService: No pose data for frame \(frameIndex), storing empty frame")
             let poseResult = PoseDetectionResult(keypoints: [], frameIndex: frameIndex)
             DispatchQueue.main.async {
                 self.currentPose = poseResult
@@ -107,8 +94,6 @@ class PoseAnalysisService: ObservableObject {
             .leftKnee, .rightKnee, .leftAnkle, .rightAnkle
         ]
         
-        print("🔍 PoseAnalysisService: Processing \(jointNames.count) joints for frame \(frameIndex)")
-        
         for jointName in jointNames {
             do {
                 let point = try observation.recognizedPoint(jointName)
@@ -123,12 +108,8 @@ class PoseAnalysisService: ObservableObject {
                         confidence: point.confidence
                     )
                     keypoints.append(keypoint)
-                    print("✅ PoseAnalysisService: Detected \(jointName) at (\(String(format: "%.3f", point.location.x)), \(String(format: "%.3f", point.location.y))) with confidence \(String(format: "%.2f", point.confidence))")
-                } else {
-                    print("⚠️ PoseAnalysisService: \(jointName) confidence too low: \(String(format: "%.2f", point.confidence))")
                 }
             } catch {
-                print("❌ PoseAnalysisService: Failed to get \(jointName): \(error.localizedDescription)")
                 continue
             }
         }
@@ -142,13 +123,6 @@ class PoseAnalysisService: ObservableObject {
             if self.poseHistory.count > 1000 {
                 self.poseHistory.removeFirst(self.poseHistory.count - 1000)
             }
-        }
-        
-        print("✅ PoseAnalysisService: Detected \(keypoints.count) keypoints in frame \(frameIndex)")
-        
-        // Log keypoint details for debugging
-        for keypoint in keypoints {
-            print("  - \(keypoint.name): (\(String(format: "%.2f", keypoint.position.x)), \(String(format: "%.2f", keypoint.position.y))) conf: \(String(format: "%.2f", keypoint.confidence))")
         }
     }
     

@@ -30,7 +30,7 @@ class KeychainHelper {
         let status = SecItemAdd(query as CFDictionary, nil)
         
         if status != errSecSuccess {
-            print("Keychain save failed for key: \(key), status: \(status)")
+            Log.auth.error("Keychain save failed for key \(key, privacy: .public), status: \(status)")
         }
     }
     

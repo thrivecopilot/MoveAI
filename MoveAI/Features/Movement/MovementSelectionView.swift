@@ -9,11 +9,17 @@
 import SwiftUI
 
 struct MovementSelectionView: View {
-    @StateObject private var sessionManager = SessionManager()
+    private enum ActiveSheet: Identifiable {
+        case muayThaiTechnique
+        case camera
+        case videoImport
+
+        var id: Int { hashValue }
+    }
+
+    @StateObject private var sessionManager: SessionManager
     @State private var cameraService = CameraService()
-    @State private var showingCamera = false
-    @State private var showingVideoImport = false
-    @State private var showingMuayThaiTechniqueSelection = false
+    @State private var activeSheet: ActiveSheet?
     @State private var selectedMovement: MovementType?
     @State private var selectedTechnique: MuayThaiTechnique?
     @State private var selectedFightStance: FightStance?
@@ -36,10 +42,12 @@ struct MovementSelectionView: View {
     }
 
     init(
+        sessionManager: SessionManager? = nil,
         defaultMovement: MovementType? = nil,
         defaultCaptureMode: CaptureMode = .record,
         autoPresentCapture: Bool = false
     ) {
+        _sessionManager = StateObject(wrappedValue: sessionManager ?? SessionManager())
         self.defaultMovement = defaultMovement
         self.autoPresentCapture = autoPresentCapture
         _captureMode = State(initialValue: defaultCaptureMode)
@@ -59,7 +67,7 @@ struct MovementSelectionView: View {
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: CoachTheme.Surfaces.groupSpacing) {
-                        Text("Muay Thai")
+                        Text("Sports")
                             .font(.headline)
                             .padding(.horizontal, CoachTheme.Surfaces.screenHorizontalPadding)
 
@@ -67,15 +75,11 @@ struct MovementSelectionView: View {
                             movement: .muayThai,
                             onTap: {
                                 selectedMovement = .muayThai
-                                showingMuayThaiTechniqueSelection = true
+                                activeSheet = .muayThaiTechnique
                             }
                         )
                         .padding(.horizontal, CoachTheme.Surfaces.screenHorizontalPadding)
                         .accessibilityIdentifier("\(AccessibilityID.MovementSelection.card).\(MovementType.muayThai.rawValue)")
-
-                        Text("Running")
-                            .font(.headline)
-                            .padding(.horizontal, CoachTheme.Surfaces.screenHorizontalPadding)
 
                         MovementSelectionCard(
                             movement: .running,
@@ -130,72 +134,55 @@ struct MovementSelectionView: View {
                     )
                 }
             }
-            .sheet(isPresented: $showingMuayThaiTechniqueSelection) {
-                MuayThaiTechniqueSelectionView { technique, stance in
-                    selectedMovement = .muayThai
-                    selectedTechnique = technique
-                    selectedFightStance = stance
-                    pendingCaptureAfterTechniqueSelection = true
-                    showingMuayThaiTechniqueSelection = false
-                }
-            }
-            .sheet(isPresented: $showingCamera) {
-                if let movement = selectedMovement {
-                    CameraCaptureView(
-                        movementType: movement,
-                        technique: movement == .muayThai ? selectedTechnique : nil,
-                        fightStance: movement == .muayThai ? selectedFightStance : nil,
-                        cameraService: cameraService,
-                        sessionManager: sessionManager,
-                        onRecordingComplete: { _ in },
-                        onSessionCreated: { session in
-                            pendingSession = session
-                            showingCamera = false
-                        }
-                    )
-                } else {
-                    movementSelectionMissingView(
-                        title: "Unable to start camera",
-                        closeAction: { showingCamera = false }
-                    )
-                }
-            }
-            .sheet(isPresented: $showingVideoImport) {
-                if let movement = selectedMovement {
-                    VideoImportView(
-                        movementType: movement,
-                        technique: movement == .muayThai ? selectedTechnique : nil,
-                        fightStance: movement == .muayThai ? selectedFightStance : nil,
-                        sessionManager: sessionManager,
-                        onVideoProcessed: { _ in },
-                        onSessionCreated: { session in
-                            pendingSession = session
-                            showingVideoImport = false
-                        }
-                    )
-                } else {
-                    movementSelectionMissingView(
-                        title: "Unable to start upload",
-                        closeAction: { showingVideoImport = false }
-                    )
-                }
-            }
-            .onChange(of: showingCamera) { isShowing in
-                if !isShowing, pendingSession != nil {
-                    showingSessionDetail = true
-                }
-            }
-            .onChange(of: showingVideoImport) { isShowing in
-                if !isShowing, pendingSession != nil {
-                    showingSessionDetail = true
-                }
-            }
-            .onChange(of: showingMuayThaiTechniqueSelection) { isShowing in
-                guard !isShowing, pendingCaptureAfterTechniqueSelection else { return }
-                pendingCaptureAfterTechniqueSelection = false
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                    guard selectedMovement != nil else { return }
-                    presentCaptureFlow()
+            .sheet(item: $activeSheet, onDismiss: handleSheetDismiss) { sheet in
+                switch sheet {
+                case .muayThaiTechnique:
+                    MuayThaiTechniqueSelectionView { technique, stance in
+                        selectedMovement = .muayThai
+                        selectedTechnique = technique
+                        selectedFightStance = stance
+                        pendingCaptureAfterTechniqueSelection = true
+                        activeSheet = nil
+                    }
+                case .camera:
+                    if let movement = selectedMovement {
+                        CameraCaptureView(
+                            movementType: movement,
+                            technique: movement == .muayThai ? selectedTechnique : nil,
+                            fightStance: movement == .muayThai ? selectedFightStance : nil,
+                            cameraService: cameraService,
+                            sessionManager: sessionManager,
+                            onRecordingComplete: { _ in },
+                            onSessionCreated: { session in
+                                pendingSession = session
+                                activeSheet = nil
+                            }
+                        )
+                    } else {
+                        movementSelectionMissingView(
+                            title: "Unable to start camera",
+                            closeAction: { activeSheet = nil }
+                        )
+                    }
+                case .videoImport:
+                    if let movement = selectedMovement {
+                        VideoImportView(
+                            movementType: movement,
+                            technique: movement == .muayThai ? selectedTechnique : nil,
+                            fightStance: movement == .muayThai ? selectedFightStance : nil,
+                            sessionManager: sessionManager,
+                            onVideoProcessed: { _ in },
+                            onSessionCreated: { session in
+                                pendingSession = session
+                                activeSheet = nil
+                            }
+                        )
+                    } else {
+                        movementSelectionMissingView(
+                            title: "Unable to start upload",
+                            closeAction: { activeSheet = nil }
+                        )
+                    }
                 }
             }
             .onAppear {
@@ -235,13 +222,25 @@ struct MovementSelectionView: View {
         }
     }
 
+    private func handleSheetDismiss() {
+        if pendingCaptureAfterTechniqueSelection {
+            pendingCaptureAfterTechniqueSelection = false
+            presentCaptureFlow()
+            return
+        }
+
+        if pendingSession != nil {
+            showingSessionDetail = true
+        }
+    }
+
     private func presentCaptureFlow() {
         guard selectedMovement != nil else { return }
 
         if captureMode == .record {
-            showingCamera = true
+            activeSheet = .camera
         } else {
-            showingVideoImport = true
+            activeSheet = .videoImport
         }
     }
 
@@ -251,7 +250,7 @@ struct MovementSelectionView: View {
 
         selectedMovement = movement
         if movement == .muayThai {
-            showingMuayThaiTechniqueSelection = true
+            activeSheet = .muayThaiTechnique
             return
         }
 

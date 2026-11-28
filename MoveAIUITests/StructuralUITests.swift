@@ -628,6 +628,34 @@ final class StructuralUITests: XCTestCase {
     }
 
     // =========================================================================
+    // MARK: - Muay Thai: Technique Selection
+    // =========================================================================
+
+    func testMuayThaiTechniqueSelection_structure() throws {
+        app = launchScenario("MuayThai_techniqueSelection")
+
+        assertExists(AID.MuayThai.root, timeout: 5, "Muay Thai technique selection root must exist")
+
+        let hasModePicker = element(AID.MuayThai.modePicker).exists
+            || (app.buttons["Auto Detect"].exists && app.buttons["Choose"].exists)
+        XCTAssertTrue(hasModePicker, "Muay Thai mode picker must exist")
+
+        let hasStancePicker = element(AID.MuayThai.stancePicker).exists
+            || (app.buttons["Auto Infer"].exists && app.buttons["Orthodox"].exists && app.buttons["Southpaw"].exists)
+        XCTAssertTrue(hasStancePicker, "Muay Thai stance picker must exist")
+
+        assertExists(AID.MuayThai.continueButton, "Muay Thai continue button must exist")
+
+        let chooseSegment = app.buttons["Choose"]
+        XCTAssertTrue(chooseSegment.waitForExistence(timeout: 3), "Choose segment must exist")
+        chooseSegment.tap()
+
+        assertExists("\(AID.MuayThai.techniqueRow).jab", timeout: 3, "Jab technique row must appear in Choose mode")
+        assertExists("\(AID.MuayThai.techniqueRow).cross", "Cross technique row must appear in Choose mode")
+        assertExists("\(AID.MuayThai.techniqueRow).roundhouse_kick", "Roundhouse kick technique row must appear in Choose mode")
+    }
+
+    // =========================================================================
     // MARK: - Onboarding: Welcome
     // =========================================================================
 

@@ -29,7 +29,8 @@ struct MuayThaiTechniqueSelectionView: View {
                         Text("Choose").tag(false)
                     }
                     .pickerStyle(.segmented)
-                    .accessibilityIdentifier("MuayThai.ModePicker")
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier(AccessibilityID.MuayThai.modePicker)
 
                     Text(useAutoDetect
                         ? "We'll detect the primary movement from this clip before analysis."
@@ -48,7 +49,8 @@ struct MuayThaiTechniqueSelectionView: View {
                         Text(FightStance.southpaw.displayName).tag(FightStance.southpaw)
                     }
                     .pickerStyle(.segmented)
-                    .accessibilityIdentifier("MuayThai.StancePicker")
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier(AccessibilityID.MuayThai.stancePicker)
 
                     Text("Orthodox leads with the left foot, southpaw with the right. Auto Infer reads it from your clip.")
                         .font(CoachTheme.Typography.meta)
@@ -88,9 +90,9 @@ struct MuayThaiTechniqueSelectionView: View {
                         .foregroundColor(.black)
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
+                .accessibilityIdentifier(AccessibilityID.MuayThai.continueButton)
                 .padding(.horizontal, CoachTheme.Surfaces.screenHorizontalPadding)
                 .padding(.bottom, 8)
-                .accessibilityIdentifier("MuayThai.ContinueButton")
             }
             .padding(.top, 12)
             .navigationTitle("Muay Thai")
@@ -103,8 +105,8 @@ struct MuayThaiTechniqueSelectionView: View {
                 }
             }
             .coachScreenContainer()
-            .accessibilityIdentifier("MuayThai.TechniqueSelection")
             .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(AccessibilityID.MuayThai.root)
         }
     }
 
@@ -170,7 +172,7 @@ struct MuayThaiTechniqueSelectionView: View {
             )
         }
         .buttonStyle(.plain)
-        .accessibilityIdentifier("MuayThai.TechniqueRow.\(technique.rawValue)")
+        .accessibilityIdentifier("\(AccessibilityID.MuayThai.techniqueRow).\(technique.rawValue)")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 

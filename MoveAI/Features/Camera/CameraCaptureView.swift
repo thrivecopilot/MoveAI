@@ -22,7 +22,6 @@ struct CameraCaptureView: View {
     @Environment(\.dismiss) private var dismiss
     
     init(movementType: MovementType, technique: MuayThaiTechnique? = nil, fightStance: FightStance? = nil, cameraService: CameraService, sessionManager: SessionManager, onRecordingComplete: @escaping (MovementRecording) -> Void, onSessionCreated: @escaping (Session) -> Void) {
-        print("📷 CameraCaptureView: Initializing for movement: \(movementType.displayName)")
         self.movementType = movementType
         self.technique = technique
         self.fightStance = fightStance
@@ -30,7 +29,7 @@ struct CameraCaptureView: View {
         self.sessionManager = sessionManager
         self.onRecordingComplete = onRecordingComplete
         self.onSessionCreated = onSessionCreated
-        print("📷 CameraCaptureView: Camera service hasPermission: \(cameraService.hasPermission)")
+        Log.video.debug("CameraCaptureView initialized for \(movementType.displayName, privacy: .public), hasPermission=\(cameraService.hasPermission)")
     }
     
     var body: some View {
@@ -199,9 +198,7 @@ struct CameraCaptureView: View {
             }
         }
         .onAppear {
-            print("📷 CameraCaptureView: View appeared")
-            print("📷 CameraCaptureView: isPoseDetectionEnabled: \(cameraService.isPoseDetectionEnabled)")
-            print("📷 CameraCaptureView: currentPose: \(cameraService.poseAnalysisService.currentPose != nil ? "exists" : "nil")")
+            Log.video.debug("CameraCaptureView appeared; poseEnabled=\(cameraService.isPoseDetectionEnabled), hasPose=\(cameraService.poseAnalysisService.currentPose != nil)")
             
             // Request permissions and setup
             cameraService.requestPermissionAndSetup()
@@ -217,7 +214,7 @@ struct CameraCaptureView: View {
             cameraService.stopSession()
         }
         .onChange(of: cameraService.hasPermission) { hasPermission in
-            print("📷 CameraCaptureView: Permission changed to: \(hasPermission)")
+            Log.video.debug("CameraCaptureView permission changed: \(hasPermission)")
             if hasPermission {
                 setupPreviewLayer()
             }
@@ -225,30 +222,20 @@ struct CameraCaptureView: View {
     }
     
     private func setupPreviewLayer() {
-        guard cameraService.hasPermission else { 
-            print("❌ CameraCaptureView: No camera permission, waiting...")
-            return 
+        guard cameraService.hasPermission else {
+            Log.video.debug("CameraCaptureView waiting for camera permission")
+            return
         }
-        
-        print("📷 CameraCaptureView: Setting up preview layer...")
         
         // Create preview layer from the camera service
         if previewLayer == nil {
             previewLayer = cameraService.createPreviewLayer()
-            print("✅ CameraCaptureView: Preview layer created")
-            
-            // Log camera dimensions for debugging
             if let previewLayer = previewLayer {
-                let videoSize = previewLayer.videoGravity
-                print("📷 CameraCaptureView: Preview layer videoGravity: \(videoSize)")
-                print("📷 CameraCaptureView: Preview layer bounds: \(previewLayer.bounds)")
-                print("📷 CameraCaptureView: Preview layer frame: \(previewLayer.frame)")
+                Log.video.debug("Camera preview layer created; gravity=\(previewLayer.videoGravity.rawValue, privacy: .public), bounds=\(previewLayer.bounds.debugDescription, privacy: .public)")
             }
             
             // Start the session after setup
             cameraService.startSession()
-        } else {
-            print("📷 CameraCaptureView: Preview layer already exists")
         }
     }
     
@@ -358,14 +345,6 @@ struct CameraPreviewView: UIViewRepresentable {
         if let previewLayer = previewLayer {
             previewLayer.frame = uiView.bounds
             uiView.layer.addSublayer(previewLayer)
-            
-            // Debug: Log actual camera preview dimensions
-            print("📷 CameraPreviewView: UIView bounds: \(uiView.bounds)")
-            print("📷 CameraPreviewView: Preview layer frame: \(previewLayer.frame)")
-            print("📷 CameraPreviewView: Preview layer videoGravity: \(previewLayer.videoGravity)")
-            print("📷 CameraPreviewView: Preview layer bounds: \(previewLayer.bounds)")
-            print("📷 CameraPreviewView: Preview layer position: \(previewLayer.position)")
-            print("📷 CameraPreviewView: Preview layer anchorPoint: \(previewLayer.anchorPoint)")
         }
     }
 }

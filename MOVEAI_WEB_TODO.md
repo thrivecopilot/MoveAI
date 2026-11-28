@@ -564,9 +564,8 @@ in real-time at ~30fps on desktop), analyze form after stop.
 principles are different — deadlift needs back angle and bar path, bench needs wrist/elbow/shoulder
 stack. Can be added as additional modes on the same page once squat is validated.
 
-### S3 — Results sharing / PDF export
-After analysis, offer "Download Report" as a PDF with score, rep breakdown, issues, and corrective cues.
-Useful for patients to share with their PT. Use the existing `pdf` skill.
+### S3 — Quick social/messaging share (X / Instagram style)
+Provide a one-tap Share shortcut (Web Share API / iOS Share Sheet) that lets users send a compact visual summary card (or annotated clip + score/cues) directly via iMessage, WhatsApp, etc. Optional PDF export for PTs can remain secondary.
 
 ---
 

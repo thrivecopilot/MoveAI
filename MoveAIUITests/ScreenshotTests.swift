@@ -35,6 +35,10 @@ final class ScreenshotTests: XCTestCase {
         Scenario(name: "VideoReview_overview_expanded")
     ]
 
+    private let muayThaiScenarios: [Scenario] = [
+        Scenario(name: "MuayThai_techniqueSelection")
+    ]
+
     override func setUpWithError() throws {
         continueAfterFailure = true
     }
@@ -47,6 +51,12 @@ final class ScreenshotTests: XCTestCase {
 
     func testVideoReviewScreenshots() throws {
         for scenario in videoReviewScenarios {
+            captureMatrix(for: scenario)
+        }
+    }
+
+    func testMuayThaiScreenshots() throws {
+        for scenario in muayThaiScenarios {
             captureMatrix(for: scenario)
         }
     }

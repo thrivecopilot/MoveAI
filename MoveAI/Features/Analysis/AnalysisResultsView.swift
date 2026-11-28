@@ -575,9 +575,9 @@ struct AnalysisResultsView: View {
                                 isRecordedLive: existingSession.isRecordedLive
                             )
                             sessionManager.updateSession(updatedSession)
-                            print("✅ AnalysisResultsView: Saved analysis result to session \(sessionId)")
+                            Log.analysis.debug("AnalysisResultsView saved analysis result to session \(sessionId.uuidString, privacy: .public)")
                         } else {
-                            print("⚠️ AnalysisResultsView: Session \(sessionId) not found in sessionManager")
+                            Log.analysis.warning("AnalysisResultsView: session \(sessionId.uuidString, privacy: .public) not found in sessionManager")
                         }
                     }
                 }

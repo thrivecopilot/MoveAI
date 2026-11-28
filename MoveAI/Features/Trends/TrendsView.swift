@@ -70,6 +70,7 @@ struct TrendsView: View {
         }
         .sheet(isPresented: $showTrackWorkout) {
             MovementSelectionView(
+                sessionManager: sessionManager,
                 defaultMovement: .squat,
                 defaultCaptureMode: .record,
                 autoPresentCapture: true

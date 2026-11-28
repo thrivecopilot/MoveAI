@@ -97,6 +97,15 @@ enum AccessibilityID {
         static let card = "MovementSelection.Card"               // append ".\(movement)"
     }
 
+    // MARK: - Muay Thai Technique Selection
+    enum MuayThai {
+        static let root = "MuayThai.TechniqueSelection"
+        static let modePicker = "MuayThai.ModePicker"
+        static let stancePicker = "MuayThai.StancePicker"
+        static let continueButton = "MuayThai.ContinueButton"
+        static let techniqueRow = "MuayThai.TechniqueRow"        // append ".\(technique.rawValue)"
+    }
+
     // MARK: - Onboarding
     enum Onboarding {
         static let root = "OnboardingFlow"

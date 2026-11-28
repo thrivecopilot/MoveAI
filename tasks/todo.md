@@ -50,12 +50,18 @@ _Mark complete as you go_
 - `MuayThaiSelectionMemory`: first launch defaults to Auto Detect; afterwards the picker restores the last mode, technique and stance.
 - Recovery from a failed or wrong auto-detect: the analysis-error state offers Choose Technique, and the Overview shows the detected technique with a Change action; both re-run analysis on the existing pose data.
 - Technique-aware filming tips in the camera overlay and the upload sheet (`MuayThaiTechnique.captureTip`).
-- New `MuayThai_techniqueSelection` scenario in ScenarioRouter (not yet in the screenshot or structural suites).
+- New `MuayThai_techniqueSelection` scenario in ScenarioRouter, wired into `ScreenshotTests` and `StructuralUITests`.
 
 **Tests**: `MuayThaiSelectionTests` (memory round trip, cold-start default, corrupt values, badges, tips).
 
-**Not done from the critique**: the 0.15s chained-sheet handoff in `MovementSelectionView`; the duplicate "Muay Thai" header over the Muay Thai card.
+**Cleanup pass (2026-11-27)**:
+- Replaced the 0.15s chained-sheet timer in `MovementSelectionView` with a single `.sheet(item:onDismiss:)` handoff, and moved `MovementMasteryHomeView`'s Muay Thai confirmation dialog presentation into `onDismiss`.
+- Removed the duplicate `"Muay Thai"` / `"Running"` single-card section headers in `MovementSelectionView` (grouped under `"Sports"`).
+- Fixed Light Mode invisible white icons in `MainTabView`'s `CustomTabBar`.
+- Shared `MainTabView`'s `SessionManager` into `MovementMasteryHomeView` and `TrendsView`'s `MovementSelectionView` so new sessions sync immediately across Home, Profile, and Trends.
+- Replaced production `print()` calls outside the cross-platform squat analyzers with `os.Logger` (`CameraCaptureView`, `HealthManager`, `KeychainHelper`, `AnalysisResultsView`, `VideoPlayerView`, `VideoProcessingHelpers`, `PoseAnalysisService`).
+- Added `MuayThai_techniqueSelection` to `ScreenshotTests` and `StructuralUITests`.
 
-**Signing (found 2026-11-10)**: the old Apple Development certificate expired; a new one ("Apple Development: David Mathew", valid to 2027-11-10) is now installed. Signed builds still fail because the cached team provisioning profiles (Jan/Mar 2026) were issued against the old certificate: `Provisioning profile "iOS Team Provisioning Profile: com.thrivecopilot.MoveAI" doesn't include signing certificate`. Regenerating them with `xcodebuild -allowProvisioningUpdates` was refused by Apple: `Personal development teams, including "David Mathew", do not support the Sign In with Apple capability`. Xcode's cached team record agrees (team `X3GG9GZ4JL` is "Personal Team", `isFreeProvisioningTeam = 1`), while the January 2026 profile carried the Sign in with Apple entitlement, which only a paid team can get. So the Apple Developer Program membership has most likely lapsed (not verifiable from this Mac; check developer.apple.com → Membership). Signed builds of the app are blocked until it is renewed. Until then, run the regression on the simulator: `MOVEAI_TEST_DESTINATION='platform=iOS Simulator,id=<udid>' bash scripts/muay-thai-regression.sh analyze cache_device`.
+**Signing (resolved 2026-11-27)**: Running on physical iPhone works again.
 
-**Still open before launch**: renew the Apple Developer Program membership, then regenerate the provisioning profiles for the new signing certificate; decide between the with-wordmark icon (installed) and `logo_no_text.png`; on-device spot-checks (video width, account flows, Muay Thai recovery flow); localization decision; remote crash reporting backend (MetricKit payloads are local-only); full print() cleanup outside core services; web-analyzer P0.5 kinematics gap (tracked in MOVEAI_WEB_TODO.md + parity harness known-differences). Nothing from either pass is committed yet.
+**Still open before launch**: decide between the with-wordmark icon (installed) and `logo_no_text.png`; localization decision; remote crash reporting backend (MetricKit payloads are local-only); web-analyzer P0.5 kinematics gap (tracked in MOVEAI_WEB_TODO.md + parity harness known-differences); UI modernization/cleanup pass.
