@@ -51,6 +51,8 @@ struct VideoReviewLayoutView: View {
     @State private var isAnalyzing = false
     @State private var analysisErrorMessage: String?
     @State private var showingTechniquePicker = false
+    @State private var showingShareSheet = false
+    @State private var shareItems: [Any] = []
     @State private var cueOverlay: CoachingCueOverlay?
     @State private var pausedCueTask: Task<Void, Never>?
     @State private var playbackBarHeight: CGFloat = 0
@@ -222,6 +224,10 @@ struct VideoReviewLayoutView: View {
                     applyTechniqueChange(technique: technique, stance: stance)
                 }
             }
+            .sheet(isPresented: $showingShareSheet) {
+                ActivityShareSheet(items: shareItems)
+                    .presentationDetents([.medium, .large])
+            }
         }
         .onAppear {
             notes = session.notes ?? ""
@@ -317,8 +323,32 @@ struct VideoReviewLayoutView: View {
             
             Spacer()
             
-            Color.clear
-                .frame(width: 32, height: 32)
+            Menu {
+                Button {
+                    presentShareSheet(for: current, includeVideo: false)
+                } label: {
+                    Label("Share Score Card", systemImage: "square.and.arrow.up")
+                }
+
+                if FileManager.default.fileExists(atPath: current.videoURL.path) {
+                    Button {
+                        presentShareSheet(for: current, includeVideo: true)
+                    } label: {
+                        Label("Share Card & Video", systemImage: "video.badge.plus")
+                    }
+                }
+            } label: {
+                Image(systemName: "square.and.arrow.up")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(.white)
+                    .frame(width: 34, height: 34)
+                    .background(Color.black.opacity(0.45))
+                    .overlay(Circle().stroke(Color.white.opacity(0.14), lineWidth: 1))
+                    .clipShape(Circle())
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityIdentifier(AccessibilityID.VideoReview.shareButton)
+            .accessibilityLabel("Share")
         }
         .padding(.horizontal, 16)
         .padding(.top, topInset)
@@ -326,16 +356,21 @@ struct VideoReviewLayoutView: View {
         .background(
             LinearGradient(
                 colors: [
-                    Color.black.opacity(colorScheme == .dark ? 0.62 : 0.36),
-                    CoachTheme.Palette.accent.opacity(colorScheme == .dark ? 0.14 : 0.10),
+                    Color.black.opacity(0.68),
                     Color.black.opacity(0.0),
                 ],
                 startPoint: .top,
                 endPoint: .bottom
             )
         )
-        .accessibilityIdentifier("VideoReview.TopBar")
         .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("VideoReview.TopBar")
+    }
+
+    private func presentShareSheet(for session: Session, includeVideo: Bool) {
+        CoachHaptics.impact(.light)
+        shareItems = SessionSharePayloadBuilder.activityItems(session: session, includeVideo: includeVideo)
+        showingShareSheet = true
     }
 
     private func analysisSheet(

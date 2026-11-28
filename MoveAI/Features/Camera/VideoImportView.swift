@@ -19,13 +19,14 @@ struct VideoImportView: View {
     let sessionManager: SessionManager
     let onVideoProcessed: (MovementRecording) -> Void
     let onSessionCreated: (Session) -> Void
-    
+
     @StateObject private var videoProcessor = VideoProcessor()
     @State private var selectedItem: PhotosPickerItem?
     @State private var errorMessage: String?
     @State private var showingError = false
-    
+
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
 
     init(
         movementType: MovementType,
@@ -42,7 +43,7 @@ struct VideoImportView: View {
         self.onVideoProcessed = onVideoProcessed
         self.onSessionCreated = onSessionCreated
     }
-    
+
     var body: some View {
         NavigationStack {
             ZStack {
@@ -52,7 +53,7 @@ struct VideoImportView: View {
                     selectionView
                 }
             }
-            .navigationTitle("Upload Video")
+            .navigationTitle("Upload Clip")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
@@ -64,6 +65,8 @@ struct VideoImportView: View {
                     }
                 }
             }
+            .coachNavigationChrome()
+            .coachScreenContainer()
             .onChange(of: selectedItem) { newItem in
                 Task {
                     await processSelectedVideo(newItem)
@@ -78,9 +81,7 @@ struct VideoImportView: View {
             }
         }
     }
-    
-    /// Movement tips, with the technique-specific filming angle first for Muay
-    /// Thai — camera angle is the biggest detection-quality lever.
+
     private var captureTips: [String] {
         var tips = VideoCaptureTips.tipsForMovement(movementType)
         if movementType == .muayThai {
@@ -89,148 +90,151 @@ struct VideoImportView: View {
         return tips
     }
 
+    private var subtitleContext: String {
+        if movementType == .muayThai {
+            let techLabel = technique?.displayName ?? "Auto Detect"
+            if let stance = fightStance, stance != .unknown {
+                return "\(movementType.displayName) · \(techLabel) · \(stance.displayName)"
+            }
+            return "\(movementType.displayName) · \(techLabel)"
+        }
+        return movementType.displayName
+    }
+
     // MARK: - Selection View
 
     private var selectionView: some View {
-        VStack(spacing: 32) {
-            // Icon
-            Image(systemName: "video.fill")
-                .font(.system(size: 80))
-                .foregroundColor(.accentColor)
-            
-            // Instructions
-            VStack(spacing: 16) {
-                Text("Select a Video")
-                    .font(.title2)
-                    .fontWeight(.semibold)
-                
-                Text("Choose a video of your \(movementType.displayName.lowercased()) to analyze")
-                    .font(.body)
-                    .foregroundColor(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal)
-            }
-            
-            // Tips
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Tips for best results:")
-                    .font(.headline)
-                
-                ForEach(captureTips, id: \.self) { tip in
-                    HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .foregroundColor(.green)
-                            .font(.caption)
-                        Text(tip)
-                            .font(.subheadline)
+        ScrollView {
+            VStack(spacing: 18) {
+                CoachCard(elevated: true) {
+                    VStack(spacing: 12) {
+                        ZStack {
+                            Circle()
+                                .fill(CoachTheme.Palette.accent.opacity(0.14))
+                                .frame(width: 64, height: 64)
+                            Image(systemName: movementType.icon)
+                                .font(.system(size: 28, weight: .semibold))
+                                .foregroundColor(CoachTheme.Palette.accentForeground(for: colorScheme))
+                        }
+
+                        CoachEyebrow(text: subtitleContext, color: CoachTheme.Palette.accentForeground(for: colorScheme))
+
+                        Text("Import Training Video")
+                            .font(CoachTheme.Typography.cardTitle)
+
+                        Text("Pick a clip from your Photos library for frame-by-frame biomechanical analysis.")
+                            .font(CoachTheme.Typography.body)
                             .foregroundColor(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+                }
+
+                CoachCard {
+                    VStack(alignment: .leading, spacing: 12) {
+                        CoachEyebrow(text: "Filming Checklist")
+
+                        ForEach(captureTips, id: \.self) { tip in
+                            HStack(alignment: .top, spacing: 10) {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundColor(CoachTheme.Palette.success)
+                                    .font(.subheadline)
+                                    .padding(.top, 1)
+                                Text(tip)
+                                    .font(CoachTheme.Typography.body)
+                                    .foregroundColor(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
                     }
                 }
+
+                PhotosPicker(
+                    selection: $selectedItem,
+                    matching: .videos,
+                    photoLibrary: .shared()
+                ) {
+                    Label("Choose Video from Library", systemImage: "photo.on.rectangle.angled")
+                        .font(CoachTheme.Typography.subtitle)
+                        .foregroundColor(Color(red: 0.04, green: 0.05, blue: 0.07))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 15)
+                        .background(CoachTheme.Palette.accent)
+                        .clipShape(RoundedRectangle(cornerRadius: CoachTheme.Corners.control, style: .continuous))
+                }
             }
-            .padding()
-            .background(Color(.systemGray6))
-            .cornerRadius(12)
-            .padding(.horizontal)
-            
-            // Select Video Button
-            PhotosPicker(
-                selection: $selectedItem,
-                matching: .videos,
-                photoLibrary: .shared()
-            ) {
-                Label("Choose Video", systemImage: "photo.on.rectangle")
-                    .font(.headline)
-                    .foregroundColor(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding()
-                    .background(Color.accentColor)
-                    .cornerRadius(12)
-            }
-            .padding(.horizontal)
-            
-            Spacer()
+            .padding(.horizontal, CoachTheme.Surfaces.screenHorizontalPadding)
+            .padding(.vertical, 16)
         }
-        .padding()
     }
-    
+
     // MARK: - Processing View
-    
+
     private var processingView: some View {
         VStack(spacing: 24) {
-            ProgressView(value: videoProcessor.progress)
-                .progressViewStyle(.linear)
-                .padding(.horizontal)
-            
-            VStack(spacing: 12) {
+            Spacer()
+
+            CoachScoreRing(score: videoProcessor.progress * 100.0, size: 120, lineWidth: 8, showPercent: true)
+
+            VStack(spacing: 8) {
+                CoachEyebrow(text: subtitleContext, color: CoachTheme.Palette.accentForeground(for: colorScheme))
+
                 Text(processingStepText)
-                    .font(.headline)
-                
-                Text("\(Int(videoProcessor.progress * 100))% complete")
-                    .font(.subheadline)
+                    .font(CoachTheme.Typography.cardTitle)
+
+                Text("Extracting pose telemetry on-device…")
+                    .font(CoachTheme.Typography.meta)
                     .foregroundColor(.secondary)
             }
-            
+
             if videoProcessor.progress > 0.1 {
-                VStack(spacing: 8) {
-                    Text("This may take a few moments...")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                    
-                    Button("Cancel") {
-                        videoProcessor.cancel()
-                        dismiss()
-                    }
-                    .buttonStyle(.bordered)
+                Button("Cancel Processing") {
+                    videoProcessor.cancel()
+                    dismiss()
                 }
+                .buttonStyle(CoachSecondaryButtonStyle())
+                .frame(maxWidth: 220)
+                .padding(.top, 8)
             }
-            
+
             Spacer()
         }
-        .padding()
+        .padding(24)
     }
-    
+
     private var processingStepText: String {
         switch videoProcessor.currentStep {
         case .idle:
-            return "Ready"
+            return "Preparing Clip"
         case .validating:
-            return "Validating video..."
+            return "Validating Video"
         case .extractingFrames:
-            return "Extracting frames..."
+            return "Extracting Frames"
         case .analyzingPoses:
-            return "Analyzing movement..."
+            return "Tracking Pose"
         case .complete:
-            return "Complete!"
+            return "Analysis Ready"
         }
     }
-    
+
     // MARK: - Video Processing
-    
+
     private func processSelectedVideo(_ item: PhotosPickerItem?) async {
         guard let item = item else { return }
-        
-        do {
-            // Prefer file-based transfer for reliability on longer clips.
-            // Fallback to Data if file transfer is unavailable.
-            let tempURL = try await importedVideoURL(from: item)
 
-            // The system can purge the temporary directory at any time, so the
-            // video must live in permanent storage before a session references it.
+        do {
+            let tempURL = try await importedVideoURL(from: item)
             let videoURL = try VideoStorage.importToPermanentStorage(tempURL)
 
-            // Process video
             let recording = try await videoProcessor.processVideo(
                 videoURL,
                 movementType: movementType,
                 technique: technique,
                 fightStance: fightStance
-            ) { progress in
-                // Progress updates handled by VideoProcessor's @Published properties
-            }
+            ) { _ in }
 
-            // Create session and show analysis results
             await MainActor.run {
-                // Create a session from the processed video (uploaded, not live-recorded)
                 let session = Session(
                     movementType: recording.movementType,
                     technique: recording.technique,
@@ -238,18 +242,16 @@ struct VideoImportView: View {
                     videoURL: recording.videoURL,
                     timestamp: recording.timestamp,
                     poseData: recording.poseData,
-                    isRecordedLive: false  // Uploaded video, not live-recorded
+                    isRecordedLive: false
                 )
-                
-                // Add to session manager
+
                 sessionManager.addSession(session)
-                
-                // Call the callback
+                CoachHaptics.success()
+
                 onVideoProcessed(recording)
-                
                 onSessionCreated(session)
             }
-            
+
         } catch {
             await MainActor.run {
                 errorMessage = error.localizedDescription
@@ -259,45 +261,44 @@ struct VideoImportView: View {
     }
 
     private func importedVideoURL(from item: PhotosPickerItem) async throws -> URL {
-        if let transferred = try await item.loadTransferable(type: ImportedVideo.self) {
-            return transferred.url
+        if let movie = try? await item.loadTransferable(type: ImportedVideoFile.self) {
+            return movie.url
         }
 
         guard let data = try await item.loadTransferable(type: Data.self) else {
-            throw VideoProcessingError.videoNotReadable
+            throw VideoImportError.failedToLoadVideo
         }
 
-        let fallbackURL = makeTemporaryVideoURL(fileExtension: "mov")
-        try data.write(to: fallbackURL, options: [.atomic])
-        return fallbackURL
-    }
-
-    private func makeTemporaryVideoURL(fileExtension: String) -> URL {
-        let sanitizedExtension = fileExtension.trimmingCharacters(in: .whitespacesAndNewlines)
-        let ext = sanitizedExtension.isEmpty ? "mov" : sanitizedExtension.lowercased()
-        return FileManager.default.temporaryDirectory
+        let tempURL = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString)
-            .appendingPathExtension(ext)
+            .appendingPathExtension("mov")
+        try data.write(to: tempURL)
+        return tempURL
     }
 }
 
-private struct ImportedVideo: Transferable {
+private struct ImportedVideoFile: Transferable {
     let url: URL
 
     static var transferRepresentation: some TransferRepresentation {
-        FileRepresentation(importedContentType: .movie) { incoming in
-            let sourceURL = incoming.file
-            let pathExtension = sourceURL.pathExtension.isEmpty ? "mov" : sourceURL.pathExtension
-            let destinationURL = FileManager.default.temporaryDirectory
+        FileRepresentation(importedContentType: .movie) { received in
+            let ext = received.file.pathExtension.isEmpty ? "mov" : received.file.pathExtension
+            let destURL = FileManager.default.temporaryDirectory
                 .appendingPathComponent(UUID().uuidString)
-                .appendingPathExtension(pathExtension.lowercased())
+                .appendingPathExtension(ext)
+            try FileManager.default.copyItem(at: received.file, to: destURL)
+            return Self(url: destURL)
+        }
+    }
+}
 
-            if FileManager.default.fileExists(atPath: destinationURL.path) {
-                try FileManager.default.removeItem(at: destinationURL)
-            }
-            try FileManager.default.copyItem(at: sourceURL, to: destinationURL)
+enum VideoImportError: LocalizedError {
+    case failedToLoadVideo
 
-            return ImportedVideo(url: destinationURL)
+    var errorDescription: String? {
+        switch self {
+        case .failedToLoadVideo:
+            return "Failed to load the selected video"
         }
     }
 }
@@ -309,4 +310,5 @@ private struct ImportedVideo: Transferable {
         onVideoProcessed: { _ in },
         onSessionCreated: { _ in }
     )
+    .preferredColorScheme(.dark)
 }

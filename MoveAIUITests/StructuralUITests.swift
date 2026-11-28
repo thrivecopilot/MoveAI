@@ -353,6 +353,7 @@ final class StructuralUITests: XCTestCase {
 
         // Sheet
         assertExists(AID.VideoReview.sheet, "Analysis sheet must exist")
+        assertExists(AID.VideoReview.shareButton, "Share button must exist in Video Review top bar")
 
         // Tab buttons — Overview is the active tab
         XCTAssertTrue(
@@ -486,11 +487,8 @@ final class StructuralUITests: XCTestCase {
             "Navigation bar title 'MoveAI' must exist"
         )
 
-        // Welcome header text
-        XCTAssertTrue(
-            app.staticTexts["Master Your Movements"].exists,
-            "'Master Your Movements' header must be visible"
-        )
+        // Telemetry header
+        assertExists(AID.Home.welcomeHeader, "Telemetry header must be visible")
 
         // Start Session section
         XCTAssertTrue(
@@ -498,92 +496,20 @@ final class StructuralUITests: XCTestCase {
             "'Start Session' section title must be visible"
         )
 
-        // Movement options
-        XCTAssertTrue(app.staticTexts["Squat"].exists, "Squat movement option must be visible")
-        XCTAssertTrue(app.staticTexts["Deadlift"].exists, "Deadlift movement option must be visible")
-        XCTAssertTrue(app.staticTexts["Bench Press"].exists, "Bench Press movement option must be visible")
+        // Working movements with direct 1-tap actions
+        assertExists("\(AID.Home.movementOption).squat", "Squat movement card must exist")
+        assertExists("Home.Movement.squat.Record", "Squat Record button must exist")
+        assertExists("Home.Movement.squat.Upload", "Squat Upload button must exist")
 
-        // Coming Soon cards
-        XCTAssertTrue(
-            app.staticTexts["Olympic Lifting"].exists,
-            "Olympic Lifting 'Coming Soon' card must be visible"
-        )
+        assertExists("\(AID.Home.movementOption).muay_thai", "Muay Thai movement card must exist")
+        assertExists("Home.Movement.muay_thai.Configure", "Muay Thai Configure button must exist")
+
+        assertExists("\(AID.Home.movementOption).running", "Running movement card must exist")
 
         // Recent Sessions section (fixture has 3 sessions)
         XCTAssertTrue(
             app.staticTexts["Recent Sessions"].exists,
             "'Recent Sessions' section must be visible"
-        )
-    }
-
-    func testHomePowerliftingRows_uniformHeightsAndChipWidths() throws {
-        app = launchScenario("Home_loaded")
-
-        let probeElement = element(AID.Home.root)
-        guard let probe = waitForHomePowerliftingLayoutProbe(
-            probeElement,
-            timeout: 8,
-            file: #filePath,
-            line: #line
-        ) else {
-            return
-        }
-
-        let expectedIds = ["squat", "deadlift", "bench_press"]
-        XCTAssertEqual(probe.rows.count, 3, "Expected exactly 3 powerlifting rows in probe payload")
-
-        let rowsById = Dictionary(uniqueKeysWithValues: probe.rows.map { ($0.id, $0) })
-
-        for id in expectedIds {
-            XCTAssertNotNil(rowsById[id], "Expected probe row for \(id)")
-        }
-
-        let heights = expectedIds.compactMap { rowsById[$0]?.rowHeight }
-        let chipWidths = expectedIds.compactMap { rowsById[$0]?.chipWidth }
-
-        XCTAssertEqual(heights.count, 3, "Expected all three rows to report height")
-        XCTAssertEqual(chipWidths.count, 3, "Expected all three rows to report chip width")
-
-        guard
-            let maxHeight = heights.max(),
-            let minHeight = heights.min(),
-            let maxChipWidth = chipWidths.max(),
-            let minChipWidth = chipWidths.min()
-        else {
-            XCTFail("Unable to compute row height or chip width deltas")
-            return
-        }
-
-        let rowHeightDelta = maxHeight - minHeight
-        let chipWidthDelta = maxChipWidth - minChipWidth
-
-        XCTAssertLessThanOrEqual(
-            rowHeightDelta,
-            1.0,
-            "Expected uniform powerlifting row heights; delta was \(rowHeightDelta)"
-        )
-
-        XCTAssertLessThanOrEqual(
-            chipWidthDelta,
-            1.0,
-            "Expected uniform difficulty chip widths; delta was \(chipWidthDelta)"
-        )
-    }
-
-    func testHomePowerliftingRows_noLowValueSubtext() throws {
-        app = launchScenario("Home_loaded")
-
-        XCTAssertFalse(
-            app.staticTexts["Lower body compound movement"].exists,
-            "Lower-body helper copy should not be shown in powerlifting rows"
-        )
-        XCTAssertFalse(
-            app.staticTexts["Full body compound movement"].exists,
-            "Full-body helper copy should not be shown in powerlifting rows"
-        )
-        XCTAssertFalse(
-            app.staticTexts["Upper body compound movement"].exists,
-            "Upper-body helper copy should not be shown in powerlifting rows"
         )
     }
 

@@ -14,66 +14,81 @@ struct SessionHistoryView: View {
     @State private var selectedMovement: MovementType?
     let errorMessage: String?
     let notesLineLimit: Int?
+    let wrapsInNavigationStack: Bool
 
-    init(sessionManager: SessionManager) {
-        self.sessionManager = sessionManager
-        self.errorMessage = nil
-        self.notesLineLimit = 1
-    }
-
-    init(sessionManager: SessionManager, errorMessage: String? = nil, notesLineLimit: Int? = 1) {
+    init(
+        sessionManager: SessionManager,
+        errorMessage: String? = nil,
+        notesLineLimit: Int? = 1,
+        wrapsInNavigationStack: Bool = true
+    ) {
         self.sessionManager = sessionManager
         self.errorMessage = errorMessage
         self.notesLineLimit = notesLineLimit
+        self.wrapsInNavigationStack = wrapsInNavigationStack
     }
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: CoachTheme.Surfaces.groupSpacing) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: CoachTheme.Surfaces.groupSpacing) {
-                        FilterButton(
-                            title: "All",
-                            isSelected: selectedMovement == nil,
-                            action: { selectedMovement = nil }
-                        )
+        if wrapsInNavigationStack {
+            NavigationStack {
+                content
+            }
+        } else {
+            content
+        }
+    }
 
-                        ForEach(MovementType.allCases) { movement in
-                            FilterButton(
-                                title: movement.displayName,
-                                isSelected: selectedMovement == movement,
-                                action: { selectedMovement = movement }
-                            )
+    private var content: some View {
+        VStack(spacing: CoachTheme.Surfaces.groupSpacing) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    FilterButton(
+                        title: "All",
+                        isSelected: selectedMovement == nil,
+                        action: {
+                            CoachHaptics.selection()
+                            selectedMovement = nil
                         }
-                    }
-                    .padding(.horizontal, CoachTheme.Surfaces.screenHorizontalPadding)
-                }
-                .padding(.top, 8)
+                    )
 
-                if let errorMessage = errorMessage {
-                    errorStateView(errorMessage)
-                } else if filteredSessions.isEmpty {
-                    emptyStateView
-                } else {
-                    sessionsList
+                    ForEach(MovementType.allCases) { movement in
+                        FilterButton(
+                            title: movement.displayName,
+                            isSelected: selectedMovement == movement,
+                            action: {
+                                CoachHaptics.selection()
+                                selectedMovement = movement
+                            }
+                        )
+                    }
                 }
+                .padding(.horizontal, CoachTheme.Surfaces.screenHorizontalPadding)
             }
-            .navigationTitle("Session History")
-            .navigationBarTitleDisplayMode(.large)
-            .coachNavigationChrome()
-            .coachScreenContainer()
-            .accessibilityIdentifier(AccessibilityID.SessionHistory.root)
-            .alert(
-                "Storage problem",
-                isPresented: Binding(
-                    get: { sessionManager.lastStorageError != nil },
-                    set: { if !$0 { sessionManager.lastStorageError = nil } }
-                )
-            ) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(sessionManager.lastStorageError ?? "")
+            .padding(.top, 8)
+
+            if let errorMessage = errorMessage {
+                errorStateView(errorMessage)
+            } else if filteredSessions.isEmpty {
+                emptyStateView
+            } else {
+                sessionsList
             }
+        }
+        .navigationTitle("Session History")
+        .navigationBarTitleDisplayMode(.large)
+        .coachNavigationChrome()
+        .coachScreenContainer()
+        .accessibilityIdentifier(AccessibilityID.SessionHistory.root)
+        .alert(
+            "Storage problem",
+            isPresented: Binding(
+                get: { sessionManager.lastStorageError != nil },
+                set: { if !$0 { sessionManager.lastStorageError = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(sessionManager.lastStorageError ?? "")
         }
     }
 
@@ -90,33 +105,34 @@ struct SessionHistoryView: View {
             Spacer()
 
             CoachCard {
-                VStack(spacing: CoachTheme.Surfaces.sectionSpacing) {
-                    Image(systemName: "video.fill")
-                        .font(.system(size: 56))
+                VStack(spacing: 14) {
+                    Image(systemName: "video.slash")
+                        .font(.system(size: 40, weight: .semibold))
                         .foregroundColor(.secondary)
 
                     Text("No Sessions Yet")
                         .font(CoachTheme.Typography.title)
 
-                    Text("Start recording your movements to see your progress here")
+                    Text("Record or upload a clip from Train to start tracking your form telemetry.")
                         .font(CoachTheme.Typography.body)
                         .foregroundColor(.secondary)
                         .multilineTextAlignment(.center)
-                        .padding(.horizontal)
+                        .padding(.horizontal, 8)
                 }
                 .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
             }
             .padding(.horizontal, CoachTheme.Surfaces.screenHorizontalPadding)
 
             Spacer()
         }
-        .accessibilityIdentifier(AccessibilityID.SessionHistory.emptyState)
         .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(AccessibilityID.SessionHistory.emptyState)
     }
 
     private var sessionsList: some View {
         ScrollView {
-            LazyVStack(spacing: CoachTheme.Surfaces.groupSpacing) {
+            LazyVStack(spacing: 10) {
                 Text("")
                     .frame(height: 0)
                     .accessibilityHidden(false)
@@ -141,8 +157,8 @@ struct SessionHistoryView: View {
             CoachCard {
                 VStack(spacing: CoachTheme.Surfaces.groupSpacing) {
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.system(size: 50))
-                        .foregroundColor(.orange)
+                        .font(.system(size: 42))
+                        .foregroundColor(CoachTheme.Palette.warning)
 
                     Text("Unable to Load Sessions")
                         .font(CoachTheme.Typography.title)
@@ -154,7 +170,7 @@ struct SessionHistoryView: View {
                         .padding(.horizontal)
 
                     Button("Try Again") {
-                        // Placeholder for real retry action in production flows.
+                        // Retry callback placeholder
                     }
                     .buttonStyle(CoachPrimaryButtonStyle())
                     .accessibilityIdentifier(AccessibilityID.SessionHistory.tryAgainButton)
@@ -164,12 +180,14 @@ struct SessionHistoryView: View {
 
             Spacer()
         }
-        .accessibilityIdentifier(AccessibilityID.SessionHistory.errorState)
         .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(AccessibilityID.SessionHistory.errorState)
     }
 }
 
 struct FilterButton: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     let title: String
     let isSelected: Bool
     let action: () -> Void
@@ -178,7 +196,7 @@ struct FilterButton: View {
         Button(action: action) {
             CoachChip(
                 title: title,
-                tint: isSelected ? CoachTheme.Palette.accent : .secondary
+                tint: isSelected ? CoachTheme.Palette.accentForeground(for: colorScheme) : .secondary
             )
         }
         .buttonStyle(.plain)
@@ -193,13 +211,18 @@ struct SessionCard: View {
     let notesLineLimit: Int?
 
     var body: some View {
-        HStack(spacing: CoachTheme.Surfaces.sectionSpacing) {
-            Image(systemName: session.movementType.icon)
-                .font(.title2)
-                .foregroundColor(CoachTheme.Palette.accent)
-                .frame(width: 40)
+        HStack(spacing: 14) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(CoachTheme.Palette.secondarySurface(for: colorScheme))
+                    .frame(width: 44, height: 44)
 
-            VStack(alignment: .leading, spacing: 4) {
+                Image(systemName: session.movementType.icon)
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundColor(CoachTheme.Palette.accentForeground(for: colorScheme))
+            }
+
+            VStack(alignment: .leading, spacing: 3) {
                 Text(session.displayName)
                     .font(CoachTheme.Typography.subtitle)
                     .foregroundColor(.primary)
@@ -221,58 +244,46 @@ struct SessionCard: View {
             if let score = session.score {
                 VStack(spacing: 2) {
                     Text("\(Int(score))")
-                        .font(.title3.weight(.bold))
-                        .foregroundColor(scoreColor(Int(score)))
+                        .font(.system(size: 20, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundColor(CoachTheme.Palette.scoreColor(score))
 
-                    Text("Score")
-                        .font(.caption2)
-                        .foregroundColor(.secondary)
+                    CoachEyebrow(text: "Score")
                 }
-                .padding(.horizontal, CoachTheme.Surfaces.rowHorizontalPadding)
-                .padding(.vertical, CoachTheme.Surfaces.rowVerticalPadding)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
                 .background(CoachTheme.Palette.secondarySurface(for: colorScheme))
-                .clipShape(RoundedRectangle(cornerRadius: CoachTheme.Surfaces.rowCornerRadius, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             } else {
                 VStack(spacing: 2) {
                     Image(systemName: "clock")
-                        .font(.title3)
-                        .foregroundColor(.orange)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundColor(CoachTheme.Palette.warning)
 
                     Text("Pending")
-                        .font(.caption2)
+                        .font(.caption2.weight(.semibold))
                         .foregroundColor(.secondary)
                 }
-                .padding(.horizontal, CoachTheme.Surfaces.rowHorizontalPadding)
-                .padding(.vertical, CoachTheme.Surfaces.rowVerticalPadding)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
                 .background(CoachTheme.Palette.secondarySurface(for: colorScheme))
-                .clipShape(RoundedRectangle(cornerRadius: CoachTheme.Surfaces.rowCornerRadius, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
 
             Image(systemName: "chevron.right")
-                .font(.caption)
-                .foregroundColor(.secondary)
+                .font(.caption.weight(.semibold))
+                .foregroundColor(.secondary.opacity(0.7))
         }
         .padding(CoachTheme.Surfaces.cardPadding)
         .background(
-            RoundedRectangle(cornerRadius: CoachTheme.Surfaces.rowCornerRadius, style: .continuous)
+            RoundedRectangle(cornerRadius: CoachTheme.Corners.card, style: .continuous)
                 .fill(CoachTheme.Palette.surfaceFill(for: colorScheme))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: CoachTheme.Surfaces.rowCornerRadius, style: .continuous)
+            RoundedRectangle(cornerRadius: CoachTheme.Corners.card, style: .continuous)
                 .stroke(CoachTheme.Palette.stroke(for: colorScheme), lineWidth: 1)
         )
-        .shadow(color: .black.opacity(colorScheme == .dark ? 0.18 : 0.06), radius: 8, x: 0, y: 4)
         .accessibilityIdentifier("\(AccessibilityID.SessionHistory.sessionCard).\(session.id.uuidString)")
-    }
-
-    private func scoreColor(_ score: Int) -> Color {
-        if score >= 80 {
-            return .green
-        } else if score >= 60 {
-            return .orange
-        } else {
-            return .red
-        }
     }
 }
 
@@ -294,6 +305,7 @@ struct SessionDetailView: View {
 #Preview {
     SessionHistoryView(sessionManager: SessionManager())
         .environmentObject(TabBarVisibility())
+        .preferredColorScheme(.dark)
 }
 
 #if DEBUG
@@ -304,5 +316,6 @@ struct SessionDetailView: View {
         onExit: nil
     )
     .environmentObject(TabBarVisibility())
+    .preferredColorScheme(.dark)
 }
 #endif

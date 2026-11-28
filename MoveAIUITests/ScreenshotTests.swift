@@ -39,6 +39,13 @@ final class ScreenshotTests: XCTestCase {
         Scenario(name: "MuayThai_techniqueSelection")
     ]
 
+    private let coreAthleticScenarios: [Scenario] = [
+        Scenario(name: "Home_loaded"),
+        Scenario(name: "Trends_squat_focus"),
+        Scenario(name: "Profile_loaded"),
+        Scenario(name: "Onboarding_welcome")
+    ]
+
     override func setUpWithError() throws {
         continueAfterFailure = true
     }
@@ -58,6 +65,12 @@ final class ScreenshotTests: XCTestCase {
     func testMuayThaiScreenshots() throws {
         for scenario in muayThaiScenarios {
             captureMatrix(for: scenario)
+        }
+    }
+
+    func testCoreAthleticDarkScreenshots() throws {
+        for scenario in coreAthleticScenarios {
+            captureScenario(scenario, appearance: .dark, textSize: .default)
         }
     }
 

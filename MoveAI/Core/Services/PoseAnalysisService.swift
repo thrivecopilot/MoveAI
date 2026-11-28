@@ -22,107 +22,62 @@ class PoseAnalysisService: ObservableObject {
         let currentFrameCount = frameCount
         
         visionQueue.async { [weak self] in
-            Task { @MainActor in
-                await self?.performPoseDetection(on: pixelBuffer, frameIndex: currentFrameCount)
+            let request = VNDetectHumanBodyPoseRequest()
+            let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: .up)
+            do {
+                try handler.perform([request])
+                let observation = (request.results as? [VNHumanBodyPoseObservation])?.first
+                let keypoints = Self.extractKeypoints(from: observation)
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.isAnalyzing = false
+                    self.recordPose(keypoints: keypoints, frameIndex: currentFrameCount)
+                }
+            } catch {
+                Log.analysis.error("PoseAnalysisService failed to perform pose detection for frame \(currentFrameCount): \(error.localizedDescription, privacy: .public)")
+                Task { @MainActor [weak self] in
+                    self?.isAnalyzing = false
+                }
             }
         }
     }
-    
-    private func performPoseDetection(on pixelBuffer: CVPixelBuffer, frameIndex: Int) async {
-        let request = VNDetectHumanBodyPoseRequest { [weak self] request, error in
-            DispatchQueue.main.async {
-                guard let self = self else { return }
-                self.isAnalyzing = false
-                
-                if let error = error {
-                    Log.analysis.error("PoseAnalysisService pose detection failed for frame \(frameIndex): \(error.localizedDescription, privacy: .public)")
-                    return
-                }
-                
-                guard let observations = request.results as? [VNHumanBodyPoseObservation] else {
-                    // Store empty frame to maintain sequence
-                    self.processPoseObservation(nil, frameIndex: frameIndex)
-                    return
-                }
-                
-                if let observation = observations.first {
-                    self.processPoseObservation(observation, frameIndex: frameIndex)
-                } else {
-                    // Store empty frame to maintain sequence
-                    self.processPoseObservation(nil, frameIndex: frameIndex)
-                }
-            }
-        }
-        
-        // Use default revision for better compatibility
-        
-        let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: .up)
-        
-        do {
-            try handler.perform([request])
-        } catch {
-            DispatchQueue.main.async {
-                self.isAnalyzing = false
-                Log.analysis.error("PoseAnalysisService failed to perform pose detection for frame \(frameIndex): \(error.localizedDescription, privacy: .public)")
-            }
-        }
-    }
-    
-    private func processPoseObservation(_ observation: VNHumanBodyPoseObservation?, frameIndex: Int) {
-        var keypoints: [PoseKeypoint] = []
-        
-        // Handle case where no pose was detected
-        guard let observation = observation else {
-            let poseResult = PoseDetectionResult(keypoints: [], frameIndex: frameIndex)
-            DispatchQueue.main.async {
-                self.currentPose = poseResult
-                self.poseHistory.append(poseResult)
-                
-                // Keep only last 1000 frames to prevent memory issues (supports ~33 seconds at 30fps)
-                if self.poseHistory.count > 1000 {
-                    self.poseHistory.removeFirst(self.poseHistory.count - 1000)
-                }
-            }
-            return
-        }
-        
-        // Extract keypoints for each body joint using the correct Vision framework API
+
+    nonisolated private static func extractKeypoints(from observation: VNHumanBodyPoseObservation?) -> [PoseKeypoint] {
+        guard let observation else { return [] }
+
         let jointNames: [VNHumanBodyPoseObservation.JointName] = [
             .nose, .leftEye, .rightEye, .leftEar, .rightEar,
             .neck, .leftShoulder, .rightShoulder, .leftElbow, .rightElbow,
             .leftWrist, .rightWrist, .leftHip, .rightHip, .root,
             .leftKnee, .rightKnee, .leftAnkle, .rightAnkle
         ]
-        
+
+        var keypoints: [PoseKeypoint] = []
+        keypoints.reserveCapacity(jointNames.count)
         for jointName in jointNames {
-            do {
-                let point = try observation.recognizedPoint(jointName)
-                
-                // Lower confidence threshold to catch more keypoints
-                if point.confidence > 0.1 {
-                    // Store raw Vision coordinates - we'll handle coordinate transformation in the overlay
-                    // Use consistent keypoint name mapping to ensure reliable matching
-                    let keypoint = PoseKeypoint(
-                        name: PoseAnalysisHelpers.jointNameToString(jointName),
-                        position: CGPoint(x: point.location.x, y: point.location.y),
-                        confidence: point.confidence
-                    )
-                    keypoints.append(keypoint)
-                }
-            } catch {
+            guard let point = try? observation.recognizedPoint(jointName),
+                  point.confidence > 0.1 else {
                 continue
             }
+            keypoints.append(
+                PoseKeypoint(
+                    name: PoseAnalysisHelpers.jointNameToString(jointName),
+                    position: CGPoint(x: point.location.x, y: point.location.y),
+                    confidence: point.confidence
+                )
+            )
         }
-        
+        return keypoints
+    }
+
+    private func recordPose(keypoints: [PoseKeypoint], frameIndex: Int) {
         let poseResult = PoseDetectionResult(keypoints: keypoints, frameIndex: frameIndex)
-        DispatchQueue.main.async {
-            self.currentPose = poseResult
-            self.poseHistory.append(poseResult)
-            
-            // Keep only last 1000 frames to prevent memory issues (supports ~33 seconds at 30fps)
-            if self.poseHistory.count > 1000 {
-                self.poseHistory.removeFirst(self.poseHistory.count - 1000)
-            }
+        currentPose = poseResult
+        poseHistory.append(poseResult)
+
+        // Keep only last 1000 frames to prevent memory issues (~33s at 30fps)
+        if poseHistory.count > 1000 {
+            poseHistory.removeFirst(poseHistory.count - 1000)
         }
     }
     

@@ -2,9 +2,11 @@ import SafariServices
 import SwiftUI
 
 struct TrendsView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @EnvironmentObject var sessionManager: SessionManager
 
-    private let selectedMovement: MovementType = .squat
+    private let availableMovements: [MovementType] = [.squat, .muayThai, .running]
+    @State private var selectedMovement: MovementType = .squat
     private let lookback = 5
 
     @State private var expandedIssueId: String?
@@ -23,47 +25,36 @@ struct TrendsView: View {
     }
 
     var body: some View {
-        NavigationView {
-            ZStack {
-                LinearGradient(
-                    colors: [
-                        Color(red: 0.04, green: 0.08, blue: 0.14),
-                        Color(red: 0.06, green: 0.10, blue: 0.16),
-                        Color(.systemBackground),
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .ignoresSafeArea()
+        NavigationStack {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: 16) {
+                        filterBar
 
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        VStack(spacing: 18) {
-                            filterBar
-
-                            if let lowDataHint = snapshot.lowDataHint {
-                                lowDataHintCard(text: lowDataHint)
-                            }
-
-                            primaryFixSection(proxy: proxy)
-                            todaysCueSection
-                            movementQualitySection
-                            troubleAreasSection
-                            quickRoutineSection
-                            expertDiscoverySection
-                            progressSection
-                            smallWinsSection
+                        if let lowDataHint = snapshot.lowDataHint {
+                            lowDataHintCard(text: lowDataHint)
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.top, 8)
-                        .padding(.bottom, 28)
+
+                        primaryFixSection(proxy: proxy)
+                        todaysCueSection
+                        movementQualitySection
+                        troubleAreasSection
+                        quickRoutineSection
+                        expertDiscoverySection
+                        progressSection
+                        smallWinsSection
                     }
+                    .padding(.horizontal, CoachTheme.Surfaces.screenHorizontalPadding)
+                    .padding(.top, 8)
+                    .padding(.bottom, 28)
                 }
             }
             .navigationTitle("Trends")
             .navigationBarTitleDisplayMode(.large)
-            .accessibilityIdentifier(AccessibilityID.Trends.root)
+            .coachNavigationChrome()
+            .coachScreenContainer()
             .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(AccessibilityID.Trends.root)
         }
         .sheet(isPresented: $isExpertSheetPresented) {
             expertSheet
@@ -71,7 +62,7 @@ struct TrendsView: View {
         .sheet(isPresented: $showTrackWorkout) {
             MovementSelectionView(
                 sessionManager: sessionManager,
-                defaultMovement: .squat,
+                defaultMovement: selectedMovement,
                 defaultCaptureMode: .record,
                 autoPresentCapture: true
             )
@@ -83,7 +74,7 @@ struct TrendsView: View {
     }
 
     private var accentColor: Color {
-        Color(red: 0.24, green: 0.86, blue: 1.0)
+        CoachTheme.Palette.accentForeground(for: colorScheme)
     }
 
     private var accentGradient: LinearGradient {
@@ -95,23 +86,40 @@ struct TrendsView: View {
     }
 
     private var filterBar: some View {
-        HStack(spacing: 10) {
-            filterChip(
-                icon: selectedMovement.icon,
-                title: selectedMovement.displayName,
-                tint: accentColor,
-                isHighlighted: true
-            )
-            .accessibilityIdentifier(AccessibilityID.Trends.filterMovement)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(availableMovements) { movement in
+                    let isSelected = selectedMovement == movement
+                    Button {
+                        guard selectedMovement != movement else { return }
+                        CoachHaptics.selection()
+                        withAnimation(CoachTheme.Motion.quick) {
+                            selectedMovement = movement
+                            expandedIssueId = nil
+                        }
+                    } label: {
+                        filterChip(
+                            icon: movement.icon,
+                            title: movement.displayName,
+                            tint: isSelected ? accentColor : .secondary,
+                            isHighlighted: isSelected
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier(
+                        movement == selectedMovement
+                            ? AccessibilityID.Trends.filterMovement
+                            : "\(AccessibilityID.Trends.filterMovement).\(movement.rawValue)"
+                    )
+                }
 
-            filterChip(
-                icon: "clock.arrow.circlepath",
-                title: snapshot.lookbackLabel,
-                tint: .secondary,
-                isHighlighted: false
-            )
-
-            Spacer()
+                filterChip(
+                    icon: "clock.arrow.circlepath",
+                    title: snapshot.lookbackLabel,
+                    tint: .secondary,
+                    isHighlighted: false
+                )
+            }
         }
     }
 
@@ -323,7 +331,7 @@ struct TrendsView: View {
                 sectionTitle(icon: "exclamationmark.triangle.fill", title: "Trouble Areas")
 
                 if snapshot.troubleAreas.isEmpty {
-                    Text("No warning or critical issues in recent squat sessions.")
+                    Text("No warning or critical issues in recent \(selectedMovement.displayName.lowercased()) sessions.")
                         .font(.subheadline)
                         .foregroundColor(.secondary)
                 } else {
@@ -767,22 +775,22 @@ struct TrendsView: View {
         Button(action: action) {
             Label {
                 Text(title)
-                    .font(.caption.weight(.semibold))
+                    .font(.caption.weight(.bold))
                     .multilineTextAlignment(.center)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.8)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.78)
             } icon: {
                 Image(systemName: systemImage)
-                    .font(.caption.weight(.semibold))
+                    .font(.caption.weight(.bold))
             }
             .frame(maxWidth: .infinity)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 9)
+            .frame(minHeight: 38)
+            .padding(.horizontal, 10)
             .background(buttonBackground(style: style))
             .foregroundColor(buttonForeground(style: style))
-            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 10)
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .stroke(buttonBorder(style: style), lineWidth: 1)
             )
         }
@@ -793,16 +801,16 @@ struct TrendsView: View {
     private func buttonBackground(style: ActionButtonStyle) -> some ShapeStyle {
         switch style {
         case .primary:
-            return AnyShapeStyle(accentColor.opacity(0.22))
+            return AnyShapeStyle(CoachTheme.Palette.accent)
         case .secondary:
-            return AnyShapeStyle(Color(.systemBackground).opacity(0.24))
+            return AnyShapeStyle(CoachTheme.Palette.secondarySurface(for: colorScheme))
         }
     }
 
     private func buttonForeground(style: ActionButtonStyle) -> Color {
         switch style {
         case .primary:
-            return accentColor
+            return Color(red: 0.04, green: 0.05, blue: 0.07)
         case .secondary:
             return .primary
         }
@@ -811,9 +819,9 @@ struct TrendsView: View {
     private func buttonBorder(style: ActionButtonStyle) -> Color {
         switch style {
         case .primary:
-            return accentColor.opacity(0.35)
+            return Color.clear
         case .secondary:
-            return Color.white.opacity(0.08)
+            return CoachTheme.Palette.stroke(for: colorScheme)
         }
     }
 
@@ -858,9 +866,11 @@ struct TrendsView: View {
 }
 
 private struct TrendsCard<Content: View>: View {
-    var cornerRadius: CGFloat = 16
+    @Environment(\.colorScheme) private var colorScheme
+
+    var cornerRadius: CGFloat = CoachTheme.Corners.card
     var useGradient: Bool = false
-    var contentPadding: CGFloat = 14
+    var contentPadding: CGFloat = CoachTheme.Surfaces.cardPadding
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -868,36 +878,22 @@ private struct TrendsCard<Content: View>: View {
             .padding(contentPadding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: cornerRadius)
-                    .fill(backgroundFill)
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(
+                        useGradient
+                            ? CoachTheme.Palette.elevatedSurfaceFill(for: colorScheme)
+                            : CoachTheme.Palette.surfaceFill(for: colorScheme)
+                    )
             )
             .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius)
-                    .stroke(Color.white.opacity(useGradient ? 0.16 : 0.08), lineWidth: 1)
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .stroke(
+                        useGradient
+                            ? CoachTheme.Palette.elevatedStroke(for: colorScheme)
+                            : CoachTheme.Palette.stroke(for: colorScheme),
+                        lineWidth: 1
+                    )
             )
-            .shadow(color: Color.black.opacity(useGradient ? 0.22 : 0.12), radius: 12, x: 0, y: 8)
-    }
-
-    private var backgroundFill: LinearGradient {
-        if useGradient {
-            return LinearGradient(
-                colors: [
-                    Color(red: 0.10, green: 0.17, blue: 0.25),
-                    Color(red: 0.07, green: 0.12, blue: 0.19),
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        }
-
-        return LinearGradient(
-            colors: [
-                Color(.secondarySystemBackground).opacity(0.95),
-                Color(.tertiarySystemBackground).opacity(0.94),
-            ],
-            startPoint: .top,
-            endPoint: .bottom
-        )
     }
 }
 

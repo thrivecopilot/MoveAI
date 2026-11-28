@@ -71,11 +71,11 @@ struct DraggableAnalysisSheet<OverviewContent: View, IssuesContent: View, NotesC
     private let dragHandlePaddingTop: CGFloat = DragHandleMetrics.paddingTop
     private let dragHandlePaddingBottom: CGFloat = DragHandleMetrics.paddingBottom
 
-    private let sheetBackground = Color(red: 0.06, green: 0.08, blue: 0.11)
-    private let sheetSurface = Color(red: 0.09, green: 0.12, blue: 0.17)
+    private let sheetBackground = Color(red: 0.045, green: 0.052, blue: 0.070)
+    private let sheetSurface = Color(red: 0.082, green: 0.094, blue: 0.122)
     private let sheetStroke = Color.white.opacity(0.08)
     private let handleShadow = Color.black.opacity(0.35)
-    private let accentColor = Color(red: 0.24, green: 0.86, blue: 1.0)
+    private let accentColor = CoachTheme.Palette.accent
 
     init(
         sheetState: Binding<AnalysisSheetState>,

@@ -8,53 +8,57 @@
 import SwiftUI
 
 struct WelcomeStepView: View {
+    @Environment(\.colorScheme) private var colorScheme
+    var onContinue: (() -> Void)? = nil
+
     var body: some View {
         VStack(spacing: 20) {
-            Spacer(minLength: 18)
+            Spacer(minLength: 16)
 
             CoachCard(elevated: true) {
-                VStack(spacing: 20) {
-                    Image(systemName: "dumbbell.fill")
-                        .font(.system(size: 72, weight: .semibold))
-                        .foregroundColor(CoachTheme.Palette.accent)
+                VStack(alignment: .leading, spacing: 14) {
+                    CoachEyebrow(text: "AI Movement Telemetry", color: CoachTheme.Palette.accentForeground(for: colorScheme))
 
-                    VStack(spacing: 12) {
-                        Text("Welcome to MoveAI")
-                            .font(CoachTheme.Typography.screenTitle)
-                            .multilineTextAlignment(.center)
+                    Text("Welcome to MoveAI")
+                        .font(CoachTheme.Typography.screenTitle)
 
-                        Text("Master your movements with AI-powered form analysis")
-                            .font(CoachTheme.Typography.body)
-                            .foregroundColor(.secondary)
-                            .multilineTextAlignment(.center)
-                    }
+                    Text("Film your training and get instant, frame-by-frame biomechanical coaching tailored to your proportions.")
+                        .font(CoachTheme.Typography.body)
+                        .foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             CoachCard {
-                VStack(spacing: 14) {
+                VStack(spacing: 16) {
                     FeatureRow(
-                        icon: "applelogo",
-                        title: "Sign in with Apple",
-                        description: "Secure authentication with your Apple ID"
+                        icon: "video.badge.waveform",
+                        title: "On-Device Pose Tracking",
+                        description: "Private, low-latency joint analysis right on your iPhone"
                     )
 
                     FeatureRow(
-                        icon: "heart.fill",
-                        title: "Health Integration",
-                        description: "Connect with Apple Health for personalized insights"
+                        icon: "target",
+                        title: "Actionable Coaching Cues",
+                        description: "Severity-ranked form fixes with timestamped playback"
                     )
 
                     FeatureRow(
-                        icon: "brain.head.profile",
-                        title: "AI Analysis",
-                        description: "Get instant feedback on your movement technique"
+                        icon: "chart.xyaxis.line",
+                        title: "Measurable Progress",
+                        description: "Track form scores and movement trends across sessions"
                     )
                 }
             }
 
-            Spacer(minLength: 18)
+            Spacer(minLength: 12)
+
+            if let onContinue {
+                Button("Get Started", action: onContinue)
+                    .buttonStyle(CoachPrimaryButtonStyle())
+                    .accessibilityIdentifier("Onboarding.Welcome.Continue")
+            }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
@@ -64,18 +68,24 @@ struct WelcomeStepView: View {
 }
 
 struct FeatureRow: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     let icon: String
     let title: String
     let description: String
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: icon)
-                .font(.title3)
-                .foregroundColor(CoachTheme.Palette.accent)
-                .frame(width: 28)
+            ZStack {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(CoachTheme.Palette.secondarySurface(for: colorScheme))
+                    .frame(width: 38, height: 38)
+                Image(systemName: icon)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(CoachTheme.Palette.accentForeground(for: colorScheme))
+            }
 
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(CoachTheme.Typography.subtitle)
                 Text(description)
@@ -89,5 +99,6 @@ struct FeatureRow: View {
 }
 
 #Preview {
-    WelcomeStepView()
+    WelcomeStepView(onContinue: {})
+        .preferredColorScheme(.dark)
 }
