@@ -258,7 +258,7 @@ struct TrendsView: View {
                     Button {
                         showTrackWorkout = true
                     } label: {
-                        Label("Practice Mode", systemImage: "figure.strengthtraining.traditional")
+                        Label("Practice Mode", systemImage: selectedMovement.icon)
                             .font(.caption.weight(.semibold))
                             .foregroundColor(accentColor)
                     }
@@ -278,47 +278,53 @@ struct TrendsView: View {
             VStack(alignment: .leading, spacing: 12) {
                 sectionTitle(icon: "dial.medium", title: "Movement Quality")
 
-                ForEach(snapshot.qualitySummary) { dimension in
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 8) {
-                            Text(dimension.dimension.title)
-                                .font(.subheadline.weight(.medium))
+                if snapshot.qualitySummary.isEmpty {
+                    Text("Complete an analyzed \(selectedMovement.displayName.lowercased()) session to unlock quality telemetry.")
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                } else {
+                    ForEach(snapshot.qualitySummary) { dimension in
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: 8) {
+                                Text(dimension.dimension.title)
+                                    .font(.subheadline.weight(.medium))
 
-                            Spacer()
+                                Spacer()
 
-                            TrendDeltaChip(
-                                text: dimension.deltaText,
-                                direction: dimension.direction
-                            )
+                                TrendDeltaChip(
+                                    text: dimension.deltaText,
+                                    direction: dimension.direction
+                                )
 
-                            Text("\(dimension.score)")
-                                .font(.subheadline.weight(.semibold))
-                                .monospacedDigit()
-                        }
-
-                        GeometryReader { geometry in
-                            ZStack(alignment: .leading) {
-                                Capsule()
-                                    .fill(Color.white.opacity(0.10))
-
-                                Capsule()
-                                    .fill(directionColor(dimension.direction).opacity(0.88))
-                                    .frame(width: geometry.size.width * CGFloat(Double(dimension.score) / 100.0))
+                                Text("\(dimension.score)")
+                                    .font(.subheadline.weight(.semibold))
+                                    .monospacedDigit()
                             }
+
+                            GeometryReader { geometry in
+                                ZStack(alignment: .leading) {
+                                    Capsule()
+                                        .fill(Color.white.opacity(0.10))
+
+                                    Capsule()
+                                        .fill(directionColor(dimension.direction).opacity(0.88))
+                                        .frame(width: geometry.size.width * CGFloat(Double(dimension.score) / 100.0))
+                                }
+                            }
+                            .frame(height: 9)
                         }
-                        .frame(height: 9)
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            RoundedRectangle(cornerRadius: 10)
+                                .fill(Color(.systemBackground).opacity(0.25))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10)
+                                .stroke(Color.white.opacity(0.07), lineWidth: 1)
+                        )
+                        .accessibilityIdentifier("\(AccessibilityID.Trends.qualityDimension).\(dimension.dimension.rawValue)")
                     }
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(
-                        RoundedRectangle(cornerRadius: 10)
-                            .fill(Color(.systemBackground).opacity(0.25))
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10)
-                            .stroke(Color.white.opacity(0.07), lineWidth: 1)
-                    )
-                    .accessibilityIdentifier("\(AccessibilityID.Trends.qualityDimension).\(dimension.dimension.rawValue)")
                 }
             }
         }

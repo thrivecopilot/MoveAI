@@ -126,6 +126,113 @@ enum TrendsMappings {
                 frequencyRecommendation: "Every session",
                 dimensions: [.balance, .torsoControl]
             )
+        // MARK: - Muay Thai
+        case .muayThaiJabRearHandDropping:
+            return TrendsIssueMetadata(
+                impactStatement: "Leaves your chin exposed to counters whenever you throw the jab.",
+                targetGoal: "Glue your rear glove to your cheekbone through full jab extension and return.",
+                frequencyRecommendation: "3 rounds/session of mirror or bag jab-guard drills",
+                dimensions: [.torsoControl, .balance]
+            )
+        case .muayThaiJabPoorRetraction:
+            return TrendsIssueMetadata(
+                impactStatement: "Slow or low jab return reduces defensive recovery and combo speed.",
+                targetGoal: "Snap the lead hand straight back to your eyebrow on the same line it traveled out.",
+                frequencyRecommendation: "3 rounds/session of crisp single-jab retraction drills",
+                dimensions: [.torsoControl, .balance]
+            )
+        case .muayThaiPostureForwardOverBase:
+            return TrendsIssueMetadata(
+                impactStatement: "Leaning over your lead foot compromises balance and makes you vulnerable to sweeps and counters.",
+                targetGoal: "Keep your head stacked over your hips while extending through the shoulder.",
+                frequencyRecommendation: "Every shadowboxing warm-up",
+                dimensions: [.balance, .torsoControl]
+            )
+        case .muayThaiCrossNoHipRotation:
+            return TrendsIssueMetadata(
+                impactStatement: "Arm-only crosses lose knockout power and shorten reach.",
+                targetGoal: "Drive rear hip and shoulder through the target while pivoting on the rear ball of the foot.",
+                frequencyRecommendation: "3 rounds/session of slow-to-fast cross rotation reps",
+                dimensions: [.torsoControl, .footStability]
+            )
+        case .muayThaiLeadHookArmOnly, .muayThaiLeadHookTooWide:
+            return TrendsIssueMetadata(
+                impactStatement: "Telegraphs the punch and leaks rotational power from your hips.",
+                targetGoal: "Keep a compact elbow frame and turn your torso and lead hip as one unit.",
+                frequencyRecommendation: "3 rounds/session on heavy bag or mirror",
+                dimensions: [.torsoControl, .balance]
+            )
+        case .muayThaiRoundhouseNoHipTurnover, .muayThaiRoundhouseNoArmCounterbalance:
+            return TrendsIssueMetadata(
+                impactStatement: "Limits kick power and makes recovery back to stance slower.",
+                targetGoal: "Turn the kicking hip completely over while whipping the same-side arm down for counterbalance.",
+                frequencyRecommendation: "3x/week of technical kick-turnover reps",
+                dimensions: [.balance, .torsoControl, .footStability]
+            )
+        case .muayThaiTeepNoKneeChamber, .muayThaiTeepFallingForward:
+            return TrendsIssueMetadata(
+                impactStatement: "Reduces push-kick power and leaves you off-balance if the opponent steps in.",
+                targetGoal: "Chamber the knee high first, thrust the hip forward, and pull back cleanly to stance.",
+                frequencyRecommendation: "3 rounds/session of controlled teep balance drills",
+                dimensions: [.balance, .kneeTracking]
+            )
+        case .muayThaiStraightKneeTravelVertical, .muayThaiStraightKneeNoHipThrust:
+            return TrendsIssueMetadata(
+                impactStatement: "Turns a piercing knee into an upward brush with much less stopping force.",
+                targetGoal: "Drive the hips forward through the target while pulling shoulders slightly back.",
+                frequencyRecommendation: "2-3x/week of bag knee-thrust sets",
+                dimensions: [.torsoControl, .balance]
+            )
+        case .muayThaiHorizontalElbowTooWide, .muayThaiHorizontalElbowNoBodyRotation:
+            return TrendsIssueMetadata(
+                impactStatement: "Wide, arm-driven elbows arrive late and sacrifice close-range power.",
+                targetGoal: "Rotate hips and shoulders sharply while keeping the opposite guard hand glued to your face.",
+                frequencyRecommendation: "2-3x/week of shadowboxing elbow mechanics",
+                dimensions: [.torsoControl, .balance]
+            )
+        case .muayThaiMovementCrossingFeet:
+            return TrendsIssueMetadata(
+                impactStatement: "Crossing feet narrows your base and makes you easy to knock off balance.",
+                targetGoal: "Move the foot closest to your direction of travel first and maintain stance width.",
+                frequencyRecommendation: "2 rounds/session of lateral footwork drills",
+                dimensions: [.footStability, .balance]
+            )
+        // MARK: - Running
+        case .runningLowCadence:
+            return TrendsIssueMetadata(
+                impactStatement: "Lower step turnover increases ground contact time and impact forces per stride.",
+                targetGoal: "Gradually lift cadence by 5% with quick, light steps under your center of mass.",
+                frequencyRecommendation: "2x/week using 2-minute metronome strides",
+                dimensions: [.footStability, .balance]
+            )
+        case .runningExcessiveForwardLean:
+            return TrendsIssueMetadata(
+                impactStatement: "Bending at the waist restricts hip extension and fatigues the lower back.",
+                targetGoal: "Run tall with a slight forward lean originating from the ankles, not the waist.",
+                frequencyRecommendation: "Every easy run warm-up",
+                dimensions: [.torsoControl, .balance]
+            )
+        case .runningExcessiveVerticalOscillation:
+            return TrendsIssueMetadata(
+                impactStatement: "Excess vertical bounce wastes energy and increases landing impact.",
+                targetGoal: "Keep your head level and channel energy forward rather than upward.",
+                frequencyRecommendation: "2x/week of quick-step strides",
+                dimensions: [.balance, .footStability]
+            )
+        case .runningAsymmetricStride:
+            return TrendsIssueMetadata(
+                impactStatement: "Left-right stride imbalance can overload one side over higher mileage.",
+                targetGoal: "Build even single-leg strength and symmetrical push-off on both sides.",
+                frequencyRecommendation: "2-3x/week of unilateral strength work",
+                dimensions: [.balance, .kneeTracking]
+            )
+        case .runningOverstriding:
+            return TrendsIssueMetadata(
+                impactStatement: "Landing far ahead of your hips creates braking forces and extra knee load.",
+                targetGoal: "Land softly with your foot closer beneath your hips and a slight knee bend.",
+                frequencyRecommendation: "2x/week of cadence and posture cues",
+                dimensions: [.footStability, .kneeTracking]
+            )
         default:
             return TrendsIssueMetadata(
                 impactStatement: "A recurring movement pattern is reducing form quality.",

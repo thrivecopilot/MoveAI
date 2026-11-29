@@ -43,7 +43,9 @@ final class ScreenshotTests: XCTestCase {
         Scenario(name: "Home_loaded"),
         Scenario(name: "Trends_squat_focus"),
         Scenario(name: "Profile_loaded"),
-        Scenario(name: "Onboarding_welcome")
+        Scenario(name: "Onboarding_welcome"),
+        Scenario(name: "Onboarding_health"),
+        Scenario(name: "DataInput_prefilled")
     ]
 
     override func setUpWithError() throws {
@@ -109,7 +111,7 @@ final class ScreenshotTests: XCTestCase {
     }
 
     private func waitForScreen(_ app: XCUIApplication, id: String) {
-        let element = app.otherElements[id]
+        let element = app.descendants(matching: .any).matching(identifier: id).firstMatch
         XCTAssertTrue(element.waitForExistence(timeout: 8), "Expected screen element not found: \(id)")
     }
 

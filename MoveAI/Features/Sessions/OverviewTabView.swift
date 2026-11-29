@@ -84,20 +84,57 @@ struct OverviewTabView: View {
                 fullBody
             }
         }
-        .accessibilityIdentifier("WorkoutSummaryScreen")
         .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("WorkoutSummaryScreen")
     }
 
     private var fullBody: some View {
         ScrollView {
-            VStack(spacing: 20) {
+            VStack(spacing: 16) {
                 scoreAndSummaryRow
+                cameraCoverageSection
                 detectedTechniqueSection
                 detectionStatusSection
                 topFixesSection
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 16)
+        }
+    }
+
+    @ViewBuilder
+    private var cameraCoverageSection: some View {
+        if analysisResult.cameraAngle == .front {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "camera.viewfinder")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundColor(CoachTheme.Palette.accentForeground(for: colorScheme))
+                    .padding(.top, 1)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Front View Analysis")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundColor(.primary)
+
+                    Text("Knee tracking & alignment checked. Film from a side angle to evaluate squat depth and torso lean.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer(minLength: 0)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(CoachTheme.Palette.surfaceFill(for: colorScheme))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(CoachTheme.Palette.accent.opacity(0.28), lineWidth: 1)
+            )
+            .accessibilityIdentifier("WorkoutSummary.CameraCoverageSection")
         }
     }
 
@@ -116,7 +153,7 @@ struct OverviewTabView: View {
             HStack(alignment: .center, spacing: 8) {
                 Image(systemName: "wand.and.stars")
                     .font(.subheadline)
-                    .foregroundColor(CoachTheme.Palette.accent)
+                    .foregroundColor(CoachTheme.Palette.accentForeground(for: colorScheme))
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Detected: \(detected.displayName)")
                         .font(.subheadline.weight(.semibold))
@@ -153,25 +190,46 @@ struct OverviewTabView: View {
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.vertical, 8)
     }
 
     private var scoreAndSummaryRow: some View {
         let overviewSummary = summary
+        let scoreInt = Int(analysisResult.score)
+        let ringSize: CGFloat = isCompact ? 46 : 54
+        let ringFont: CGFloat = isCompact ? 17 : 20
         return AnyView(
             HStack(alignment: .center, spacing: 14) {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(spacing: isCompact ? 2 : 4) {
+                    ZStack {
+                        Circle()
+                            .stroke(
+                                colorScheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.08),
+                                lineWidth: isCompact ? 4.5 : 5
+                            )
+                        Circle()
+                            .trim(from: 0, to: max(0, min(1, analysisResult.score / 100.0)))
+                            .stroke(
+                                CoachTheme.Palette.scoreColor(analysisResult.score),
+                                style: StrokeStyle(lineWidth: isCompact ? 4.5 : 5, lineCap: .round)
+                            )
+                            .rotationEffect(.degrees(-90))
+
+                        Text("\(scoreInt)")
+                            .font(.system(size: ringFont, weight: .bold, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundColor(CoachTheme.Palette.scoreColor(analysisResult.score))
+                            .accessibilityIdentifier("WorkoutSummary.ScoreValue")
+                    }
+                    .frame(width: ringSize, height: ringSize)
+
                     Text("Score")
-                        .font(.caption.weight(.semibold))
+                        .font(.system(size: 10.5, weight: .bold))
                         .foregroundColor(.secondary)
                         .accessibilityIdentifier("WorkoutSummary.ScoreTitle")
-                    Text("\(Int(analysisResult.score))")
-                        .font(.system(size: 28, weight: .bold))
-                        .foregroundColor(scoreColor(analysisResult.score))
-                        .accessibilityIdentifier("WorkoutSummary.ScoreValue")
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
+                .padding(.horizontal, isCompact ? 8 : 10)
+                .padding(.vertical, isCompact ? 5 : 6)
                 .background(CoachTheme.Palette.secondarySurface(for: colorScheme))
                 .overlay(
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -180,9 +238,20 @@ struct OverviewTabView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
 
                 if let overviewSummary {
-                    VStack(alignment: .leading, spacing: 6) {
-                        sectionLabel(overviewSummary.unitKind.summaryTitle)
-                            .accessibilityIdentifier("WorkoutSummary.RepSummaryTitle")
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack(spacing: 6) {
+                            sectionLabel(overviewSummary.unitKind.summaryTitle)
+                                .accessibilityIdentifier("WorkoutSummary.RepSummaryTitle")
+                            Spacer(minLength: 0)
+                            Text(scoreTierLabel(analysisResult.score))
+                                .font(.system(size: 10, weight: .bold))
+                                .tracking(0.8)
+                                .foregroundColor(CoachTheme.Palette.scoreColor(analysisResult.score))
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(CoachTheme.Palette.scoreColor(analysisResult.score).opacity(0.15))
+                                .clipShape(Capsule())
+                        }
                         Text(summaryValueText(overviewSummary))
                             .font(.subheadline)
                             .foregroundColor(.secondary)
@@ -191,10 +260,16 @@ struct OverviewTabView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
-                    Spacer(minLength: 0)
+                    VStack(alignment: .leading, spacing: 4) {
+                        sectionLabel("Form Rating")
+                        Text(scoreTierLabel(analysisResult.score))
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundColor(CoachTheme.Palette.scoreColor(analysisResult.score))
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            .padding(12)
+            .padding(isCompact ? 10 : 12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -205,6 +280,13 @@ struct OverviewTabView: View {
                     .stroke(CoachTheme.Palette.stroke(for: colorScheme), lineWidth: 1)
             )
         )
+    }
+
+    private func scoreTierLabel(_ score: Double) -> String {
+        if score >= 85 { return "ELITE" }
+        if score >= 75 { return "SOLID" }
+        if score >= 60 { return "BUILDING" }
+        return "NEEDS WORK"
     }
 
     private var detectionStatusSection: some View {
@@ -251,7 +333,34 @@ struct OverviewTabView: View {
         }
         let wins = analysisResult.feedback.filter { $0.severity == .excellent || $0.severity == .good }
         if issues.isEmpty && wins.isEmpty {
-            return AnyView(EmptyView())
+            return AnyView(
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: "checkmark.seal.fill")
+                        .font(.title3)
+                        .foregroundColor(CoachTheme.Palette.success)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Clean Execution")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundColor(.primary)
+                        Text("No form issues were flagged across the checked metrics in this clip.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(CoachTheme.Palette.surfaceFill(for: colorScheme))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(CoachTheme.Palette.success.opacity(0.28), lineWidth: 1)
+                )
+                .accessibilityIdentifier("WorkoutSummary.CleanExecutionSection")
+            )
         }
 
         return AnyView(
@@ -316,12 +425,6 @@ struct OverviewTabView: View {
                 .accessibilityIdentifier(identifier)
             Spacer(minLength: 0)
         }
-    }
-
-    private func scoreColor(_ score: Double) -> Color {
-        if score >= 80 { return .green }
-        if score >= 60 { return .orange }
-        return .red
     }
 }
 

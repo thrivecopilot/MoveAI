@@ -65,7 +65,8 @@ class PoseBasedAnalysisService: AnalysisServiceProtocol {
                 feedback: feedback,
                 reps: reps,
                 depthMetrics: depthMetrics,
-                analysisSummary: summary
+                analysisSummary: summary,
+                cameraAngle: analysisResult.cameraAngle
             )
 
         case .failure(let error):

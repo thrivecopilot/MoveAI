@@ -10,12 +10,22 @@ struct IssueSummaryTabView: View {
     var body: some View {
         ScrollView {
             if issues.isEmpty {
-                Text("No issues yet")
-                    .font(.subheadline)
-                    .foregroundColor(.secondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(.top, 40)
-                    .accessibilityIdentifier(AccessibilityID.Issues.emptyText)
+                VStack(spacing: 10) {
+                    Image(systemName: "checkmark.seal.fill")
+                        .font(.system(size: 32))
+                        .foregroundColor(CoachTheme.Palette.success)
+                    Text("No issues yet")
+                        .font(CoachTheme.Typography.subtitle)
+                        .foregroundColor(.primary)
+                        .accessibilityIdentifier(AccessibilityID.Issues.emptyText)
+                    Text("Every detected moment in this clip looked clean.")
+                        .font(CoachTheme.Typography.meta)
+                        .foregroundColor(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 36)
+                .padding(.horizontal, 24)
             } else {
                 LazyVStack(spacing: 12) {
                     ForEach(issues) { issue in
@@ -27,48 +37,54 @@ struct IssueSummaryTabView: View {
                         )
                     }
                 }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 16)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 14)
             }
         }
-        .accessibilityIdentifier(AccessibilityID.Issues.root)
         .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(AccessibilityID.Issues.root)
     }
 }
 
 private struct IssueSummaryCard: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     let issue: IssueSummary
     let isSelected: Bool
     let onSelectIssue: (IssueSummary) -> Void
     let onSelectOccurrence: (IssueSummary, IssueOccurrence) -> Void
-    
-    private let cardBackground = Color(red: 0.08, green: 0.10, blue: 0.14)
-    private let strokeColor = Color.white.opacity(0.08)
-    
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 10) {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 4) {
                     Text(issue.title)
-                        .font(.subheadline)
+                        .font(CoachTheme.Typography.subtitle)
                         .foregroundColor(.primary)
                         .lineLimit(2)
-                    
+
                     Text(issue.category.displayName.uppercased())
-                        .font(.caption2)
+                        .font(.system(size: 10.5, weight: .bold))
+                        .tracking(0.8)
                         .foregroundColor(.secondary)
                 }
-                
+
                 Spacer(minLength: 0)
 
                 severityPill(issue.severity)
             }
 
             if let quickFix = issue.cues.first?.shortText, !quickFix.isEmpty {
-                Text(quickFix)
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                    .lineLimit(2)
+                HStack(alignment: .top, spacing: 6) {
+                    Image(systemName: "bolt.fill")
+                        .font(.caption2)
+                        .foregroundColor(CoachTheme.Palette.accentForeground(for: colorScheme))
+                        .padding(.top, 2)
+                    Text(quickFix)
+                        .font(.caption.weight(.medium))
+                        .foregroundColor(.secondary)
+                        .lineLimit(2)
+                }
             }
 
             if let metric = primaryMetric(from: issue.worstOccurrence.metrics) {
@@ -77,31 +93,38 @@ private struct IssueSummaryCard: View {
 
             HStack(spacing: 8) {
                 Text("\(issue.momentsCount) moment\(issue.momentsCount == 1 ? "" : "s")")
-                    .font(.caption)
+                    .font(.caption.weight(.medium))
                     .foregroundColor(.secondary)
                 if let worstValue = issue.worstValue {
                     Text("·")
                         .foregroundColor(.secondary)
                     Text("Worst \(worstValue)")
-                        .font(.caption)
+                        .font(.caption.weight(.medium))
                         .foregroundColor(.secondary)
                 }
             }
-            
+
             timestampChips
         }
         .padding(.vertical, 14)
         .padding(.horizontal, 14)
-        .background(cardBackground)
-        .overlay(
-            RoundedRectangle(cornerRadius: 14)
-                .stroke(isSelected ? Color.white.opacity(0.2) : strokeColor, lineWidth: 1)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(CoachTheme.Palette.surfaceFill(for: colorScheme))
         )
-        .cornerRadius(14)
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(
+                    isSelected ? CoachTheme.Palette.accent.opacity(0.6) : CoachTheme.Palette.stroke(for: colorScheme),
+                    lineWidth: isSelected ? 1.5 : 1
+                )
+        )
         .contentShape(Rectangle())
         .onTapGesture {
+            CoachHaptics.selection()
             onSelectIssue(issue)
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("\(AccessibilityID.Issues.issueCard).\(issue.id.uuidString)")
     }
 
@@ -240,15 +263,22 @@ private struct IssueSummaryCard: View {
         return FlowLayout(spacing: 6) {
             ForEach(displayed) { occ in
                 Button {
+                    CoachHaptics.selection()
                     onSelectOccurrence(issue, occ)
                 } label: {
-                    Text(timeString(occ.time))
-                        .font(.caption2)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(Color.white.opacity(0.08))
-                        .foregroundColor(.primary)
-                        .cornerRadius(6)
+                    HStack(spacing: 4) {
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 8, weight: .bold))
+                            .foregroundColor(CoachTheme.Palette.accentForeground(for: colorScheme))
+                        Text(timeString(occ.time))
+                            .font(.caption2.weight(.semibold))
+                            .monospacedDigit()
+                    }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .background(CoachTheme.Palette.secondarySurface(for: colorScheme))
+                    .foregroundColor(.primary)
+                    .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
             }

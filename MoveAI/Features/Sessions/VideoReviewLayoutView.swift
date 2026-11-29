@@ -53,6 +53,7 @@ struct VideoReviewLayoutView: View {
     @State private var showingTechniquePicker = false
     @State private var showingShareSheet = false
     @State private var shareItems: [Any] = []
+    @State private var showingDeleteConfirmation = false
     @State private var cueOverlay: CoachingCueOverlay?
     @State private var pausedCueTask: Task<Void, Never>?
     @State private var playbackBarHeight: CGFloat = 0
@@ -154,8 +155,8 @@ struct VideoReviewLayoutView: View {
                                     )
                                 }
                             )
-                            .accessibilityIdentifier(AccessibilityID.VideoReview.sheet)
                             .accessibilityElement(children: .contain)
+                            .accessibilityIdentifier(AccessibilityID.VideoReview.sheet)
                     }
                     .frame(maxWidth: .infinity)
                 }
@@ -168,9 +169,9 @@ struct VideoReviewLayoutView: View {
                         .accessibilityIdentifier("VideoReview.LayoutProbe")
                         .accessibilityLabel("Video Review Layout Probe")
                 }
+                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier(AccessibilityID.VideoReview.root)
                 .accessibilityValue(probeValue)
-                .accessibilityElement(children: .contain)
             }
             .safeAreaInset(edge: .top) {
                 topBar(topInset: 0)
@@ -227,6 +228,23 @@ struct VideoReviewLayoutView: View {
             .sheet(isPresented: $showingShareSheet) {
                 ActivityShareSheet(items: shareItems)
                     .presentationDetents([.medium, .large])
+            }
+            .confirmationDialog(
+                "Delete this session?",
+                isPresented: $showingDeleteConfirmation,
+                titleVisibility: .visible
+            ) {
+                Button("Delete Session", role: .destructive) {
+                    sessionManager.deleteSession(currentSession)
+                    if let onExit {
+                        onExit()
+                    } else {
+                        dismiss()
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This permanently deletes the recorded video and analysis from this device.")
             }
         }
         .onAppear {
@@ -302,10 +320,11 @@ struct VideoReviewLayoutView: View {
                 }
             }) {
                 Image(systemName: "xmark")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundColor(.white)
-                    .frame(width: 32, height: 32)
-                    .background(CoachTheme.Palette.secondarySurface(for: colorScheme))
+                    .frame(width: 34, height: 34)
+                    .background(Color.black.opacity(0.45))
+                    .overlay(Circle().stroke(Color.white.opacity(0.14), lineWidth: 1))
                     .clipShape(Circle())
                     .frame(width: 44, height: 44)
             }
@@ -336,6 +355,14 @@ struct VideoReviewLayoutView: View {
                     } label: {
                         Label("Share Card & Video", systemImage: "video.badge.plus")
                     }
+                }
+
+                Divider()
+
+                Button(role: .destructive) {
+                    showingDeleteConfirmation = true
+                } label: {
+                    Label("Delete Session", systemImage: "trash")
                 }
             } label: {
                 Image(systemName: "square.and.arrow.up")

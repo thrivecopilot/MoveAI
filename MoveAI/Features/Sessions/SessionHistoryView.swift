@@ -12,6 +12,7 @@ import AVFoundation
 struct SessionHistoryView: View {
     @ObservedObject var sessionManager: SessionManager
     @State private var selectedMovement: MovementType?
+    @State private var sessionPendingDeletion: Session?
     let errorMessage: String?
     let notesLineLimit: Int?
     let wrapsInNavigationStack: Bool
@@ -51,7 +52,7 @@ struct SessionHistoryView: View {
                         }
                     )
 
-                    ForEach(MovementType.allCases) { movement in
+                    ForEach(orderedFilterMovements) { movement in
                         FilterButton(
                             title: movement.displayName,
                             isSelected: selectedMovement == movement,
@@ -90,6 +91,12 @@ struct SessionHistoryView: View {
         } message: {
             Text(sessionManager.lastStorageError ?? "")
         }
+    }
+
+    private var orderedFilterMovements: [MovementType] {
+        let active: [MovementType] = [.squat, .muayThai, .running]
+        let remaining = MovementType.allCases.filter { !active.contains($0) }
+        return active + remaining
     }
 
     private var filteredSessions: [Session] {
@@ -143,10 +150,38 @@ struct SessionHistoryView: View {
                         SessionCard(session: session, notesLineLimit: notesLineLimit)
                     }
                     .buttonStyle(.plain)
+                    .contextMenu {
+                        Button(role: .destructive) {
+                            sessionPendingDeletion = session
+                        } label: {
+                            Label("Delete Session", systemImage: "trash")
+                        }
+                    }
                 }
             }
             .padding(.horizontal, CoachTheme.Surfaces.screenHorizontalPadding)
             .padding(.vertical, CoachTheme.Surfaces.rowVerticalPadding)
+        }
+        .confirmationDialog(
+            "Delete this session?",
+            isPresented: Binding(
+                get: { sessionPendingDeletion != nil },
+                set: { if !$0 { sessionPendingDeletion = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Delete Session", role: .destructive) {
+                if let session = sessionPendingDeletion {
+                    sessionManager.deleteSession(session)
+                    sessionPendingDeletion = nil
+                    CoachHaptics.impact(.medium)
+                }
+            }
+            Button("Cancel", role: .cancel) {
+                sessionPendingDeletion = nil
+            }
+        } message: {
+            Text("This permanently deletes the video and form analysis from this device.")
         }
     }
 

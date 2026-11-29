@@ -64,4 +64,22 @@ _Mark complete as you go_
 
 **Signing (resolved 2026-11-27)**: Running on physical iPhone works again.
 
-**Still open before launch**: decide between the with-wordmark icon (installed) and `logo_no_text.png`; localization decision; remote crash reporting backend (MetricKit payloads are local-only); web-analyzer P0.5 kinematics gap (tracked in MOVEAI_WEB_TODO.md + parity harness known-differences); UI modernization/cleanup pass.
+### UI Modernization & Launch Polish Pass (2026-11-29, branch `ui-modernization`)
+
+**Dark Athletic Aesthetic (WHOOP × Strava) & Navigation**
+- Rebuilt visual language on `CoachTheme` + `CoachPrimitives` (deep obsidian canvas `#0A0C10`, matte carbon cards `#15181F`, `1px` hairlines, tabular rounded telemetry typography, electric cyan / Strava orange / semantic green-amber-red accents, dark-default with full adaptive Light Mode support).
+- Streamlined shell to 4-tab dock (`Train · Sessions · Trends · Profile`), upgraded action-first Home (`Form Telemetry` ring + 1-tap Record/Upload cards for Squat, Muay Thai, and Running + inline Muay Thai Configure pill), pro Camera HUD, Upload Import, Onboarding (`Welcome`, `Sign In`, `Apple Health`, `Athlete Biometrics`), and Profile (`Edit Profile` sheet, Apple Health sync, App Version).
+- Added 1-tap native Share Card (`SessionShareCardView` + `ActivityShareSheet` for iMessage/WhatsApp/X/IG) and destructive `Delete Session` actions with confirmation in both `VideoReviewLayoutView` and `SessionHistoryView`.
+- Reordered `SessionHistoryView` filter pills so active movements (`Squat`, `Muay Thai`, `Running`) appear immediately in the viewport.
+
+**Telemetry, Scoring & Coaching Insightfulness**
+- Fixed front-view squat rep summary parity: wired `judgeDepth` into `AnalysisSummaryBuilder`, matched `SquatAnalyzer`'s `first(where: \.isAtDepth)` depth rule, counted non-depth actionable rep warnings in `unitsNeedingAttention`, added legacy reconciliation in `AnalysisSummaryBuilder.buildLegacy`, and persisted `cameraAngle` on `AnalysisResult` so expanded Overview surfaces a `Front View Analysis` telemetry callout.
+- Wired `valgusReps` from bottom/early-ascent detection in `SquatAnalyzer` into `calculateOverallScore` without false-positive penalties on standing frames.
+- Fixed Running attempt summaries to return `nil` when only `.runningCaptureQualityLimited` is present, and excluded non-actionable capture/coverage warnings from `TrendsInsightsEngine`.
+- Made `Trends` movement-aware across Squat, Muay Thai, and Running: tailored `Today's Cue` copy, full Muay Thai & Running coaching metadata in `TrendsMappings`, curated Muay Thai & Running expert catalogs in `TrendsExpertCatalog`, clean issue titles without movement prefixes, and clean empty state when 0 sessions exist (no synthetic 100/100 bars).
+- Upgraded `OverviewTabView`, `IssueSummaryTabView`, `NotesTabView`, `CueOverlayView`, and `DraggableAnalysisSheet` (WHOOP-style score ring + tier badge, Clean Execution card, adaptive Light/Dark sheet surface, monospaced timestamp pills, haptics, and fixed container accessibility modifier ordering).
+
+**Verification**
+- Device build (`generic/platform=iOS`), full `MoveAITests` (206 unit tests, 0 failures), Muay Thai cache regression, full `MoveAIUITests` (33 UI/structural/screenshot tests across `MoveAIUITests`, `StructuralUITests`, `StructuredUITests`, and `ScreenshotTests`, 0 failures), and visual screenshot audit across Dark & Light modes.
+
+**Still open before launch**: decide between the with-wordmark icon (installed) and `logo_no_text.png`; localization decision; remote crash reporting backend (MetricKit payloads are local-only); web-analyzer P0.5 kinematics gap (tracked in `MOVEAI_WEB_TODO.md` + parity harness known-differences); on-device iPhone smoke test of `ui-modernization` before merging to `main`.

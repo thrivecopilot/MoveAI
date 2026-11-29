@@ -439,4 +439,32 @@ final class AnalysisSummaryBuilderTests: XCTestCase {
 
         XCTAssertNil(summary)
     }
+
+    func testAnalysisResultRoundTripPreservesCameraAngle() throws {
+        let original = AnalysisResult(
+            score: 100,
+            feedback: [],
+            cameraAngle: .front
+        )
+
+        let encoded = try JSONEncoder().encode(original)
+        let decoded = try JSONDecoder().decode(AnalysisResult.self, from: encoded)
+
+        XCTAssertEqual(decoded.cameraAngle, .front)
+    }
+
+    func testAnalysisResultBackwardDecodeWithoutCameraAngle() throws {
+        let json = """
+        {
+          "score": 85.0,
+          "feedback": [],
+          "timestamp": 0
+        }
+        """
+
+        let decoded = try JSONDecoder().decode(AnalysisResult.self, from: Data(json.utf8))
+
+        XCTAssertEqual(decoded.score, 85.0, accuracy: 0.0001)
+        XCTAssertNil(decoded.cameraAngle)
+    }
 }

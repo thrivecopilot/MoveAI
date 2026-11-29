@@ -61,6 +61,7 @@ struct DraggableAnalysisSheet<OverviewContent: View, IssuesContent: View, NotesC
     let issuesContent: () -> IssuesContent
     let notesContent: () -> NotesContent
 
+    @Environment(\.colorScheme) private var colorScheme
     @GestureState private var isDragging = false
 
     /// Slightly smaller radius in collapsed state while keeping original visual rhythm.
@@ -71,11 +72,27 @@ struct DraggableAnalysisSheet<OverviewContent: View, IssuesContent: View, NotesC
     private let dragHandlePaddingTop: CGFloat = DragHandleMetrics.paddingTop
     private let dragHandlePaddingBottom: CGFloat = DragHandleMetrics.paddingBottom
 
-    private let sheetBackground = Color(red: 0.045, green: 0.052, blue: 0.070)
-    private let sheetSurface = Color(red: 0.082, green: 0.094, blue: 0.122)
-    private let sheetStroke = Color.white.opacity(0.08)
-    private let handleShadow = Color.black.opacity(0.35)
-    private let accentColor = CoachTheme.Palette.accent
+    private var sheetBackground: Color {
+        colorScheme == .dark ? Color(red: 0.045, green: 0.052, blue: 0.070) : CoachTheme.Palette.canvas(for: colorScheme)
+    }
+    private var sheetSurface: Color {
+        colorScheme == .dark ? Color(red: 0.082, green: 0.094, blue: 0.122) : Color(uiColor: .secondarySystemGroupedBackground)
+    }
+    private var sheetStroke: Color {
+        CoachTheme.Palette.stroke(for: colorScheme)
+    }
+    private var handleFill: Color {
+        colorScheme == .dark ? Color.white.opacity(0.35) : Color.black.opacity(0.22)
+    }
+    private var handleShadow: Color {
+        colorScheme == .dark ? Color.black.opacity(0.35) : Color.black.opacity(0.06)
+    }
+    private var accentColor: Color {
+        CoachTheme.Palette.accentForeground(for: colorScheme)
+    }
+    private var inactiveTabColor: Color {
+        colorScheme == .dark ? Color.white.opacity(0.65) : Color.secondary
+    }
 
     init(
         sheetState: Binding<AnalysisSheetState>,
@@ -140,7 +157,7 @@ struct DraggableAnalysisSheet<OverviewContent: View, IssuesContent: View, NotesC
         let rowHeight = collapsedRowHeight
 
         return RoundedRectangle(cornerRadius: 2.5)
-            .fill(Color.white.opacity(0.35))
+            .fill(handleFill)
             .frame(width: 44, height: dragHandleHeight)
             .padding(.top, dragHandlePaddingTop)
             .padding(.bottom, dragHandlePaddingBottom)
@@ -215,7 +232,7 @@ struct DraggableAnalysisSheet<OverviewContent: View, IssuesContent: View, NotesC
                     Text(tab.rawValue)
                         .font(.subheadline)
                         .fontWeight(selectedTab == tab ? .semibold : .regular)
-                        .foregroundColor(selectedTab == tab ? accentColor : Color.white.opacity(0.65))
+                        .foregroundColor(selectedTab == tab ? accentColor : inactiveTabColor)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
                 }
