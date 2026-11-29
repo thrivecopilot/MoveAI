@@ -610,6 +610,35 @@ final class StructuralUITests: XCTestCase {
     }
 
     // =========================================================================
+    // MARK: - Video Import: Processing (Full-Width Guard)
+    // =========================================================================
+
+    func testVideoImportProcessing_fillsFullScreenWidthWithoutCropping() throws {
+        app = launchScenario("VideoImport_processing", appearance: .dark)
+
+        let processingView = element("VideoImport.ProcessingView")
+        XCTAssertTrue(processingView.waitForExistence(timeout: 5), "Processing view must exist")
+        XCTAssertTrue(app.staticTexts["Extracting Frames"].exists, "Processing title must be visible")
+
+        let canvas = element("VideoImport.BackgroundCanvas")
+        XCTAssertTrue(canvas.waitForExistence(timeout: 3), "Background canvas must exist")
+
+        let windowFrame = app.windows.firstMatch.frame
+        let canvasFrame = canvas.frame
+        XCTAssertGreaterThanOrEqual(
+            canvasFrame.width,
+            windowFrame.width - 2.0,
+            "Upload processing background must fill full screen width without vertical sidebars (got \(canvasFrame.width) vs window \(windowFrame.width))"
+        )
+        XCTAssertEqual(
+            Double(processingView.frame.midX),
+            Double(windowFrame.midX),
+            accuracy: 4.0,
+            "Upload processing content must stay horizontally centered"
+        )
+    }
+
+    // =========================================================================
     // MARK: - Structural Snapshots
     // =========================================================================
 

@@ -21,6 +21,13 @@ struct OverviewTabView: View {
         .muayThaiAnalysisCoverageLimited,
     ]
 
+    private static let nonActionableCoverageIssueKinds: Set<MovementIssueKind> = [
+        .squatCameraAngleLimited,
+        .muayThaiCaptureQualityLimited,
+        .muayThaiAnalysisCoverageLimited,
+        .runningCaptureQualityLimited,
+    ]
+
     private struct DetectionStatusInfo {
         let label: String
         let color: Color
@@ -104,38 +111,60 @@ struct OverviewTabView: View {
 
     @ViewBuilder
     private var cameraCoverageSection: some View {
-        if analysisResult.cameraAngle == .front {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "camera.viewfinder")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundColor(CoachTheme.Palette.accentForeground(for: colorScheme))
-                    .padding(.top, 1)
+        let cameraWarning = analysisResult.feedback.first { $0.issueKind == .squatCameraAngleLimited }
 
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Front View Analysis")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundColor(.primary)
-
-                    Text("Knee tracking & alignment checked. Film from a side angle to evaluate squat depth and torso lean.")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                Spacer(minLength: 0)
-            }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(CoachTheme.Palette.surfaceFill(for: colorScheme))
+        if let cameraWarning {
+            coverageCalloutCard(
+                title: "Limited Camera Coverage",
+                detail: cameraWarning.message,
+                accentColor: CoachTheme.Palette.warning
             )
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(CoachTheme.Palette.accent.opacity(0.28), lineWidth: 1)
+        } else if analysisResult.cameraAngle == .front {
+            coverageCalloutCard(
+                title: "Front View Analysis",
+                detail: "Knee tracking & alignment checked. Film from a side or 45° diagonal angle to also evaluate squat depth and torso lean.",
+                accentColor: CoachTheme.Palette.accentForeground(for: colorScheme)
             )
-            .accessibilityIdentifier("WorkoutSummary.CameraCoverageSection")
+        } else if analysisResult.cameraAngle == .diagonal {
+            coverageCalloutCard(
+                title: "Diagonal (3/4) View",
+                detail: "Squat depth and knee tracking evaluated from your 45° camera angle.",
+                accentColor: CoachTheme.Palette.accentForeground(for: colorScheme)
+            )
         }
+    }
+
+    private func coverageCalloutCard(title: String, detail: String, accentColor: Color) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "camera.viewfinder")
+                .font(.subheadline.weight(.semibold))
+                .foregroundColor(accentColor)
+                .padding(.top, 1)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundColor(.primary)
+
+                Text(detail)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(CoachTheme.Palette.surfaceFill(for: colorScheme))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(accentColor.opacity(0.28), lineWidth: 1)
+        )
+        .accessibilityIdentifier("WorkoutSummary.CameraCoverageSection")
     }
 
     /// Auto-detection is a guess; surface it (with confidence) and let the user
@@ -329,7 +358,7 @@ struct OverviewTabView: View {
         let issues = analysisResult.feedback.filter {
             guard ($0.severity == .warning || $0.severity == .critical) else { return false }
             guard let kind = $0.issueKind else { return true }
-            return !Self.nonActionableMuayThaiIssueKinds.contains(kind)
+            return !Self.nonActionableCoverageIssueKinds.contains(kind)
         }
         let wins = analysisResult.feedback.filter { $0.severity == .excellent || $0.severity == .good }
         if issues.isEmpty && wins.isEmpty {

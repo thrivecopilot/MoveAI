@@ -90,6 +90,38 @@ final class SquatCameraNormalizationTests: XCTestCase {
         try assertSquats("front_squat_diagonal", reps: 3, view: .diagonal)
     }
 
+    func testDiagonalViewAcceptsDiagonalCameraAndMatchesRepSummary() throws {
+        guard case .success(let result) = try analyze("front_squat_diagonal") else {
+            return XCTFail("front_squat_diagonal: analysis failed")
+        }
+
+        XCTAssertEqual(result.cameraAngle, .diagonal)
+        XCTAssertTrue(result.depthJudged, "Diagonal squat view should evaluate depth by default")
+        XCTAssertFalse(
+            result.feedback.contains { $0.issueKind == .squatCameraAngleLimited },
+            "Valid diagonal squat view should not emit camera-angle-limited fallback"
+        )
+
+        let summary = AnalysisSummaryBuilder.build(
+            movementType: .squat,
+            feedback: result.feedback,
+            reps: result.reps,
+            depthMetrics: result.depthMetrics,
+            judgeDepth: result.depthJudged
+        )
+        XCTAssertEqual(summary?.totalUnits, 3)
+
+        if let summary, summary.unitsNeedingAttention > 0 {
+            let actionableWarnings = result.feedback.filter {
+                ($0.severity == .warning || $0.severity == .critical) && $0.issueKind != .squatCameraAngleLimited
+            }
+            XCTAssertFalse(
+                actionableWarnings.isEmpty,
+                "Whenever reps need attention (\(summary.unitsNeedingAttention)), actionable form feedback must explain why (score=\(result.overallScore))"
+            )
+        }
+    }
+
     // Muay Thai clips: nothing here is a squat.
 
     func testKickIsNotCountedAsASquat() throws {

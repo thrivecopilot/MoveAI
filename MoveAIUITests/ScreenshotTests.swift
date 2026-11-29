@@ -45,7 +45,8 @@ final class ScreenshotTests: XCTestCase {
         Scenario(name: "Profile_loaded"),
         Scenario(name: "Onboarding_welcome"),
         Scenario(name: "Onboarding_health"),
-        Scenario(name: "DataInput_prefilled")
+        Scenario(name: "DataInput_prefilled"),
+        Scenario(name: "VideoImport_processing")
     ]
 
     override func setUpWithError() throws {

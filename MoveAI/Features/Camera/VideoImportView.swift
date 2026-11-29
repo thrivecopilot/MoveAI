@@ -24,6 +24,8 @@ struct VideoImportView: View {
     @State private var selectedItem: PhotosPickerItem?
     @State private var errorMessage: String?
     @State private var showingError = false
+    private let previewProcessingProgress: Double?
+    private let previewProcessingStep: VideoProcessor.ProcessingStep?
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
@@ -33,6 +35,8 @@ struct VideoImportView: View {
         technique: MuayThaiTechnique? = nil,
         fightStance: FightStance? = nil,
         sessionManager: SessionManager,
+        previewProcessingProgress: Double? = nil,
+        previewProcessingStep: VideoProcessor.ProcessingStep? = nil,
         onVideoProcessed: @escaping (MovementRecording) -> Void,
         onSessionCreated: @escaping (Session) -> Void
     ) {
@@ -40,19 +44,38 @@ struct VideoImportView: View {
         self.technique = technique
         self.fightStance = fightStance
         self.sessionManager = sessionManager
+        self.previewProcessingProgress = previewProcessingProgress
+        self.previewProcessingStep = previewProcessingStep
         self.onVideoProcessed = onVideoProcessed
         self.onSessionCreated = onSessionCreated
+    }
+
+    private var isShowingProcessing: Bool {
+        videoProcessor.isProcessing || previewProcessingProgress != nil
+    }
+
+    private var displayedProgress: Double {
+        previewProcessingProgress ?? videoProcessor.progress
+    }
+
+    private var displayedStep: VideoProcessor.ProcessingStep {
+        previewProcessingStep ?? videoProcessor.currentStep
     }
 
     var body: some View {
         NavigationStack {
             ZStack {
-                if videoProcessor.isProcessing {
+                CoachScreenBackground()
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityIdentifier("VideoImport.BackgroundCanvas")
+
+                if isShowingProcessing {
                     processingView
                 } else {
                     selectionView
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .navigationTitle("Upload Clip")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -175,7 +198,7 @@ struct VideoImportView: View {
         VStack(spacing: 24) {
             Spacer()
 
-            CoachScoreRing(score: videoProcessor.progress * 100.0, size: 120, lineWidth: 8, showPercent: true)
+            CoachScoreRing(score: displayedProgress * 100.0, size: 120, lineWidth: 8, showPercent: true)
 
             VStack(spacing: 8) {
                 CoachEyebrow(text: subtitleContext, color: CoachTheme.Palette.accentForeground(for: colorScheme))
@@ -186,9 +209,10 @@ struct VideoImportView: View {
                 Text("Extracting pose telemetry on-device…")
                     .font(CoachTheme.Typography.meta)
                     .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
             }
 
-            if videoProcessor.progress > 0.1 {
+            if displayedProgress > 0.1 {
                 Button("Cancel Processing") {
                     videoProcessor.cancel()
                     dismiss()
@@ -201,10 +225,13 @@ struct VideoImportView: View {
             Spacer()
         }
         .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("VideoImport.ProcessingView")
     }
 
     private var processingStepText: String {
-        switch videoProcessor.currentStep {
+        switch displayedStep {
         case .idle:
             return "Preparing Clip"
         case .validating:

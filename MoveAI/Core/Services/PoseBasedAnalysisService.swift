@@ -51,13 +51,12 @@ class PoseBasedAnalysisService: AnalysisServiceProtocol {
             let score = analysisResult.overallScore
             let reps = analysisResult.reps
             let depthMetrics = analysisResult.depthMetrics
-            let judgeDepth = !(videoAspect != nil && analysisResult.cameraAngle == .front)
             let summary = AnalysisSummaryBuilder.build(
                 movementType: recording.movementType,
                 feedback: feedback,
                 reps: reps,
                 depthMetrics: depthMetrics,
-                judgeDepth: judgeDepth
+                judgeDepth: analysisResult.depthJudged
             )
 
             return AnalysisResult(

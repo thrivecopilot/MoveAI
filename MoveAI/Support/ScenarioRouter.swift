@@ -33,6 +33,7 @@ enum UIScenario: String, CaseIterable {
     case dataInputPrefilled = "DataInput_prefilled"
     case trendsSquatFocus = "Trends_squat_focus"
     case muayThaiTechniqueSelection = "MuayThai_techniqueSelection"
+    case videoImportProcessing = "VideoImport_processing"
 }
 
 struct ScenarioSettings {
@@ -205,6 +206,17 @@ private enum ScenarioViews {
             return AnyView(TrendsView().environmentObject(sessionManager))
         case .muayThaiTechniqueSelection:
             return AnyView(MuayThaiTechniqueSelectionView { _, _ in })
+        case .videoImportProcessing:
+            return AnyView(
+                VideoImportView(
+                    movementType: .squat,
+                    sessionManager: sessionManager,
+                    previewProcessingProgress: 0.79,
+                    previewProcessingStep: .extractingFrames,
+                    onVideoProcessed: { _ in },
+                    onSessionCreated: { _ in }
+                )
+            )
         }
     }
 
@@ -296,7 +308,8 @@ private enum ScenarioFixtures {
              .poseOverlayDetected,
              .poseOverlayHighlights,
              .poseOverlayNoPose,
-             .dataInputPrefilled:
+             .dataInputPrefilled,
+             .videoImportProcessing:
             return []
         }
     }

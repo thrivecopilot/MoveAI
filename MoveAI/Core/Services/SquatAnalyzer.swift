@@ -402,15 +402,15 @@ struct SquatAnalyzer {
                 .compactMap(\.repNumber)
         )
 
+        let depthJudged = canJudgeDepth(camera: camera, normalizeCamera: normalizeCamera)
+
         // Calculate overall score based on all reps (not just worst case)
         let score = calculateOverallScore(
             reps: reps,
             depthMetrics: depthMetricsWithReps.isEmpty ? depthMetrics : depthMetricsWithReps,
             kneeMetrics: kneeMetricsWithReps.isEmpty ? kneeMetrics : kneeMetricsWithReps,
             formDeviations: formDeviations,
-            // From the front, hip height against knee height can't be read reliably
-            // (the thighs point at the camera), so depth is not scored there.
-            judgeDepth: !(normalizeCamera && cameraAngle == .front),
+            judgeDepth: depthJudged,
             valgusReps: valgusReps
         )
         
@@ -423,7 +423,8 @@ struct SquatAnalyzer {
             worstKneeAngle: worstKneeAngle,
             overallScore: score,
             feedback: feedback,
-            cameraAngle: cameraAngle
+            cameraAngle: cameraAngle,
+            depthJudged: depthJudged
         )
         
         return .success(result)
@@ -2097,6 +2098,27 @@ struct SquatAnalyzer {
         }
     }
     
+    static var isDiagonalChecksEnabled: Bool {
+        ProcessInfo.processInfo.environment["MOVEAI_ENABLE_DIAGONAL_CHECKS"] != "0"
+    }
+
+    static func canJudgeDepth(
+        camera: (angle: CameraAngle, confidence: Double, medianKneeSeparation: Double, bothSidesFrameRatio: Double),
+        normalizeCamera: Bool
+    ) -> Bool {
+        guard normalizeCamera else {
+            return true
+        }
+        switch camera.angle {
+        case .side:
+            return true
+        case .diagonal:
+            return camera.confidence >= 0.5 && isDiagonalChecksEnabled
+        case .front, .back:
+            return false
+        }
+    }
+
     /// Generate aggregated feedback from analysis results
     /// Aggregates feedback by category across all reps
     static func generateFeedback(
@@ -2131,11 +2153,11 @@ struct SquatAnalyzer {
 
         let enableSideChecksV2 = ProcessInfo.processInfo.environment["MOVEAI_ENABLE_SIDE_CHECKS_V2"] == "1"
         let enableFrontChecksV2 = ProcessInfo.processInfo.environment["MOVEAI_ENABLE_FRONT_CHECKS_V2"] == "1"
-        let enableDiagonalChecks = ProcessInfo.processInfo.environment["MOVEAI_ENABLE_DIAGONAL_CHECKS"] == "1"
+        let enableDiagonalChecks = isDiagonalChecksEnabled
 
         let sideEligible = camera.angle == .side
         let frontEligible = camera.angle == .front && camera.confidence >= 0.6
-        let diagonalEligible = camera.angle == .diagonal && camera.confidence >= 0.6 && enableDiagonalChecks
+        let diagonalEligible = camera.angle == .diagonal && camera.confidence >= 0.5 && enableDiagonalChecks
 
         let majorSideFamilyEligible = sideEligible || diagonalEligible
         let majorFrontFamilyEligible = frontEligible || diagonalEligible
@@ -2144,7 +2166,7 @@ struct SquatAnalyzer {
         if !majorSideFamilyEligible && !majorFrontFamilyEligible && !majorDiagonalFamilyEligible {
             feedback.append(FormFeedback(
                 category: .safety,
-                message: "Camera angle/visibility limited analysis. Some squat checks were skipped; film a clear side or front view for full coverage.",
+                message: "Camera angle/visibility limited analysis. Some squat checks were skipped; film a clear side, 45° diagonal, or front view for full coverage.",
                 severity: .warning,
                 timestamp: 0,
                 repNumber: nil,
@@ -3051,6 +3073,7 @@ struct SquatAnalysisResult: Codable {
     /// The view the analysis settled on. Optional so results saved before this
     /// field existed still decode.
     var cameraAngle: CameraAngle? = nil
+    var depthJudged: Bool = true
 }
 
 struct SquatRep: Codable, Identifiable {

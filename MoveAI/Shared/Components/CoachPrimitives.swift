@@ -222,6 +222,7 @@ extension View {
 
     func coachScreenContainer() -> some View {
         self
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(CoachScreenBackground())
             .tint(CoachTheme.Palette.accent)
     }
