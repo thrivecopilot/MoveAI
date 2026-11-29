@@ -15,6 +15,8 @@ struct OverviewTabView: View {
     /// When set, the auto-detected technique row offers a Change action
     /// (re-analyzes existing poses with an explicit technique).
     var onChangeTechnique: (() -> Void)? = nil
+    /// Optional personal-best comparison rendered only in expanded overview state.
+    var personalBestComparison: SessionComparisonInsight? = nil
 
     private static let nonActionableMuayThaiIssueKinds: Set<MovementIssueKind> = [
         .muayThaiCaptureQualityLimited,
@@ -99,6 +101,7 @@ struct OverviewTabView: View {
         ScrollView {
             VStack(spacing: 16) {
                 scoreAndSummaryRow
+                personalBestComparisonSection
                 cameraCoverageSection
                 detectedTechniqueSection
                 detectionStatusSection
@@ -106,6 +109,109 @@ struct OverviewTabView: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 16)
+        }
+    }
+
+    @ViewBuilder
+    private var personalBestComparisonSection: some View {
+        if let comparison = personalBestComparison {
+            let accentTint: Color = {
+                if comparison.isNewPersonalBest { return CoachTheme.Palette.success }
+                if comparison.isMatchedPersonalBest { return CoachTheme.Palette.accentForeground(for: colorScheme) }
+                if comparison.scoreDelta >= -5 { return CoachTheme.Palette.warning }
+                return CoachTheme.Palette.accentForeground(for: colorScheme)
+            }()
+
+            let iconName: String = {
+                if comparison.isNewPersonalBest { return "trophy.fill" }
+                if comparison.isMatchedPersonalBest { return "equal.circle.fill" }
+                return "chart.bar.xaxis"
+            }()
+
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .center, spacing: 10) {
+                    Image(systemName: iconName)
+                        .font(.subheadline.weight(.bold))
+                        .foregroundColor(accentTint)
+                        .frame(width: 28, height: 28)
+                        .background(CoachTheme.Palette.chipBackground(accentTint, for: colorScheme))
+                        .clipShape(Circle())
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        CoachEyebrow(
+                            text: comparison.isNewPersonalBest ? "New Personal Best" : "vs. Personal Best",
+                            color: accentTint
+                        )
+
+                        Text(comparison.headline)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundColor(.primary)
+
+                        Text(comparison.detail)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .monospacedDigit()
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    Spacer(minLength: 6)
+
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(comparison.formattedScoreDelta)
+                            .font(.system(size: 16, weight: .bold, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundColor(accentTint)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(CoachTheme.Palette.chipBackground(accentTint, for: colorScheme))
+                            .clipShape(Capsule())
+
+                        if let rateDelta = comparison.formattedGoodUnitRateDelta {
+                            Text("\(rateDelta) clean")
+                                .font(.caption2.weight(.semibold))
+                                .monospacedDigit()
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                }
+
+                if !comparison.resolvedIssueTitles.isEmpty {
+                    HStack(spacing: 6) {
+                        ForEach(Array(comparison.resolvedIssueTitles.prefix(2)), id: \.self) { title in
+                            HStack(spacing: 4) {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .font(.caption2)
+                                    .foregroundColor(CoachTheme.Palette.success)
+                                Text("Cleared: \(title)")
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundColor(.primary)
+                                    .lineLimit(1)
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(CoachTheme.Palette.chipBackground(CoachTheme.Palette.success, for: colorScheme))
+                            .clipShape(Capsule())
+                        }
+                    }
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(CoachTheme.Palette.surfaceFill(for: colorScheme))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(
+                        comparison.isNewPersonalBest
+                            ? CoachTheme.Palette.success.opacity(0.35)
+                            : CoachTheme.Palette.stroke(for: colorScheme),
+                        lineWidth: 1
+                    )
+            )
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("WorkoutSummary.PersonalBestSection")
         }
     }
 

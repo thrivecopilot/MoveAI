@@ -167,6 +167,7 @@ struct TrendsSnapshot {
     let progressNarrative: ProgressNarrativeModel
 
     let smallWins: [SmallWinModel]
+    let athleteMemory: AthleteMemorySnapshot?
 }
 
 enum TrendsInsightsEngine {
@@ -317,6 +318,11 @@ enum TrendsInsightsEngine {
         )
 
         let smallWins = buildSmallWins(troubleAreas: troubleAreas, qualitySummary: qualitySummary)
+        let athleteMemory = AthleteMemoryEngine.buildSnapshot(
+            sessions: sessions,
+            movement: movement,
+            lookback: lookback
+        )
 
         return TrendsSnapshot(
             movement: movement,
@@ -336,7 +342,8 @@ enum TrendsInsightsEngine {
             scoreChangeVsPreviousLookback: scoreChange,
             burdenTrend: burdenTrend,
             progressNarrative: progressNarrative,
-            smallWins: smallWins
+            smallWins: smallWins,
+            athleteMemory: athleteMemory
         )
     }
 

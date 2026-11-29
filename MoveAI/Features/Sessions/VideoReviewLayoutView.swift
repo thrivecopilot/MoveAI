@@ -53,6 +53,9 @@ struct VideoReviewLayoutView: View {
     @State private var showingTechniquePicker = false
     @State private var showingShareSheet = false
     @State private var shareItems: [Any] = []
+    @State private var isExportingHighlight = false
+    @State private var highlightExportError: String?
+    @State private var highlightExportTask: Task<Void, Never>?
     @State private var showingDeleteConfirmation = false
     @State private var cueOverlay: CoachingCueOverlay?
     @State private var pausedCueTask: Task<Void, Never>?
@@ -229,6 +232,30 @@ struct VideoReviewLayoutView: View {
                 ActivityShareSheet(items: shareItems)
                     .presentationDetents([.medium, .large])
             }
+            .overlay(alignment: .top) {
+                if isExportingHighlight {
+                    highlightExportToast
+                        .padding(.top, 64)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                        .allowsHitTesting(false)
+                }
+            }
+            .animation(CoachTheme.Motion.quick, value: isExportingHighlight)
+            .alert(
+                "Couldn't Export Highlight Clip",
+                isPresented: Binding(
+                    get: { highlightExportError != nil },
+                    set: { isPresented in
+                        if !isPresented { highlightExportError = nil }
+                    }
+                )
+            ) {
+                Button("OK", role: .cancel) {
+                    highlightExportError = nil
+                }
+            } message: {
+                Text(highlightExportError ?? "Please try again.")
+            }
             .confirmationDialog(
                 "Delete this session?",
                 isPresented: $showingDeleteConfirmation,
@@ -257,6 +284,8 @@ struct VideoReviewLayoutView: View {
             }
         }
         .onDisappear {
+            highlightExportTask?.cancel()
+            highlightExportTask = nil
             tabBarVisibility.isHidden = false
         }
         .onReceive(playback.$currentTime) { newTime in
@@ -343,6 +372,15 @@ struct VideoReviewLayoutView: View {
             Spacer()
             
             Menu {
+                if FileManager.default.fileExists(atPath: current.videoURL.path) {
+                    Button {
+                        exportAndShareHighlightVideo(for: current)
+                    } label: {
+                        Label("Share Highlight Video", systemImage: "sparkles.tv")
+                    }
+                    .disabled(isExportingHighlight)
+                }
+
                 Button {
                     presentShareSheet(for: current, includeVideo: false)
                 } label: {
@@ -353,7 +391,7 @@ struct VideoReviewLayoutView: View {
                     Button {
                         presentShareSheet(for: current, includeVideo: true)
                     } label: {
-                        Label("Share Card & Video", systemImage: "video.badge.plus")
+                        Label("Share Card & Raw Video", systemImage: "video.badge.plus")
                     }
                 }
 
@@ -398,6 +436,65 @@ struct VideoReviewLayoutView: View {
         CoachHaptics.impact(.light)
         shareItems = SessionSharePayloadBuilder.activityItems(session: session, includeVideo: includeVideo)
         showingShareSheet = true
+    }
+
+    private func exportAndShareHighlightVideo(for session: Session) {
+        guard !isExportingHighlight else { return }
+        CoachHaptics.impact(.light)
+
+        // Hydrate sidecar pose data so the exported highlight renders the synchronized skeleton.
+        let hydrated = sessionManager.currentSession(for: session)
+        let caption = SessionSharePayloadBuilder.shareCaption(for: hydrated)
+
+        isExportingHighlight = true
+        highlightExportError = nil
+
+        highlightExportTask = Task {
+            do {
+                let exportedURL = try await ShareVideoExporter.exportHighlightVideo(for: hydrated)
+                guard !Task.isCancelled else { return }
+                await MainActor.run {
+                    isExportingHighlight = false
+                    highlightExportTask = nil
+                    CoachHaptics.success()
+                    shareItems = [exportedURL, caption]
+                    showingShareSheet = true
+                }
+            } catch ShareVideoExportError.cancelled {
+                await MainActor.run {
+                    isExportingHighlight = false
+                    highlightExportTask = nil
+                }
+            } catch {
+                await MainActor.run {
+                    isExportingHighlight = false
+                    highlightExportTask = nil
+                    highlightExportError = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    private var highlightExportToast: some View {
+        HStack(spacing: 10) {
+            ProgressView()
+                .tint(CoachTheme.Palette.accent)
+                .scaleEffect(0.9)
+            Text("Rendering highlight clip...")
+                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                .foregroundColor(.white)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(Color(red: 0.04, green: 0.047, blue: 0.063).opacity(0.92))
+        .overlay(
+            Capsule()
+                .stroke(CoachTheme.Palette.accent.opacity(0.45), lineWidth: 1)
+        )
+        .clipShape(Capsule())
+        .shadow(color: Color.black.opacity(0.45), radius: 12, x: 0, y: 6)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("VideoReview.HighlightExportToast")
     }
 
     private func analysisSheet(
@@ -454,7 +551,11 @@ struct VideoReviewLayoutView: View {
                 isCompact: sheetState == .medium,
                 onChangeTechnique: session.movementType == .muayThai
                     ? { showingTechniquePicker = true }
-                    : nil
+                    : nil,
+                personalBestComparison: AthleteMemoryEngine.compareSession(
+                    session,
+                    against: sessionManager.sessions
+                )
             )
         } else if isAnalyzing {
             analysisLoadingView

@@ -2,7 +2,7 @@
 //  SessionShareCardView.swift
 //  MoveAI
 //
-//  Dark-athletic shareable telemetry card (WHOOP / Strava style) rendered via
+//  Dark-athletic shareable telemetry card (WHOOP × Strava style) rendered via
 //  ImageRenderer for 1-tap sharing to iMessage, WhatsApp, X, Instagram, etc.
 //
 
@@ -12,6 +12,10 @@ import UIKit
 struct SessionShareCardView: View {
     let session: Session
     let analysisResult: AnalysisResult
+
+    private let obsidianCanvas = Color(red: 0.04, green: 0.047, blue: 0.063)    // #0A0C10
+    private let carbonSurface = Color(red: 0.082, green: 0.094, blue: 0.122)    // #15181F
+    private let elevatedSurface = Color(red: 0.106, green: 0.125, blue: 0.165)  // #1B202A
 
     private var summary: AnalysisSummary? {
         AnalysisSummaryBuilder.buildLegacy(from: analysisResult)
@@ -24,6 +28,27 @@ struct SessionShareCardView: View {
         return "FOCUS AREA"
     }
 
+    private var unitPluralLabel: String {
+        guard let summary else { return "REPS" }
+        switch summary.unitKind {
+        case .rep: return summary.totalUnits == 1 ? "REP" : "REPS"
+        case .strike: return summary.totalUnits == 1 ? "STRIKE" : "STRIKES"
+        case .attempt: return summary.totalUnits == 1 ? "SEGMENT" : "SEGMENTS"
+        }
+    }
+
+    private var telemetryPillText: String? {
+        guard let summary, summary.totalUnits > 0 else { return nil }
+        switch summary.unitKind {
+        case .rep:
+            return "\(summary.goodUnits)/\(summary.totalUnits) GOOD"
+        case .strike:
+            return "\(summary.totalUnits) \(summary.totalUnits == 1 ? "STRIKE" : "STRIKES")"
+        case .attempt:
+            return "\(summary.goodUnits)/\(summary.totalUnits) CLEAN"
+        }
+    }
+
     private var topFeedback: [FormFeedback] {
         Array(
             analysisResult.feedback
@@ -33,124 +58,219 @@ struct SessionShareCardView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            // Top bar
-            HStack {
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(CoachTheme.Palette.accent)
-                        .frame(width: 8, height: 8)
-                    Text("MOVEAI")
-                        .font(.system(size: 13, weight: .black, design: .rounded))
-                        .tracking(2.0)
-                        .foregroundColor(.white)
-                }
+        ZStack {
+            // Obsidian base + subtle WHOOP × Strava diagonal telemetry glow
+            obsidianCanvas
 
-                Spacer()
-
-                Text(session.formattedDate.uppercased())
-                    .font(.system(size: 10, weight: .bold))
-                    .tracking(1.0)
-                    .foregroundColor(.white.opacity(0.55))
-            }
-
-            // Movement title
-            VStack(alignment: .leading, spacing: 4) {
-                Text("FORM TELEMETRY")
-                    .font(.system(size: 11, weight: .bold))
-                    .tracking(1.4)
-                    .foregroundColor(CoachTheme.Palette.accent)
-
-                Text(session.displayName)
-                    .font(.system(size: 26, weight: .bold, design: .rounded))
-                    .foregroundColor(.white)
-                    .lineLimit(2)
-            }
-
-            // Hero score + stats
-            HStack(spacing: 20) {
-                CoachScoreRing(score: analysisResult.score, size: 104, lineWidth: 9)
-
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(scoreTier)
-                        .font(.system(size: 11, weight: .black))
-                        .tracking(1.2)
-                        .foregroundColor(CoachTheme.Palette.scoreColor(analysisResult.score))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background(CoachTheme.Palette.scoreColor(analysisResult.score).opacity(0.16))
-                        .clipShape(Capsule())
-
-                    if let summary, summary.totalUnits > 0 {
-                        HStack(spacing: 14) {
-                            statColumn(value: "\(summary.totalUnits)", label: summary.unitKind.summaryTitle.uppercased())
-                            statColumn(value: "\(summary.goodUnits)", label: "CLEAN")
-                        }
-                    }
-                }
-
-                Spacer(minLength: 0)
-            }
-            .padding(16)
-            .background(Color(red: 0.082, green: 0.094, blue: 0.122))
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .stroke(Color.white.opacity(0.09), lineWidth: 1)
+            LinearGradient(
+                colors: [
+                    CoachTheme.Palette.accent.opacity(0.14),
+                    Color.clear,
+                    CoachTheme.Palette.energy.opacity(0.10)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
             )
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
 
-            // Top takeaways
-            if !topFeedback.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("TOP COACHING CUES")
-                        .font(.system(size: 10.5, weight: .bold))
-                        .tracking(1.2)
-                        .foregroundColor(.white.opacity(0.55))
+            RadialGradient(
+                colors: [
+                    CoachTheme.Palette.scoreColor(analysisResult.score).opacity(0.14),
+                    Color.clear
+                ],
+                center: .topTrailing,
+                startRadius: 12,
+                endRadius: 240
+            )
 
-                    ForEach(topFeedback, id: \.id) { item in
-                        HStack(alignment: .top, spacing: 8) {
-                            Circle()
-                                .fill(item.severity == .critical ? CoachTheme.Palette.danger : CoachTheme.Palette.warning)
-                                .frame(width: 7, height: 7)
-                                .padding(.top, 5)
-                            Text(item.message)
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundColor(.white.opacity(0.9))
-                                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 18) {
+                // Top bar: MOVEAI wordmark + date
+                HStack(alignment: .center) {
+                    HStack(spacing: 7) {
+                        Circle()
+                            .fill(CoachTheme.Palette.accent)
+                            .frame(width: 8, height: 8)
+                            .shadow(color: CoachTheme.Palette.accent.opacity(0.75), radius: 5)
+                        Text("MOVEAI")
+                            .font(.system(size: 13.5, weight: .black, design: .rounded))
+                            .tracking(2.2)
+                            .foregroundColor(.white)
+                    }
+
+                    Spacer()
+
+                    Text(session.formattedDate.uppercased())
+                        .font(.system(size: 10, weight: .bold))
+                        .tracking(1.0)
+                        .foregroundColor(.white.opacity(0.62))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(Color.white.opacity(0.06))
+                        .clipShape(Capsule())
+                }
+
+                // Movement title + discipline eyebrow
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 6) {
+                        Text("FORM TELEMETRY")
+                            .font(.system(size: 10.5, weight: .heavy))
+                            .tracking(1.6)
+                            .foregroundColor(CoachTheme.Palette.accent)
+
+                        if let telemetryPillText {
+                            Text("·")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundColor(.white.opacity(0.35))
+                            Text(telemetryPillText)
+                                .font(.system(size: 10.5, weight: .heavy, design: .rounded))
+                                .tracking(1.1)
+                                .foregroundColor(CoachTheme.Palette.energy)
                         }
                     }
+
+                    Text(session.displayName)
+                        .font(.system(size: 27, weight: .bold, design: .rounded))
+                        .foregroundColor(.white)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                // Hero score ring + telemetry metrics
+                HStack(spacing: 18) {
+                    CoachScoreRing(score: analysisResult.score, size: 108, lineWidth: 9.5)
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 6) {
+                            Text(scoreTier)
+                                .font(.system(size: 10.5, weight: .black))
+                                .tracking(1.2)
+                                .foregroundColor(CoachTheme.Palette.scoreColor(analysisResult.score))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(CoachTheme.Palette.scoreColor(analysisResult.score).opacity(0.16))
+                                .overlay(
+                                    Capsule()
+                                        .stroke(CoachTheme.Palette.scoreColor(analysisResult.score).opacity(0.35), lineWidth: 1)
+                                )
+                                .clipShape(Capsule())
+                        }
+
+                        if let summary, summary.totalUnits > 0 {
+                            HStack(spacing: 16) {
+                                statColumn(value: "\(summary.totalUnits)", label: unitPluralLabel)
+                                Rectangle()
+                                    .fill(Color.white.opacity(0.10))
+                                    .frame(width: 1, height: 28)
+                                statColumn(
+                                    value: "\(summary.goodUnits)",
+                                    label: "CLEAN",
+                                    accent: CoachTheme.Palette.success
+                                )
+                            }
+                        } else {
+                            statColumn(
+                                value: "\(Int(analysisResult.score.rounded()))%",
+                                label: "MECHANICS INDEX",
+                                accent: CoachTheme.Palette.scoreColor(analysisResult.score)
+                            )
+                        }
+                    }
+
+                    Spacer(minLength: 0)
+                }
+                .padding(16)
+                .background(carbonSurface.opacity(0.92))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(Color.white.opacity(0.10), lineWidth: 1)
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+
+                // Top coaching takeaway
+                if !topFeedback.isEmpty {
+                    VStack(alignment: .leading, spacing: 9) {
+                        Text(topFeedback.count == 1 ? "TOP TAKEAWAY" : "TOP COACHING CUES")
+                            .font(.system(size: 10, weight: .heavy))
+                            .tracking(1.3)
+                            .foregroundColor(.white.opacity(0.54))
+
+                        ForEach(topFeedback, id: \.id) { item in
+                            HStack(alignment: .top, spacing: 9) {
+                                Circle()
+                                    .fill(item.severity == .critical ? CoachTheme.Palette.danger : CoachTheme.Palette.warning)
+                                    .frame(width: 7, height: 7)
+                                    .padding(.top, 5)
+                                Text(item.message)
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundColor(.white.opacity(0.92))
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(elevatedSurface.opacity(0.68))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(Color.white.opacity(0.08), lineWidth: 1)
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                } else {
+                    HStack(spacing: 8) {
+                        Circle()
+                            .fill(CoachTheme.Palette.success)
+                            .frame(width: 7, height: 7)
+                        Text("CLEAN MECHANICS · NO CRITICAL FORM FLAGS")
+                            .font(.system(size: 10.5, weight: .bold))
+                            .tracking(0.9)
+                            .foregroundColor(CoachTheme.Palette.success)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(CoachTheme.Palette.success.opacity(0.10))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(CoachTheme.Palette.success.opacity(0.24), lineWidth: 1)
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+
+                Divider()
+                    .overlay(Color.white.opacity(0.10))
+
+                // Footer attribution
+                HStack {
+                    Text("ON-DEVICE BIOMECHANICAL ANALYSIS")
+                        .font(.system(size: 9.5, weight: .bold))
+                        .tracking(1.1)
+                        .foregroundColor(.white.opacity(0.45))
+                    Spacer()
+                    Text("moveai.app")
+                        .font(.system(size: 11, weight: .bold, design: .rounded))
+                        .tracking(0.4)
+                        .foregroundColor(CoachTheme.Palette.accent)
                 }
             }
-
-            Divider()
-                .overlay(Color.white.opacity(0.08))
-
-            HStack {
-                Text("ON-DEVICE BIOMECHANICAL ANALYSIS")
-                    .font(.system(size: 9.5, weight: .bold))
-                    .tracking(1.1)
-                    .foregroundColor(.white.opacity(0.42))
-                Spacer()
-                Text("moveai.app")
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundColor(CoachTheme.Palette.accent)
-            }
+            .padding(24)
         }
-        .padding(24)
         .frame(width: 390)
-        .background(Color(red: 0.04, green: 0.047, blue: 0.063))
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .stroke(Color.white.opacity(0.10), lineWidth: 1)
+        )
         .preferredColorScheme(.dark)
     }
 
-    private func statColumn(value: String, label: String) -> some View {
+    private func statColumn(value: String, label: String, accent: Color = .white) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(value)
                 .font(.system(size: 22, weight: .bold, design: .rounded))
                 .monospacedDigit()
-                .foregroundColor(.white)
+                .foregroundColor(accent)
             Text(label)
                 .font(.system(size: 9.5, weight: .bold))
-                .tracking(0.8)
+                .tracking(0.9)
                 .foregroundColor(.white.opacity(0.55))
         }
     }
@@ -166,16 +286,23 @@ enum SessionSharePayloadBuilder {
     }
 
     @MainActor
+    static func shareCaption(for session: Session) -> String {
+        if let result = session.analysisResult {
+            return "MoveAI \(session.displayName) — Form Score: \(Int(result.score.rounded()))/100"
+        }
+        return "MoveAI \(session.displayName) session"
+    }
+
+    @MainActor
     static func activityItems(session: Session, includeVideo: Bool = false) -> [Any] {
         var items: [Any] = []
         if let result = session.analysisResult {
             if let image = renderCardImage(session: session, analysisResult: result) {
                 items.append(image)
             }
-            let caption = "MoveAI \(session.displayName) — Form Score: \(Int(result.score.rounded()))/100"
-            items.append(caption)
+            items.append(shareCaption(for: session))
         } else {
-            items.append("MoveAI \(session.displayName) session")
+            items.append(shareCaption(for: session))
         }
 
         if includeVideo, FileManager.default.fileExists(atPath: session.videoURL.path) {

@@ -80,6 +80,14 @@ _Mark complete as you go_
 - Upgraded `OverviewTabView`, `IssueSummaryTabView`, `NotesTabView`, `CueOverlayView`, and `DraggableAnalysisSheet` (WHOOP-style score ring + tier badge, Clean Execution card, adaptive Light/Dark sheet surface, monospaced timestamp pills, haptics, and fixed container accessibility modifier ordering).
 
 **Verification**
-- Device build (`generic/platform=iOS`), full `MoveAITests` (206 unit tests, 0 failures), Muay Thai cache regression, full `MoveAIUITests` (33 UI/structural/screenshot tests across `MoveAIUITests`, `StructuralUITests`, `StructuredUITests`, and `ScreenshotTests`, 0 failures), and visual screenshot audit across Dark & Light modes.
+- Device build (`generic/platform=iOS`), full `MoveAITests` (236+ unit tests including 29/29 `MultiSportBenchmarkTests`, 11/11 `AthleteMemoryEngineTests`, 16/16 `ShareVideoExporterTests`, 0 failures), Muay Thai cache regression (4/4), UI/structural/accessibility/screenshot tests (`MoveAIUITests`, `StructuralUITests`, `StructuredUITests`, `ScreenshotTests`, `AppStoreScreenshotTests`), and visual screenshot audit across Dark & Light modes.
+
+**Compounding Systems & Bug Fixes Added (2026-11-29, branch `ui-modernization`)**
+- Fixed `CoachScreenContainer` / `VideoImportView` vertical cropping during upload processing (`VideoImport_processing` scenario + `testVideoImportProcessing_fillsFullScreenWidthWithoutCropping`).
+- Enabled diagonal squat checks by default (`SquatAnalyzer.isDiagonalChecksEnabled`, `canJudgeDepth` single source of truth), filtered non-actionable coverage notices out of `Top Fixes` into `cameraCoverageSection`, and fixed non-depth rep warning score parity.
+- Fixed Muay Thai post-gate `attemptsWithIssues` count in `MuayThaiIssueDetectors` (caught by the new Multi-Sport Benchmark) and deferred `CameraService` permission prompting until `CameraCaptureView` appears.
+- **Multi-Sport Benchmark & Overnight Tuning Harness**: `MoveAITests/MultiSportBenchmarkTests.swift`, `scripts/run_benchmark.sh`, `docs/testing/multi-sport-benchmark.md` (29/29 cases passing across Squat, Muay Thai, and Running with JSON + Markdown scorecards).
+- **Compounding Athlete Memory v1**: `AthleteMemory.swift`, `AthleteMemoryEngine.swift`, `Athlete Memory` card in `TrendsView` (Personal Baseline, Best vs. Latest delta, closed-loop Cue Effectiveness with automatic alternate cue rotation), and `vs. Personal Best` strip in expanded `OverviewTabView`.
+- **Distribution & Ship-in-Public Engine**: `ShareVideoExporter.swift` (on-device `AVMutableComposition` + synchronized electric-cyan pose skeleton + score HUD `.mp4` exporter), upgraded `SessionShareCardView`, `"Share Highlight Video"` in `VideoReviewLayoutView`, plus `AppStoreScreenshotTests.swift` + `scripts/export_appstore_screenshots.sh`.
 
 **Still open before launch**: decide between the with-wordmark icon (installed) and `logo_no_text.png`; localization decision; remote crash reporting backend (MetricKit payloads are local-only); web-analyzer P0.5 kinematics gap (tracked in `MOVEAI_WEB_TODO.md` + parity harness known-differences); on-device iPhone smoke test of `ui-modernization` before merging to `main`.

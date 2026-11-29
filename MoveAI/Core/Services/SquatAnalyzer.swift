@@ -402,6 +402,28 @@ struct SquatAnalyzer {
                 .compactMap(\.repNumber)
         )
 
+        // Track non-depth/non-valgus/non-torsoBias rep warnings (e.g. heels lift, hip shift,
+        // foot collapse, butt wink) so any rep flagged as needing attention also affects score.
+        let additionalWarningSeveritiesByRep: [Int: FeedbackSeverity] = {
+            let excludedKinds: Set<MovementIssueKind> = [
+                .squatCameraAngleLimited,
+                .squatDepthTooShallow,
+                .squatIncompleteROM,
+                .squatKneeValgus,
+                .squatForwardLean,
+                .squatBraceLeak,
+            ]
+            var map: [Int: FeedbackSeverity] = [:]
+            for item in feedback {
+                guard item.severity == .warning || item.severity == .critical else { continue }
+                guard let repNumber = item.repNumber else { continue }
+                if let kind = item.issueKind, excludedKinds.contains(kind) { continue }
+                if map[repNumber] == .critical { continue }
+                map[repNumber] = item.severity
+            }
+            return map
+        }()
+
         let depthJudged = canJudgeDepth(camera: camera, normalizeCamera: normalizeCamera)
 
         // Calculate overall score based on all reps (not just worst case)
@@ -411,7 +433,8 @@ struct SquatAnalyzer {
             kneeMetrics: kneeMetricsWithReps.isEmpty ? kneeMetrics : kneeMetricsWithReps,
             formDeviations: formDeviations,
             judgeDepth: depthJudged,
-            valgusReps: valgusReps
+            valgusReps: valgusReps,
+            additionalWarningSeveritiesByRep: additionalWarningSeveritiesByRep
         )
         
         let result = SquatAnalysisResult(
@@ -1890,7 +1913,8 @@ struct SquatAnalyzer {
         kneeMetrics: [KneeAnalysis],
         formDeviations: [FormDeviationAnalyzer.FormDeviation] = [],
         judgeDepth: Bool = true,
-        valgusReps: Set<Int> = []
+        valgusReps: Set<Int> = [],
+        additionalWarningSeveritiesByRep: [Int: FeedbackSeverity] = [:]
     ) -> Double {
         guard !reps.isEmpty else {
             return 0.0
@@ -1998,6 +2022,17 @@ struct SquatAnalyzer {
             // If no torsoBias deviations exist, back rounding is not analyzed (no penalty)
             // Note: Other deviation types (torsoInstability, hipShoot, balanceDrift) are still logged and shown in feedback
             
+            if let extraSeverity = additionalWarningSeveritiesByRep[rep.repNumber] {
+                switch extraSeverity {
+                case .critical:
+                    repScore -= 15
+                case .warning:
+                    repScore -= 8
+                case .good, .excellent:
+                    break
+                }
+            }
+
             repScores.append(max(0, min(100, repScore)))
         }
         
