@@ -176,7 +176,7 @@ struct OverviewTabView: View {
                 }
 
                 if !comparison.resolvedIssueTitles.isEmpty {
-                    HStack(spacing: 6) {
+                    FlowLayout(spacing: 6) {
                         ForEach(Array(comparison.resolvedIssueTitles.prefix(2)), id: \.self) { title in
                             HStack(spacing: 4) {
                                 Image(systemName: "checkmark.circle.fill")

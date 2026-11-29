@@ -518,6 +518,7 @@ struct VideoReviewLayoutView: View {
                 IssueSummaryTabView(
                     issues: reviewModel.issues,
                     selectedIssueId: reviewModel.selectedIssueId,
+                    isCompact: sheetState == .medium,
                     onSelectIssue: { issue in
                         reviewModel.selectIssue(issue)
                         handleIssueSelection(issue)
@@ -532,6 +533,12 @@ struct VideoReviewLayoutView: View {
                 NotesTabView(
                     notes: $notes,
                     isEditing: $isEditingNotes,
+                    isCompact: sheetState == .medium,
+                    onRequestExpand: {
+                        withAnimation(CoachTheme.Motion.standard) {
+                            sheetState = .expanded
+                        }
+                    },
                     onSave: saveNotes
                 )
             }
@@ -635,51 +642,144 @@ struct VideoReviewLayoutView: View {
         }
     }
     
+    @ViewBuilder
     private var analysisLoadingView: some View {
-        VStack(spacing: 16) {
-            ProgressView()
-                .scaleEffect(1.2)
-            Text("Analyzing your movement...")
-                .font(.headline)
-                .foregroundColor(.primary)
-            Text("This may take a few moments")
-                .font(.caption)
-                .foregroundColor(.secondary)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-    
-    private var analysisErrorView: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 32))
-                .foregroundColor(.orange)
-            Text("Analysis failed")
-                .font(.headline)
-            if let message = analysisErrorMessage {
-                Text(message)
+        if sheetState == .medium {
+            HStack(spacing: 12) {
+                ProgressView()
+                    .tint(CoachTheme.Palette.accent)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Analyzing movement…")
+                        .font(CoachTheme.Typography.subtitle)
+                        .foregroundColor(.primary)
+                    Text("Computing frame-by-frame telemetry")
+                        .font(CoachTheme.Typography.meta)
+                        .foregroundColor(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(CoachTheme.Palette.surfaceFill(for: colorScheme))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(CoachTheme.Palette.stroke(for: colorScheme), lineWidth: 1)
+            )
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+        } else {
+            VStack(spacing: 16) {
+                ProgressView()
+                    .tint(CoachTheme.Palette.accent)
+                    .scaleEffect(1.2)
+                Text("Analyzing your movement...")
+                    .font(.headline)
+                    .foregroundColor(.primary)
+                Text("This may take a few moments")
                     .font(.caption)
                     .foregroundColor(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 24)
             }
-            if session.movementType == .muayThai {
-                // Auto-detect failures are deterministic: retrying the same poses
-                // fails identically. Picking the technique manually is the real
-                // recovery path.
-                Button("Choose Technique") {
-                    showingTechniquePicker = true
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+    
+    @ViewBuilder
+    private var analysisErrorView: some View {
+        if sheetState == .medium {
+            HStack(spacing: 12) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.title3)
+                    .foregroundColor(CoachTheme.Palette.warning)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Analysis failed")
+                        .font(CoachTheme.Typography.subtitle)
+                        .foregroundColor(.primary)
+                    if let message = analysisErrorMessage {
+                        Text(message)
+                            .font(CoachTheme.Typography.meta)
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                    }
                 }
-                .buttonStyle(.borderedProminent)
-                .accessibilityIdentifier("VideoReview.ChooseTechniqueButton")
-            } else {
-                Button("Try Again") {
-                    Task { await maybeStartAnalysis(force: true) }
+
+                Spacer(minLength: 0)
+
+                if session.movementType == .muayThai {
+                    Button("Choose") {
+                        showingTechniquePicker = true
+                    }
+                    .font(.caption.weight(.bold))
+                    .foregroundColor(.black)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(CoachTheme.Palette.accent)
+                    .clipShape(Capsule())
+                    .accessibilityIdentifier("VideoReview.ChooseTechniqueButton")
+                } else {
+                    Button("Retry") {
+                        Task { await maybeStartAnalysis(force: true) }
+                    }
+                    .font(.caption.weight(.bold))
+                    .foregroundColor(.black)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(CoachTheme.Palette.accent)
+                    .clipShape(Capsule())
                 }
-                .buttonStyle(.borderedProminent)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(CoachTheme.Palette.surfaceFill(for: colorScheme))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(CoachTheme.Palette.warning.opacity(0.3), lineWidth: 1)
+            )
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+        } else {
+            ScrollView {
+                VStack(spacing: 16) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 32))
+                        .foregroundColor(CoachTheme.Palette.warning)
+                    Text("Analysis failed")
+                        .font(.headline)
+                    if let message = analysisErrorMessage {
+                        Text(message)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 24)
+                    }
+                    if session.movementType == .muayThai {
+                        // Auto-detect failures are deterministic: retrying the same poses
+                        // fails identically. Picking the technique manually is the real
+                        // recovery path.
+                        Button("Choose Technique") {
+                            showingTechniquePicker = true
+                        }
+                        .buttonStyle(CoachPrimaryButtonStyle())
+                        .frame(maxWidth: 240)
+                        .accessibilityIdentifier("VideoReview.ChooseTechniqueButton")
+                    } else {
+                        Button("Try Again") {
+                            Task { await maybeStartAnalysis(force: true) }
+                        }
+                        .buttonStyle(CoachPrimaryButtonStyle())
+                        .frame(maxWidth: 200)
+                    }
+                }
+                .padding(.vertical, 28)
+                .frame(maxWidth: .infinity)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     /// Re-analyze the existing poses with an explicitly chosen technique/stance

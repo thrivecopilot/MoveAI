@@ -639,6 +639,56 @@ final class StructuralUITests: XCTestCase {
     }
 
     // =========================================================================
+    // MARK: - Video Review: Medium Sheet Anti-Clipping Guards (All Tabs)
+    // =========================================================================
+
+    func testVideoReviewIssuesEmptyMedium_fitsWithoutClipping() throws {
+        app = launchScenario("VideoReview_issues_empty_medium", appearance: .dark)
+
+        assertExists(AID.Issues.root, timeout: 5, "Issues tab root must exist")
+        let emptyLabel = element(AID.Issues.emptyText)
+        XCTAssertTrue(emptyLabel.waitForExistence(timeout: 3), "'No issues yet' label must exist")
+
+        let playbackBar = element("VideoReview.PlaybackBar")
+        XCTAssertTrue(playbackBar.waitForExistence(timeout: 3), "Playback bar must exist")
+
+        XCTAssertLessThanOrEqual(
+            emptyLabel.frame.maxY,
+            playbackBar.frame.minY + 1.0,
+            "Issues empty label must not be vertically clipped by playback bar (label maxY=\(emptyLabel.frame.maxY), playback minY=\(playbackBar.frame.minY))"
+        )
+        assertSheetFlushWithPlaybackBar()
+    }
+
+    func testVideoReviewNotesMedium_fitsWithoutClipping() throws {
+        app = launchScenario("VideoReview_notes_medium", appearance: .dark)
+
+        assertExists(AID.Notes.root, timeout: 5, "Notes tab root must exist")
+        let notesText = element(AID.Notes.notesText)
+        XCTAssertTrue(notesText.waitForExistence(timeout: 3), "Notes preview text must exist")
+        let editButton = element(AID.Notes.editButton)
+        XCTAssertTrue(editButton.waitForExistence(timeout: 3), "Notes edit button must exist")
+
+        let playbackBar = element("VideoReview.PlaybackBar")
+        XCTAssertTrue(playbackBar.waitForExistence(timeout: 3), "Playback bar must exist")
+
+        XCTAssertLessThanOrEqual(
+            notesText.frame.maxY,
+            playbackBar.frame.minY + 1.0,
+            "Notes preview text must fit inside medium sheet without vertical clipping (text maxY=\(notesText.frame.maxY), playback minY=\(playbackBar.frame.minY))"
+        )
+        assertSheetFlushWithPlaybackBar()
+    }
+
+    func testVideoReviewDiagonalExpanded_showsCoverageAndPersonalBest() throws {
+        app = launchScenario("VideoReview_diagonal_expanded", appearance: .dark)
+
+        assertExists("WorkoutSummary.CameraCoverageSection", timeout: 5, "Diagonal camera coverage callout should appear")
+        assertExists("WorkoutSummary.PersonalBestSection", timeout: 3, "Personal best comparison strip should appear when history exists")
+        assertExists("WorkoutSummary.CleanExecutionSection", timeout: 3, "Clean execution card should appear when zero issues")
+    }
+
+    // =========================================================================
     // MARK: - Structural Snapshots
     // =========================================================================
 

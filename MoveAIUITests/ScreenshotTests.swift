@@ -41,12 +41,30 @@ final class ScreenshotTests: XCTestCase {
 
     private let coreAthleticScenarios: [Scenario] = [
         Scenario(name: "Home_loaded"),
+        Scenario(name: "Home_empty"),
         Scenario(name: "Trends_squat_focus"),
+        Scenario(name: "Trends_empty"),
         Scenario(name: "Profile_loaded"),
         Scenario(name: "Onboarding_welcome"),
+        Scenario(name: "Onboarding_signin"),
         Scenario(name: "Onboarding_health"),
         Scenario(name: "DataInput_prefilled"),
-        Scenario(name: "VideoImport_processing")
+        Scenario(name: "MovementSelection_default"),
+        Scenario(name: "VideoImport_idle"),
+        Scenario(name: "VideoImport_processing"),
+        Scenario(name: "SessionShareCard_squat")
+    ]
+
+    private let videoReviewFullMatrixScenarios: [Scenario] = [
+        Scenario(name: "VideoReview_issues_empty_medium"),
+        Scenario(name: "VideoReview_issues_empty_expanded"),
+        Scenario(name: "VideoReview_issues_populated_medium"),
+        Scenario(name: "VideoReview_issues_populated_expanded"),
+        Scenario(name: "VideoReview_notes_medium"),
+        Scenario(name: "VideoReview_notes_expanded"),
+        Scenario(name: "VideoReview_diagonal_expanded"),
+        Scenario(name: "VideoReview_running_collapsed"),
+        Scenario(name: "PoseOverlay_highlights")
     ]
 
     override func setUpWithError() throws {
@@ -73,6 +91,12 @@ final class ScreenshotTests: XCTestCase {
 
     func testCoreAthleticDarkScreenshots() throws {
         for scenario in coreAthleticScenarios {
+            captureScenario(scenario, appearance: .dark, textSize: .default)
+        }
+    }
+
+    func testAllVideoReviewAndOverlayDarkScreenshots() throws {
+        for scenario in videoReviewFullMatrixScenarios {
             captureScenario(scenario, appearance: .dark, textSize: .default)
         }
     }

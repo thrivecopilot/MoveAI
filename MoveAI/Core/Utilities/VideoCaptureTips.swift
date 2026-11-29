@@ -95,7 +95,7 @@ enum VideoCaptureTips {
     }
 
     private static let squatTips: [String] = [
-        "Position camera to your side at hip height",
+        "Position camera to your side or a 45° diagonal angle at hip height",
         "Ensure knees, hips, and shoulders are clearly visible",
         "Record the full squat from standing to bottom position",
         "Keep your entire body in frame throughout the movement"

@@ -2,18 +2,52 @@ import Foundation
 import SwiftUI
 
 struct IssueSummaryTabView: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     let issues: [IssueSummary]
     let selectedIssueId: UUID?
+    var isCompact: Bool = false
     let onSelectIssue: (IssueSummary) -> Void
     let onSelectOccurrence: (IssueSummary, IssueOccurrence) -> Void
-    
+
     var body: some View {
         ScrollView {
             if issues.isEmpty {
-                VStack(spacing: 10) {
+                emptyStateView
+            } else {
+                LazyVStack(spacing: isCompact ? 8 : 12) {
+                    ForEach(issues) { issue in
+                        IssueSummaryCard(
+                            issue: issue,
+                            isSelected: issue.id == selectedIssueId,
+                            isCompact: isCompact,
+                            onSelectIssue: onSelectIssue,
+                            onSelectOccurrence: onSelectOccurrence
+                        )
+                    }
+                }
+                .padding(.horizontal, isCompact ? 14 : 16)
+                .padding(.vertical, isCompact ? 8 : 14)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(AccessibilityID.Issues.root)
+    }
+
+    @ViewBuilder
+    private var emptyStateView: some View {
+        if isCompact {
+            HStack(spacing: 12) {
+                ZStack {
+                    Circle()
+                        .fill(CoachTheme.Palette.success.opacity(0.14))
+                        .frame(width: 40, height: 40)
                     Image(systemName: "checkmark.seal.fill")
-                        .font(.system(size: 32))
+                        .font(.system(size: 18, weight: .semibold))
                         .foregroundColor(CoachTheme.Palette.success)
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
                     Text("No issues yet")
                         .font(CoachTheme.Typography.subtitle)
                         .foregroundColor(.primary)
@@ -21,28 +55,41 @@ struct IssueSummaryTabView: View {
                     Text("Every detected moment in this clip looked clean.")
                         .font(CoachTheme.Typography.meta)
                         .foregroundColor(.secondary)
-                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 36)
-                .padding(.horizontal, 24)
-            } else {
-                LazyVStack(spacing: 12) {
-                    ForEach(issues) { issue in
-                        IssueSummaryCard(
-                            issue: issue,
-                            isSelected: issue.id == selectedIssueId,
-                            onSelectIssue: onSelectIssue,
-                            onSelectOccurrence: onSelectOccurrence
-                        )
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 14)
+
+                Spacer(minLength: 0)
             }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(CoachTheme.Palette.surfaceFill(for: colorScheme))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(CoachTheme.Palette.success.opacity(0.28), lineWidth: 1)
+            )
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+        } else {
+            VStack(spacing: 10) {
+                Image(systemName: "checkmark.seal.fill")
+                    .font(.system(size: 32))
+                    .foregroundColor(CoachTheme.Palette.success)
+                Text("No issues yet")
+                    .font(CoachTheme.Typography.subtitle)
+                    .foregroundColor(.primary)
+                    .accessibilityIdentifier(AccessibilityID.Issues.emptyText)
+                Text("Every detected moment in this clip looked clean.")
+                    .font(CoachTheme.Typography.meta)
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 36)
+            .padding(.horizontal, 24)
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(AccessibilityID.Issues.root)
     }
 }
 
@@ -51,17 +98,18 @@ private struct IssueSummaryCard: View {
 
     let issue: IssueSummary
     let isSelected: Bool
+    var isCompact: Bool = false
     let onSelectIssue: (IssueSummary) -> Void
     let onSelectOccurrence: (IssueSummary, IssueOccurrence) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: isCompact ? 6 : 12) {
             HStack(alignment: .top, spacing: 10) {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: isCompact ? 2 : 4) {
                     Text(issue.title)
                         .font(CoachTheme.Typography.subtitle)
                         .foregroundColor(.primary)
-                        .lineLimit(2)
+                        .lineLimit(isCompact ? 1 : 2)
 
                     Text(issue.category.displayName.uppercased())
                         .font(.system(size: 10.5, weight: .bold))
@@ -74,40 +122,82 @@ private struct IssueSummaryCard: View {
                 severityPill(issue.severity)
             }
 
-            if let quickFix = issue.cues.first?.shortText, !quickFix.isEmpty {
-                HStack(alignment: .top, spacing: 6) {
-                    Image(systemName: "bolt.fill")
-                        .font(.caption2)
-                        .foregroundColor(CoachTheme.Palette.accentForeground(for: colorScheme))
-                        .padding(.top, 2)
-                    Text(quickFix)
+            if isCompact {
+                HStack(spacing: 8) {
+                    if let metric = primaryMetric(from: issue.worstOccurrence.metrics) {
+                        compactMetricPill(metric)
+                    } else if let quickFix = issue.cues.first?.shortText, !quickFix.isEmpty {
+                        HStack(spacing: 5) {
+                            Image(systemName: "bolt.fill")
+                                .font(.caption2)
+                                .foregroundColor(CoachTheme.Palette.accentForeground(for: colorScheme))
+                            Text(quickFix)
+                                .font(.caption.weight(.medium))
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+
+                    Spacer(minLength: 0)
+
+                    if let firstOcc = issue.occurrences.first {
+                        Button {
+                            CoachHaptics.selection()
+                            onSelectOccurrence(issue, firstOcc)
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "play.fill")
+                                    .font(.system(size: 8, weight: .bold))
+                                    .foregroundColor(CoachTheme.Palette.accentForeground(for: colorScheme))
+                                Text(timeString(firstOcc.time))
+                                    .font(.caption2.weight(.semibold))
+                                    .monospacedDigit()
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(CoachTheme.Palette.secondarySurface(for: colorScheme))
+                            .foregroundColor(.primary)
+                            .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            } else {
+                if let quickFix = issue.cues.first?.shortText, !quickFix.isEmpty {
+                    HStack(alignment: .top, spacing: 6) {
+                        Image(systemName: "bolt.fill")
+                            .font(.caption2)
+                            .foregroundColor(CoachTheme.Palette.accentForeground(for: colorScheme))
+                            .padding(.top, 2)
+                        Text(quickFix)
+                            .font(.caption.weight(.medium))
+                            .foregroundColor(.secondary)
+                            .lineLimit(2)
+                    }
+                }
+
+                if let metric = primaryMetric(from: issue.worstOccurrence.metrics) {
+                    metricMiniCard(metric)
+                }
+
+                HStack(spacing: 8) {
+                    Text("\(issue.momentsCount) moment\(issue.momentsCount == 1 ? "" : "s")")
                         .font(.caption.weight(.medium))
                         .foregroundColor(.secondary)
-                        .lineLimit(2)
+                    if let worstValue = issue.worstValue {
+                        Text("·")
+                            .foregroundColor(.secondary)
+                        Text("Worst \(worstValue)")
+                            .font(.caption.weight(.medium))
+                            .foregroundColor(.secondary)
+                    }
                 }
-            }
 
-            if let metric = primaryMetric(from: issue.worstOccurrence.metrics) {
-                metricMiniCard(metric)
+                timestampChips
             }
-
-            HStack(spacing: 8) {
-                Text("\(issue.momentsCount) moment\(issue.momentsCount == 1 ? "" : "s")")
-                    .font(.caption.weight(.medium))
-                    .foregroundColor(.secondary)
-                if let worstValue = issue.worstValue {
-                    Text("·")
-                        .foregroundColor(.secondary)
-                    Text("Worst \(worstValue)")
-                        .font(.caption.weight(.medium))
-                        .foregroundColor(.secondary)
-                }
-            }
-
-            timestampChips
         }
-        .padding(.vertical, 14)
-        .padding(.horizontal, 14)
+        .padding(.vertical, isCompact ? 10 : 14)
+        .padding(.horizontal, isCompact ? 12 : 14)
         .background(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(CoachTheme.Palette.surfaceFill(for: colorScheme))
@@ -148,6 +238,27 @@ private struct IssueSummaryCard: View {
     }
 
     
+    private func compactMetricPill(_ metric: FeedbackMetric) -> some View {
+        HStack(spacing: 5) {
+            Text(metricTitle(metric).uppercased())
+                .font(.system(size: 9.5, weight: .bold))
+                .foregroundColor(.secondary)
+            Text(metricValue(metric))
+                .font(.caption.weight(.semibold))
+                .monospacedDigit()
+                .foregroundColor(.primary)
+        }
+        .lineLimit(1)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(CoachTheme.Palette.secondarySurface(for: colorScheme))
+        .overlay(
+            Capsule().stroke(CoachTheme.Palette.stroke(for: colorScheme), lineWidth: 1)
+        )
+        .clipShape(Capsule())
+        .accessibilityIdentifier("IssueMetricCard")
+    }
+
     private func metricMiniCard(_ metric: FeedbackMetric) -> some View {
         let title = metricTitle(metric)
         let value = metricValue(metric)
