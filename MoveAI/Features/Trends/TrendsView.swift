@@ -2,9 +2,11 @@ import SafariServices
 import SwiftUI
 
 struct TrendsView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @EnvironmentObject var sessionManager: SessionManager
 
-    private let selectedMovement: MovementType = .squat
+    private let availableMovements: [MovementType] = [.squat, .muayThai, .running]
+    @State private var selectedMovement: MovementType = .squat
     private let lookback = 5
 
     @State private var expandedIssueId: String?
@@ -23,47 +25,37 @@ struct TrendsView: View {
     }
 
     var body: some View {
-        NavigationView {
-            ZStack {
-                LinearGradient(
-                    colors: [
-                        Color(red: 0.04, green: 0.08, blue: 0.14),
-                        Color(red: 0.06, green: 0.10, blue: 0.16),
-                        Color(.systemBackground),
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .ignoresSafeArea()
+        NavigationStack {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: 16) {
+                        filterBar
 
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        VStack(spacing: 18) {
-                            filterBar
-
-                            if let lowDataHint = snapshot.lowDataHint {
-                                lowDataHintCard(text: lowDataHint)
-                            }
-
-                            primaryFixSection(proxy: proxy)
-                            todaysCueSection
-                            movementQualitySection
-                            troubleAreasSection
-                            quickRoutineSection
-                            expertDiscoverySection
-                            progressSection
-                            smallWinsSection
+                        if let lowDataHint = snapshot.lowDataHint {
+                            lowDataHintCard(text: lowDataHint)
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.top, 8)
-                        .padding(.bottom, 28)
+
+                        primaryFixSection(proxy: proxy)
+                        todaysCueSection
+                        athleteMemorySection
+                        movementQualitySection
+                        troubleAreasSection
+                        quickRoutineSection
+                        expertDiscoverySection
+                        progressSection
+                        smallWinsSection
                     }
+                    .padding(.horizontal, CoachTheme.Surfaces.screenHorizontalPadding)
+                    .padding(.top, 8)
+                    .padding(.bottom, 28)
                 }
             }
             .navigationTitle("Trends")
             .navigationBarTitleDisplayMode(.large)
-            .accessibilityIdentifier(AccessibilityID.Trends.root)
+            .coachNavigationChrome()
+            .coachScreenContainer()
             .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(AccessibilityID.Trends.root)
         }
         .sheet(isPresented: $isExpertSheetPresented) {
             expertSheet
@@ -71,7 +63,7 @@ struct TrendsView: View {
         .sheet(isPresented: $showTrackWorkout) {
             MovementSelectionView(
                 sessionManager: sessionManager,
-                defaultMovement: .squat,
+                defaultMovement: selectedMovement,
                 defaultCaptureMode: .record,
                 autoPresentCapture: true
             )
@@ -83,7 +75,7 @@ struct TrendsView: View {
     }
 
     private var accentColor: Color {
-        Color(red: 0.24, green: 0.86, blue: 1.0)
+        CoachTheme.Palette.accentForeground(for: colorScheme)
     }
 
     private var accentGradient: LinearGradient {
@@ -95,23 +87,40 @@ struct TrendsView: View {
     }
 
     private var filterBar: some View {
-        HStack(spacing: 10) {
-            filterChip(
-                icon: selectedMovement.icon,
-                title: selectedMovement.displayName,
-                tint: accentColor,
-                isHighlighted: true
-            )
-            .accessibilityIdentifier(AccessibilityID.Trends.filterMovement)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(availableMovements) { movement in
+                    let isSelected = selectedMovement == movement
+                    Button {
+                        guard selectedMovement != movement else { return }
+                        CoachHaptics.selection()
+                        withAnimation(CoachTheme.Motion.quick) {
+                            selectedMovement = movement
+                            expandedIssueId = nil
+                        }
+                    } label: {
+                        filterChip(
+                            icon: movement.icon,
+                            title: movement.displayName,
+                            tint: isSelected ? accentColor : .secondary,
+                            isHighlighted: isSelected
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier(
+                        movement == selectedMovement
+                            ? AccessibilityID.Trends.filterMovement
+                            : "\(AccessibilityID.Trends.filterMovement).\(movement.rawValue)"
+                    )
+                }
 
-            filterChip(
-                icon: "clock.arrow.circlepath",
-                title: snapshot.lookbackLabel,
-                tint: .secondary,
-                isHighlighted: false
-            )
-
-            Spacer()
+                filterChip(
+                    icon: "clock.arrow.circlepath",
+                    title: snapshot.lookbackLabel,
+                    tint: .secondary,
+                    isHighlighted: false
+                )
+            }
         }
     }
 
@@ -250,7 +259,7 @@ struct TrendsView: View {
                     Button {
                         showTrackWorkout = true
                     } label: {
-                        Label("Practice Mode", systemImage: "figure.strengthtraining.traditional")
+                        Label("Practice Mode", systemImage: selectedMovement.icon)
                             .font(.caption.weight(.semibold))
                             .foregroundColor(accentColor)
                     }
@@ -265,52 +274,343 @@ struct TrendsView: View {
         .accessibilityIdentifier(AccessibilityID.Trends.todayCue)
     }
 
+    private var athleteMemorySection: some View {
+        CoachCard(elevated: false, cornerRadius: CoachTheme.Corners.card, padding: CoachTheme.Surfaces.cardPadding) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .center, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        CoachEyebrow(text: "Athlete Memory", color: accentColor)
+                        Text("Personal Baseline")
+                            .font(.headline.weight(.bold))
+                            .foregroundColor(.primary)
+                    }
+
+                    Spacer(minLength: 8)
+
+                    if let memory = snapshot.athleteMemory {
+                        cueStatusPill(for: memory.cueEffectiveness.status)
+                    } else {
+                        cueStatusPill(for: .calibrating)
+                    }
+                }
+
+                if let memory = snapshot.athleteMemory {
+                    HStack(spacing: 10) {
+                        athleteMemoryMetricTile(
+                            eyebrow: "Personal Best",
+                            value: "\(memory.baseline.personalBestInt)",
+                            valueColor: CoachTheme.Palette.scoreColor(memory.baseline.personalBestScore),
+                            subtitle: baselineMetricSubtitle(memory.baseline)
+                        )
+
+                        latestVsBestTile(memory.bestVsLatest)
+                    }
+
+                    cueEffectivenessBlock(memory.cueEffectiveness)
+
+                    if memory.baseline.dominantCameraAngle != nil
+                        || memory.baseline.dominantFightStance != nil
+                        || memory.baseline.goodUnitRatePercent != nil {
+                        HStack(spacing: 8) {
+                            if let rate = memory.baseline.goodUnitRatePercent {
+                                memoryContextChip(icon: "checkmark.circle.fill", text: "\(rate)% clean rate", tint: CoachTheme.Palette.success)
+                            }
+                            if let angle = memory.baseline.dominantCameraAngle {
+                                memoryContextChip(icon: angle.icon, text: "\(angle.rawValue) view", tint: accentColor)
+                            }
+                            if let stance = memory.baseline.dominantFightStance {
+                                memoryContextChip(icon: "figure.boxing", text: stance.displayName, tint: CoachTheme.Palette.energy)
+                            }
+                        }
+                    }
+                } else {
+                    Text("Record at least 3 analyzed \(selectedMovement.displayName.lowercased()) clips to lock in your personal best, baseline, and cue tracking.")
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("Trends.AthleteMemory")
+    }
+
+    private func cueStatusPill(for status: CueEffectivenessStatus) -> some View {
+        let tint = cueStatusColor(status)
+        return Text(status.pillTitle)
+            .font(.system(size: 10, weight: .bold))
+            .tracking(0.8)
+            .foregroundColor(tint)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
+            .background(CoachTheme.Palette.chipBackground(tint, for: colorScheme))
+            .overlay(
+                Capsule(style: .continuous)
+                    .stroke(tint.opacity(colorScheme == .dark ? 0.35 : 0.25), lineWidth: 1)
+            )
+            .clipShape(Capsule(style: .continuous))
+            .accessibilityIdentifier("Trends.AthleteMemory.CueStatus")
+    }
+
+    private func cueStatusColor(_ status: CueEffectivenessStatus) -> Color {
+        switch status {
+        case .working:
+            return CoachTheme.Palette.success
+        case .plateaued:
+            return CoachTheme.Palette.warning
+        case .calibrating:
+            return accentColor
+        }
+    }
+
+    private func cueStatusIcon(_ status: CueEffectivenessStatus) -> String {
+        switch status {
+        case .working:
+            return "checkmark.seal.fill"
+        case .plateaued:
+            return "arrow.triangle.2.circlepath"
+        case .calibrating:
+            return "gauge.with.dots.needle.33percent"
+        }
+    }
+
+    private func baselineMetricSubtitle(_ baseline: MovementBaseline) -> String {
+        let clipWord = baseline.totalAnalyzedSessions == 1 ? "clip" : "clips"
+        return "Avg \(baseline.averageScoreInt) · \(baseline.totalAnalyzedSessions) \(clipWord)"
+    }
+
+    private func athleteMemoryMetricTile(
+        eyebrow: String,
+        value: String,
+        valueColor: Color,
+        subtitle: String
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            CoachEyebrow(text: eyebrow, color: .secondary)
+
+            Text(value)
+                .font(.system(size: 28, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .foregroundColor(valueColor)
+
+            Text(subtitle)
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(CoachTheme.Palette.secondarySurface(for: colorScheme))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(CoachTheme.Palette.stroke(for: colorScheme), lineWidth: 1)
+        )
+    }
+
+    private func latestVsBestTile(_ comparison: SessionComparisonInsight?) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            CoachEyebrow(text: "Latest vs Best", color: .secondary)
+
+            if let comparison {
+                let deltaTint: Color = {
+                    if comparison.isNewPersonalBest { return CoachTheme.Palette.success }
+                    if comparison.isMatchedPersonalBest { return accentColor }
+                    if comparison.scoreDelta >= -5 { return CoachTheme.Palette.warning }
+                    return CoachTheme.Palette.danger
+                }()
+
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(comparison.formattedScoreDelta)
+                        .font(.system(size: 28, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundColor(deltaTint)
+
+                    if comparison.isNewPersonalBest || comparison.isMatchedPersonalBest {
+                        Text(comparison.badgeLabel)
+                            .font(.system(size: 10, weight: .bold))
+                            .tracking(0.6)
+                            .foregroundColor(deltaTint)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(CoachTheme.Palette.chipBackground(deltaTint, for: colorScheme))
+                            .clipShape(Capsule())
+                    } else {
+                        Text("pts")
+                            .font(.caption.weight(.semibold))
+                            .foregroundColor(.secondary)
+                    }
+                }
+
+                Text(comparison.headline)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.82)
+            } else {
+                Text("PR Set")
+                    .font(.system(size: 22, weight: .bold, design: .rounded))
+                    .foregroundColor(accentColor)
+
+                Text("1 more clip to compare")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(CoachTheme.Palette.secondarySurface(for: colorScheme))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(CoachTheme.Palette.stroke(for: colorScheme), lineWidth: 1)
+        )
+    }
+
+    private func cueEffectivenessBlock(_ cue: CueEffectivenessInsight) -> some View {
+        let tint = cueStatusColor(cue.status)
+
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: cueStatusIcon(cue.status))
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundColor(tint)
+
+                Text(cue.headline)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundColor(.primary)
+
+                Spacer(minLength: 4)
+
+                if let dropPercent = cue.burdenDropPercent, cue.status == .working {
+                    Text("-\(dropPercent)%")
+                        .font(.caption.weight(.bold))
+                        .monospacedDigit()
+                        .foregroundColor(CoachTheme.Palette.success)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(CoachTheme.Palette.chipBackground(CoachTheme.Palette.success, for: colorScheme))
+                        .clipShape(Capsule())
+                }
+            }
+
+            Text(cue.detail)
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if cue.status == .plateaued, let alternateCue = cue.alternateCue {
+                VStack(alignment: .leading, spacing: 4) {
+                    CoachEyebrow(text: "Adapted Cue", color: CoachTheme.Palette.warning)
+                    Text(alternateCue)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundColor(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(CoachTheme.Palette.chipBackground(CoachTheme.Palette.warning, for: colorScheme))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .stroke(CoachTheme.Palette.warning.opacity(0.32), lineWidth: 1)
+                )
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(CoachTheme.Palette.secondarySurface(for: colorScheme))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(tint.opacity(colorScheme == .dark ? 0.28 : 0.22), lineWidth: 1)
+        )
+    }
+
+    private func memoryContextChip(icon: String, text: String, tint: Color) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundColor(tint)
+            Text(text)
+                .font(.caption2.weight(.semibold))
+                .monospacedDigit()
+                .foregroundColor(.secondary)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(CoachTheme.Palette.secondarySurface(for: colorScheme))
+        .overlay(
+            Capsule(style: .continuous)
+                .stroke(CoachTheme.Palette.stroke(for: colorScheme), lineWidth: 1)
+        )
+        .clipShape(Capsule(style: .continuous))
+    }
+
     private var movementQualitySection: some View {
         TrendsCard {
             VStack(alignment: .leading, spacing: 12) {
                 sectionTitle(icon: "dial.medium", title: "Movement Quality")
 
-                ForEach(snapshot.qualitySummary) { dimension in
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 8) {
-                            Text(dimension.dimension.title)
-                                .font(.subheadline.weight(.medium))
+                if snapshot.qualitySummary.isEmpty {
+                    Text("Complete an analyzed \(selectedMovement.displayName.lowercased()) session to unlock quality telemetry.")
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                } else {
+                    ForEach(snapshot.qualitySummary) { dimension in
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: 8) {
+                                Text(dimension.dimension.title)
+                                    .font(.subheadline.weight(.medium))
 
-                            Spacer()
+                                Spacer()
 
-                            TrendDeltaChip(
-                                text: dimension.deltaText,
-                                direction: dimension.direction
-                            )
+                                TrendDeltaChip(
+                                    text: dimension.deltaText,
+                                    direction: dimension.direction
+                                )
 
-                            Text("\(dimension.score)")
-                                .font(.subheadline.weight(.semibold))
-                                .monospacedDigit()
-                        }
-
-                        GeometryReader { geometry in
-                            ZStack(alignment: .leading) {
-                                Capsule()
-                                    .fill(Color.white.opacity(0.10))
-
-                                Capsule()
-                                    .fill(directionColor(dimension.direction).opacity(0.88))
-                                    .frame(width: geometry.size.width * CGFloat(Double(dimension.score) / 100.0))
+                                Text("\(dimension.score)")
+                                    .font(.subheadline.weight(.semibold))
+                                    .monospacedDigit()
                             }
+
+                            GeometryReader { geometry in
+                                ZStack(alignment: .leading) {
+                                    Capsule()
+                                        .fill(Color.white.opacity(0.10))
+
+                                    Capsule()
+                                        .fill(directionColor(dimension.direction).opacity(0.88))
+                                        .frame(width: geometry.size.width * CGFloat(Double(dimension.score) / 100.0))
+                                }
+                            }
+                            .frame(height: 9)
                         }
-                        .frame(height: 9)
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            RoundedRectangle(cornerRadius: 10)
+                                .fill(Color(.systemBackground).opacity(0.25))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10)
+                                .stroke(Color.white.opacity(0.07), lineWidth: 1)
+                        )
+                        .accessibilityIdentifier("\(AccessibilityID.Trends.qualityDimension).\(dimension.dimension.rawValue)")
                     }
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(
-                        RoundedRectangle(cornerRadius: 10)
-                            .fill(Color(.systemBackground).opacity(0.25))
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10)
-                            .stroke(Color.white.opacity(0.07), lineWidth: 1)
-                    )
-                    .accessibilityIdentifier("\(AccessibilityID.Trends.qualityDimension).\(dimension.dimension.rawValue)")
                 }
             }
         }
@@ -323,7 +623,7 @@ struct TrendsView: View {
                 sectionTitle(icon: "exclamationmark.triangle.fill", title: "Trouble Areas")
 
                 if snapshot.troubleAreas.isEmpty {
-                    Text("No warning or critical issues in recent squat sessions.")
+                    Text("No warning or critical issues in recent \(selectedMovement.displayName.lowercased()) sessions.")
                         .font(.subheadline)
                         .foregroundColor(.secondary)
                 } else {
@@ -767,22 +1067,22 @@ struct TrendsView: View {
         Button(action: action) {
             Label {
                 Text(title)
-                    .font(.caption.weight(.semibold))
+                    .font(.caption.weight(.bold))
                     .multilineTextAlignment(.center)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.8)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.78)
             } icon: {
                 Image(systemName: systemImage)
-                    .font(.caption.weight(.semibold))
+                    .font(.caption.weight(.bold))
             }
             .frame(maxWidth: .infinity)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 9)
+            .frame(minHeight: 38)
+            .padding(.horizontal, 10)
             .background(buttonBackground(style: style))
             .foregroundColor(buttonForeground(style: style))
-            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 10)
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .stroke(buttonBorder(style: style), lineWidth: 1)
             )
         }
@@ -793,16 +1093,16 @@ struct TrendsView: View {
     private func buttonBackground(style: ActionButtonStyle) -> some ShapeStyle {
         switch style {
         case .primary:
-            return AnyShapeStyle(accentColor.opacity(0.22))
+            return AnyShapeStyle(CoachTheme.Palette.accent)
         case .secondary:
-            return AnyShapeStyle(Color(.systemBackground).opacity(0.24))
+            return AnyShapeStyle(CoachTheme.Palette.secondarySurface(for: colorScheme))
         }
     }
 
     private func buttonForeground(style: ActionButtonStyle) -> Color {
         switch style {
         case .primary:
-            return accentColor
+            return Color(red: 0.04, green: 0.05, blue: 0.07)
         case .secondary:
             return .primary
         }
@@ -811,9 +1111,9 @@ struct TrendsView: View {
     private func buttonBorder(style: ActionButtonStyle) -> Color {
         switch style {
         case .primary:
-            return accentColor.opacity(0.35)
+            return Color.clear
         case .secondary:
-            return Color.white.opacity(0.08)
+            return CoachTheme.Palette.stroke(for: colorScheme)
         }
     }
 
@@ -858,9 +1158,11 @@ struct TrendsView: View {
 }
 
 private struct TrendsCard<Content: View>: View {
-    var cornerRadius: CGFloat = 16
+    @Environment(\.colorScheme) private var colorScheme
+
+    var cornerRadius: CGFloat = CoachTheme.Corners.card
     var useGradient: Bool = false
-    var contentPadding: CGFloat = 14
+    var contentPadding: CGFloat = CoachTheme.Surfaces.cardPadding
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -868,36 +1170,22 @@ private struct TrendsCard<Content: View>: View {
             .padding(contentPadding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: cornerRadius)
-                    .fill(backgroundFill)
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(
+                        useGradient
+                            ? CoachTheme.Palette.elevatedSurfaceFill(for: colorScheme)
+                            : CoachTheme.Palette.surfaceFill(for: colorScheme)
+                    )
             )
             .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius)
-                    .stroke(Color.white.opacity(useGradient ? 0.16 : 0.08), lineWidth: 1)
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .stroke(
+                        useGradient
+                            ? CoachTheme.Palette.elevatedStroke(for: colorScheme)
+                            : CoachTheme.Palette.stroke(for: colorScheme),
+                        lineWidth: 1
+                    )
             )
-            .shadow(color: Color.black.opacity(useGradient ? 0.22 : 0.12), radius: 12, x: 0, y: 8)
-    }
-
-    private var backgroundFill: LinearGradient {
-        if useGradient {
-            return LinearGradient(
-                colors: [
-                    Color(red: 0.10, green: 0.17, blue: 0.25),
-                    Color(red: 0.07, green: 0.12, blue: 0.19),
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        }
-
-        return LinearGradient(
-            colors: [
-                Color(.secondarySystemBackground).opacity(0.95),
-                Color(.tertiarySystemBackground).opacity(0.94),
-            ],
-            startPoint: .top,
-            endPoint: .bottom
-        )
     }
 }
 

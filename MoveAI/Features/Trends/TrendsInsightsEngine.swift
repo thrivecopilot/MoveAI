@@ -167,12 +167,19 @@ struct TrendsSnapshot {
     let progressNarrative: ProgressNarrativeModel
 
     let smallWins: [SmallWinModel]
+    let athleteMemory: AthleteMemorySnapshot?
 }
 
 enum TrendsInsightsEngine {
     private static let warningWeight = 1.0
     private static let criticalWeight = 2.0
     private static let lookbackRecencyWeights: [Double] = [1.00, 0.85, 0.70, 0.55, 0.40]
+    private static let nonActionableCaptureIssueKinds: Set<MovementIssueKind> = [
+        .squatCameraAngleLimited,
+        .muayThaiCaptureQualityLimited,
+        .muayThaiAnalysisCoverageLimited,
+        .runningCaptureQualityLimited,
+    ]
 
     private struct IssueAccumulator {
         let kind: MovementIssueKind
@@ -212,6 +219,7 @@ enum TrendsInsightsEngine {
             for item in feedback {
                 guard item.severity == .warning || item.severity == .critical else { continue }
                 guard let kind = MovementIssueResolver.resolve(for: item) else { continue }
+                guard !nonActionableCaptureIssueKinds.contains(kind) else { continue }
 
                 let severityWeight = severityWeight(for: item.severity)
                 perSessionBurden[sessionIndex] += severityWeight
@@ -267,13 +275,13 @@ enum TrendsInsightsEngine {
             }
 
         let primaryFix = buildPrimaryFix(from: troubleAreas, lookback: lookback)
-        let todayCue = buildTodayCue(from: primaryFix)
+        let todayCue = buildTodayCue(from: primaryFix, movement: movement)
         let qualitySummary = buildQualitySummary(from: recent)
         let quickRoutine = buildQuickRoutine(from: primaryFix)
 
         let topIssueFallback = troubleAreas.prefix(2).map(\.issueKind)
         let expertDiscovery = TrendsExpertCatalog
-            .filtered(for: primaryFix?.issueKind, fallbackIssues: topIssueFallback)
+            .filtered(for: primaryFix?.issueKind, fallbackIssues: topIssueFallback, movement: movement)
             .prefix(4)
             .map {
                 ExpertResourceCardModel(
@@ -310,6 +318,11 @@ enum TrendsInsightsEngine {
         )
 
         let smallWins = buildSmallWins(troubleAreas: troubleAreas, qualitySummary: qualitySummary)
+        let athleteMemory = AthleteMemoryEngine.buildSnapshot(
+            sessions: sessions,
+            movement: movement,
+            lookback: lookback
+        )
 
         return TrendsSnapshot(
             movement: movement,
@@ -329,7 +342,8 @@ enum TrendsInsightsEngine {
             scoreChangeVsPreviousLookback: scoreChange,
             burdenTrend: burdenTrend,
             progressNarrative: progressNarrative,
-            smallWins: smallWins
+            smallWins: smallWins,
+            athleteMemory: athleteMemory
         )
     }
 
@@ -349,11 +363,20 @@ enum TrendsInsightsEngine {
         )
     }
 
-    private static func buildTodayCue(from primaryFix: PrimaryFixModel?) -> TodayCueModel? {
+    private static func buildTodayCue(from primaryFix: PrimaryFixModel?, movement: MovementType) -> TodayCueModel? {
         guard let primaryFix else { return nil }
+        let subtitle: String
+        switch movement {
+        case .muayThai:
+            subtitle = "Lock in this cue during your first 3 shadowboxing or bag rounds."
+        case .running:
+            subtitle = "Hold this cue during the first 10 minutes of your next easy run."
+        case .squat, .deadlift, .benchPress:
+            subtitle = "Use this cue on your first 3 working sets."
+        }
         return TodayCueModel(
             cue: primaryFix.quickFixCue,
-            subtitle: "Use this cue on your first 3 working sets."
+            subtitle: subtitle
         )
     }
 
@@ -373,7 +396,8 @@ enum TrendsInsightsEngine {
     }
 
     private static func buildQualitySummary(from sessions: [Session]) -> [MovementQualityDimensionScore] {
-        MovementQualityDimension.allCases.map { dimension in
+        guard !sessions.isEmpty else { return [] }
+        return MovementQualityDimension.allCases.map { dimension in
             var weightedPenalty = 0.0
             var newestPenalty = 0.0
             var previousPenalty = 0.0
@@ -385,6 +409,7 @@ enum TrendsInsightsEngine {
                 for item in feedback {
                     guard item.severity == .warning || item.severity == .critical else { continue }
                     guard let kind = MovementIssueResolver.resolve(for: item) else { continue }
+                    guard !nonActionableCaptureIssueKinds.contains(kind) else { continue }
                     guard TrendsMappings.dimensions(for: kind).contains(dimension) else { continue }
 
                     let weight = severityWeight(for: item.severity)
@@ -571,6 +596,9 @@ enum TrendsInsightsEngine {
 
         let raw = kind.rawValue
             .replacingOccurrences(of: "squat.", with: "")
+            .replacingOccurrences(of: "muay_thai.", with: "")
+            .replacingOccurrences(of: "running.", with: "")
+            .replacingOccurrences(of: ".", with: " ")
             .replacingOccurrences(of: "_", with: " ")
 
         return raw

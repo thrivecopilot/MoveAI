@@ -9,48 +9,84 @@
 import SwiftUI
 
 struct MovementMasteryHomeView: View {
-    @AppStorage("isSignedIn") private var isSignedIn = false
-    @AppStorage("hasHealthPermissions") private var hasHealthPermissions = false
-    @AppStorage("userHeight") private var userHeight: Double = 0
-    @AppStorage("userWeight") private var userWeight: Double = 0
-    @AppStorage("userAge") private var userAge: Int = 0
+    private enum ActiveSheet: Identifiable {
+        case camera(MovementType)
+        case videoImport(MovementType)
+        case muayThaiTechnique
 
-    @State private var selectedMovement: MovementType?
-    @State private var showingCamera = false
-    @State private var showingVideoImport = false
+        var id: String {
+            switch self {
+            case .camera(let movement): return "camera.\(movement.rawValue)"
+            case .videoImport(let movement): return "upload.\(movement.rawValue)"
+            case .muayThaiTechnique: return "muayThaiTechnique"
+            }
+        }
+    }
+
+    @Environment(\.colorScheme) private var colorScheme
     @StateObject private var sessionManager: SessionManager
-    @StateObject private var cameraService = CameraService()
-    @State private var powerliftingRowHeights: [String: CGFloat] = [:]
-    @State private var powerliftingChipWidths: [String: CGFloat] = [:]
-    @State private var showingMuayThaiTechniqueSelection = false
-    @State private var selectedMuayThaiTechnique: MuayThaiTechnique?
-    @State private var selectedFightStance: FightStance?
-    @State private var didConfirmMuayThaiTechniqueSelection = false
+    @StateObject private var cameraService: CameraService
+
+    @State private var activeSheet: ActiveSheet?
+    @State private var pendingSession: Session?
+    @State private var showingSessionDetail = false
+    @State private var muayThaiMemory = MuayThaiSelectionMemory.load()
 
     init() {
         _sessionManager = StateObject(wrappedValue: SessionManager())
+        _cameraService = StateObject(wrappedValue: CameraService())
     }
 
-    init(sessionManager: SessionManager) {
+    init(sessionManager: SessionManager, cameraService: CameraService? = nil) {
         _sessionManager = StateObject(wrappedValue: sessionManager)
+        _cameraService = StateObject(wrappedValue: cameraService ?? CameraService())
     }
 
-    @State private var showingSessionHistory = false
-    @State private var cameraView: CameraCaptureView?
-    @State private var showingActionSheet = false
-    @State private var pendingSession: Session?
-    @State private var showingSessionDetail = false
+    private var scoredSessions: [Session] {
+        sessionManager.sessions.filter { $0.score != nil }
+    }
+
+    private var averageScore: Double? {
+        guard !scoredSessions.isEmpty else { return nil }
+        let total = scoredSessions.compactMap(\.score).reduce(0, +)
+        return total / Double(scoredSessions.count)
+    }
+
+    private var sessionsThisWeek: Int {
+        let weekAgo = Calendar.current.date(byAdding: .day, value: -7, to: Date()) ?? Date()
+        return sessionManager.sessions.filter { $0.timestamp >= weekAgo }.count
+    }
+
+    private var latestSession: Session? {
+        sessionManager.recentSessions(limit: 1).first
+    }
+
+    private var activeMuayThaiTechnique: MuayThaiTechnique? {
+        muayThaiMemory.useAutoDetect ? nil : muayThaiMemory.technique
+    }
+
+    private var activeMuayThaiStance: FightStance? {
+        muayThaiMemory.stance == .unknown ? nil : muayThaiMemory.stance
+    }
+
+    private var muayThaiConfigSummary: String {
+        let tech = muayThaiMemory.useAutoDetect ? "Auto Detect" : muayThaiMemory.technique.displayName
+        let stance = muayThaiMemory.stance == .unknown ? "Auto Stance" : muayThaiMemory.stance.displayName
+        return "\(tech) · \(stance)"
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: CoachTheme.Surfaces.sectionSpacing) {
-                    welcomeHeader
-                    movementCategoriesSection
+                    telemetryHeroCard
+                    trainMovementsSection
 
                     if !sessionManager.sessions.isEmpty {
                         recentActivitySection
                     }
+
+                    roadmapFooterCard
                 }
                 .padding(.horizontal, CoachTheme.Surfaces.screenHorizontalPadding)
                 .padding(.vertical, CoachTheme.Surfaces.screenVerticalPadding)
@@ -72,550 +108,332 @@ struct MovementMasteryHomeView: View {
             .coachNavigationChrome()
             .coachScreenContainer()
             .accessibilityIdentifier(AccessibilityID.Home.root)
-            .accessibilityValue(powerliftingLayoutProbeValue)
         }
-        .sheet(isPresented: $showingCamera) {
-            if let cameraView = cameraView {
-                cameraView
-            }
-        }
-        .sheet(isPresented: $showingVideoImport) {
-            if let movement = selectedMovement {
-                VideoImportView(
+        .sheet(item: $activeSheet, onDismiss: handleSheetDismiss) { sheet in
+            switch sheet {
+            case .camera(let movement):
+                CameraCaptureView(
                     movementType: movement,
-                    technique: movement == .muayThai ? selectedMuayThaiTechnique : nil,
-                    fightStance: movement == .muayThai ? selectedFightStance : nil,
-                    sessionManager: sessionManager,
-                    onVideoProcessed: { _ in },
-                    onSessionCreated: { session in
-                        pendingSession = session
-                        showingVideoImport = false
-                    }
-                )
-            } else {
-                movementSelectionMissingView(
-                    title: "Unable to start upload",
-                    closeAction: { showingVideoImport = false }
-                )
-            }
-        }
-        .sheet(isPresented: $showingMuayThaiTechniqueSelection, onDismiss: {
-            if didConfirmMuayThaiTechniqueSelection {
-                didConfirmMuayThaiTechniqueSelection = false
-                showingActionSheet = true
-            } else {
-                selectedMovement = nil
-                selectedMuayThaiTechnique = nil
-                selectedFightStance = nil
-            }
-        }) {
-            MuayThaiTechniqueSelectionView { technique, stance in
-                selectedMovement = .muayThai
-                selectedMuayThaiTechnique = technique
-                selectedFightStance = stance
-                didConfirmMuayThaiTechniqueSelection = true
-                showingMuayThaiTechniqueSelection = false
-            }
-        }
-        .confirmationDialog("Choose Option", isPresented: $showingActionSheet, presenting: selectedMovement) { movement in
-            Button("Record New Video") {
-                cameraView = CameraCaptureView(
-                    movementType: movement,
-                    technique: movement == .muayThai ? selectedMuayThaiTechnique : nil,
-                    fightStance: movement == .muayThai ? selectedFightStance : nil,
+                    technique: movement == .muayThai ? activeMuayThaiTechnique : nil,
+                    fightStance: movement == .muayThai ? activeMuayThaiStance : nil,
                     cameraService: cameraService,
                     sessionManager: sessionManager,
                     onRecordingComplete: { _ in },
                     onSessionCreated: { session in
                         pendingSession = session
-                        showingCamera = false
+                        activeSheet = nil
                     }
                 )
-
-                showingCamera = true
-            }
-
-            Button("Upload Existing Video") {
-                showingVideoImport = true
-            }
-
-            Button("Cancel", role: .cancel) {
-                selectedMovement = nil
-                selectedMuayThaiTechnique = nil
-                selectedFightStance = nil
-            }
-        }
-        .onChange(of: showingCamera) { isShowing in
-            if !isShowing {
-                selectedMovement = nil
-                selectedMuayThaiTechnique = nil
-                selectedFightStance = nil
-                cameraView = nil
-                if pendingSession != nil {
-                    showingSessionDetail = true
+            case .videoImport(let movement):
+                VideoImportView(
+                    movementType: movement,
+                    technique: movement == .muayThai ? activeMuayThaiTechnique : nil,
+                    fightStance: movement == .muayThai ? activeMuayThaiStance : nil,
+                    sessionManager: sessionManager,
+                    onVideoProcessed: { _ in },
+                    onSessionCreated: { session in
+                        pendingSession = session
+                        activeSheet = nil
+                    }
+                )
+            case .muayThaiTechnique:
+                MuayThaiTechniqueSelectionView { _, _ in
+                    muayThaiMemory = MuayThaiSelectionMemory.load()
+                    activeSheet = nil
                 }
             }
         }
-        .onChange(of: showingVideoImport) { isShowing in
-            if !isShowing {
-                selectedMovement = nil
-                selectedMuayThaiTechnique = nil
-                selectedFightStance = nil
-                if pendingSession != nil {
-                    showingSessionDetail = true
-                }
-            }
+        .onAppear {
+            muayThaiMemory = MuayThaiSelectionMemory.load()
         }
     }
 
-    private var welcomeHeader: some View {
-        CoachCard(elevated: true) {
-            HStack(alignment: .center) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Master Your Movements")
-                        .font(CoachTheme.Typography.cardTitle)
+    // MARK: - Telemetry Hero
 
-                    Text("Start a new session or review your recent workouts")
+    private var telemetryHeroCard: some View {
+        CoachCard(elevated: true) {
+            if let avg = averageScore {
+                HStack(spacing: 16) {
+                    CoachScoreRing(score: avg, size: 74, lineWidth: 6.5)
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        CoachEyebrow(text: "Form Telemetry", color: CoachTheme.Palette.accentForeground(for: colorScheme))
+
+                        Text("Avg Form Score")
+                            .font(CoachTheme.Typography.cardTitle)
+
+                        HStack(spacing: 14) {
+                            Label("\(sessionsThisWeek) this wk", systemImage: "flame.fill")
+                                .font(CoachTheme.Typography.meta)
+                                .foregroundColor(.secondary)
+
+                            Label("\(sessionManager.sessions.count) total", systemImage: "video.fill")
+                                .font(CoachTheme.Typography.meta)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+
+                    Spacer(minLength: 0)
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    CoachEyebrow(text: "On-Device Biomechanics", color: CoachTheme.Palette.accentForeground(for: colorScheme))
+
+                    Text("Film. Analyze. Improve.")
+                        .font(CoachTheme.Typography.sectionTitle)
+
+                    Text("Pick a movement below to record live or import a clip for instant form telemetry.")
                         .font(CoachTheme.Typography.body)
                         .foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-
-                Spacer()
-
-                Image(systemName: "dumbbell.fill")
-                    .font(.system(size: 36, weight: .semibold))
-                    .foregroundColor(CoachTheme.Palette.accent)
             }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AccessibilityID.Home.welcomeHeader)
     }
 
-    private var movementCategoriesSection: some View {
-        VStack(alignment: .leading, spacing: CoachTheme.Surfaces.groupSpacing) {
-            Text("Start Session")
-                .font(CoachTheme.Typography.title)
+    // MARK: - Working Movements
 
-            VStack(spacing: 0) {
-                MovementCategoryCard(
-                    title: "Powerlifting",
-                    description: "Master the fundamental compound movements",
-                    icon: "figure.strengthtraining.traditional",
-                    color: .blue,
-                    movements: [
-                        MovementOption(
-                            type: .squat,
-                            title: "Squat",
-                            subtitle: nil,
-                            difficulty: .intermediate
-                        ),
-                        MovementOption(
-                            type: .deadlift,
-                            title: "Deadlift",
-                            subtitle: nil,
-                            difficulty: .intermediate
-                        ),
-                        MovementOption(
-                            type: .benchPress,
-                            title: "Bench Press",
-                            subtitle: nil,
-                            difficulty: .beginner
-                        )
-                    ],
-                    onMovementSelected: { movementType in
-                        beginSessionSelection(for: movementType)
-                    },
-                    onRowHeightsChanged: { rowHeights in
-                        powerliftingRowHeights = rowHeights
-                    },
-                    onChipWidthsChanged: { chipWidths in
-                        powerliftingChipWidths = chipWidths
-                    }
-                )
-                .accessibilityIdentifier(AccessibilityID.Home.powerliftingCard)
+    private var trainMovementsSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    CoachEyebrow(text: "Ready to Analyze")
+                    Text("Start Session")
+                        .font(CoachTheme.Typography.title)
+                }
+                Spacer()
             }
 
-            MovementCategoryCard(
-                title: "Muay Thai",
-                description: "Technique-focused analysis for striking fundamentals",
-                icon: "figure.kickboxing",
-                color: .red,
-                movements: [
-                    MovementOption(
-                        type: .muayThai,
-                        title: "Muay Thai",
-                        subtitle: nil,
-                        difficulty: .intermediate
-                    )
-                ],
-                onMovementSelected: { movementType in
-                    beginSessionSelection(for: movementType)
-                }
+            AthleticMovementCard(
+                movement: .squat,
+                eyebrow: "POWERLIFTING",
+                subtitle: "Depth, torso lean, knee tracking & bar path",
+                accentTint: CoachTheme.Palette.accent,
+                onRecord: { launchCapture(.camera(.squat)) },
+                onUpload: { launchCapture(.videoImport(.squat)) }
             )
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("\(AccessibilityID.Home.movementOption).\(MovementType.squat.rawValue)")
 
-            MovementCategoryCard(
-                title: "Running",
-                description: "Gait-focused review for cadence, posture, and stride consistency",
-                icon: "figure.run",
-                color: .mint,
-                movements: [
-                    MovementOption(
-                        type: .running,
-                        title: "Running",
-                        subtitle: nil,
-                        difficulty: .beginner
-                    )
-                ],
-                onMovementSelected: { movementType in
-                    beginSessionSelection(for: movementType)
-                }
+            AthleticMovementCard(
+                movement: .muayThai,
+                eyebrow: "COMBAT SPORTS",
+                subtitle: "Jab, cross, roundhouse kick & guard mechanics",
+                accentTint: CoachTheme.Palette.energy,
+                configPillText: muayThaiConfigSummary,
+                onConfigTap: {
+                    CoachHaptics.selection()
+                    activeSheet = .muayThaiTechnique
+                },
+                onRecord: { launchCapture(.camera(.muayThai)) },
+                onUpload: { launchCapture(.videoImport(.muayThai)) }
             )
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("\(AccessibilityID.Home.movementOption).\(MovementType.muayThai.rawValue)")
 
-            VStack(spacing: CoachTheme.Surfaces.groupSpacing) {
-                ComingSoonCategoryCard(
-                    title: "Olympic Lifting",
-                    description: "Snatch, Clean & Jerk",
-                    icon: "figure.strengthtraining.traditional",
-                    color: .orange
-                )
-
-                ComingSoonCategoryCard(
-                    title: "Bodyweight",
-                    description: "Push-ups, Pull-ups, Dips",
-                    icon: "figure.strengthtraining.traditional",
-                    color: .green
-                )
-            }
+            AthleticMovementCard(
+                movement: .running,
+                eyebrow: "ENDURANCE",
+                subtitle: "Cadence, posture, foot strike & stride efficiency",
+                accentTint: CoachTheme.Palette.success,
+                onRecord: { launchCapture(.camera(.running)) },
+                onUpload: { launchCapture(.videoImport(.running)) }
+            )
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("\(AccessibilityID.Home.movementOption).\(MovementType.running.rawValue)")
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AccessibilityID.Home.startSessionSection)
     }
 
+    // MARK: - Recent Sessions
+
     private var recentActivitySection: some View {
-        VStack(alignment: .leading, spacing: CoachTheme.Surfaces.groupSpacing) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Recent Sessions")
-                    .font(CoachTheme.Typography.title)
+                VStack(alignment: .leading, spacing: 2) {
+                    CoachEyebrow(text: "Activity Log")
+                    Text("Recent Sessions")
+                        .font(CoachTheme.Typography.title)
+                }
 
                 Spacer()
 
-                NavigationLink(destination: SessionHistoryView(sessionManager: sessionManager)) {
-                    Text("View All")
-                        .font(CoachTheme.Typography.subtitle)
-                        .foregroundColor(CoachTheme.Palette.accent)
+                NavigationLink(destination: SessionHistoryView(sessionManager: sessionManager, wrapsInNavigationStack: false)) {
+                    HStack(spacing: 4) {
+                        Text("View All")
+                            .font(CoachTheme.Typography.meta.weight(.semibold))
+                        Image(systemName: "chevron.right")
+                            .font(.caption2.weight(.bold))
+                    }
+                    .foregroundColor(CoachTheme.Palette.accentForeground(for: colorScheme))
                 }
                 .accessibilityIdentifier(AccessibilityID.Home.viewAllButton)
             }
 
-            if sessionManager.sessions.isEmpty {
-                EmptyStateCard(
-                    icon: "video.fill",
-                    title: "No sessions yet",
-                    description: "Start by recording your first movement to see your progress here"
-                )
-            } else {
-                VStack(spacing: 10) {
-                    ForEach(sessionManager.recentSessions(limit: 3)) { session in
-                        NavigationLink(destination: SessionDetailView(session: session, sessionManager: sessionManager, onExit: nil)) {
-                            RecentSessionCard(session: session)
-                        }
-                        .buttonStyle(.plain)
+            VStack(spacing: 10) {
+                ForEach(sessionManager.recentSessions(limit: 3)) { session in
+                    NavigationLink(destination: SessionDetailView(session: session, sessionManager: sessionManager, onExit: nil)) {
+                        RecentSessionCard(session: session)
                     }
+                    .buttonStyle(.plain)
                 }
             }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AccessibilityID.Home.recentSessions)
     }
 
-    private func beginSessionSelection(for movementType: MovementType) {
-        selectedMovement = movementType
-        if movementType == .muayThai {
-            didConfirmMuayThaiTechniqueSelection = false
-            selectedMuayThaiTechnique = nil
-            selectedFightStance = nil
-            showingMuayThaiTechniqueSelection = true
-            return
-        }
+    // MARK: - Compact Roadmap Footer
 
-        showingActionSheet = true
-    }
-    private func movementSelectionMissingView(
-        title: String,
-        closeAction: @escaping () -> Void
-    ) -> some View {
-        NavigationStack {
-            VStack(spacing: 16) {
-                Image(systemName: "exclamationmark.triangle")
-                    .font(.system(size: 36))
-                    .foregroundColor(.orange)
-
-                Text(title)
-                    .font(.headline)
-
-                Text("Please reselect a movement and try again.")
-                    .font(.subheadline)
-                    .foregroundColor(.secondary)
-                    .multilineTextAlignment(.center)
-
-                Button("Close") {
-                    closeAction()
-                }
-                .buttonStyle(.borderedProminent)
-            }
-            .padding()
-            .navigationTitle("Upload Video")
-            .navigationBarTitleDisplayMode(.inline)
-        }
-    }
-
-    private var expectedPowerliftingMovementIDs: [String] {
-        [MovementType.squat.rawValue, MovementType.deadlift.rawValue, MovementType.benchPress.rawValue]
-    }
-
-    private var powerliftingLayoutProbeValue: String {
-        let ready = expectedPowerliftingMovementIDs.allSatisfy {
-            powerliftingRowHeights[$0] != nil && powerliftingChipWidths[$0] != nil
-        }
-
-        let rows = expectedPowerliftingMovementIDs.map { id in
-            HomePowerliftingLayoutProbeRowPayload(
-                id: id,
-                rowHeight: roundedToTenth(powerliftingRowHeights[id] ?? 0),
-                chipWidth: roundedToTenth(powerliftingChipWidths[id] ?? 0)
-            )
-        }
-
-        let payload = HomePowerliftingLayoutProbePayload(
-            schemaVersion: 1,
-            ready: ready,
-            rows: rows
-        )
-
-        let encoder = JSONEncoder()
-        guard
-            let data = try? encoder.encode(payload),
-            let json = String(data: data, encoding: .utf8)
-        else {
-            return "{\"schemaVersion\":1,\"ready\":false,\"rows\":[]}"
-        }
-
-        return json
-    }
-
-    private func roundedToTenth(_ value: CGFloat) -> Double {
-        guard value.isFinite else { return 0 }
-        return (Double(value) * 10).rounded() / 10
-    }
-}
-
-struct MovementCategoryCard: View {
-    let title: String
-    let description: String
-    let icon: String
-    let color: Color
-    let movements: [MovementOption]
-    let onMovementSelected: (MovementType) -> Void
-    var onRowHeightsChanged: (([String: CGFloat]) -> Void)? = nil
-    var onChipWidthsChanged: (([String: CGFloat]) -> Void)? = nil
-
-    var body: some View {
-        CoachCard {
-            VStack(alignment: .leading, spacing: CoachTheme.Surfaces.groupSpacing) {
+    private var roadmapFooterCard: some View {
+        CoachCard(padding: 14) {
+            VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Image(systemName: icon)
-                        .font(.title2)
-                        .foregroundColor(color)
-                        .frame(width: 30)
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(title)
-                            .font(CoachTheme.Typography.subtitle)
-
-                        Text(description)
-                            .font(CoachTheme.Typography.meta)
-                            .foregroundColor(.secondary)
-                    }
-
+                    CoachEyebrow(text: "In Development")
                     Spacer()
-                }
-
-                VStack(spacing: 8) {
-                    ForEach(movements, id: \.type) { movement in
-                        MovementOptionRow(
-                            movement: movement,
-                            onTap: {
-                                onMovementSelected(movement.type)
-                            }
-                        )
-                    }
-                }
-            }
-        }
-        .onPreferenceChange(MovementOptionRowHeightPreferenceKey.self) { value in
-            onRowHeightsChanged?(value)
-        }
-        .onPreferenceChange(MovementOptionChipWidthPreferenceKey.self) { value in
-            onChipWidthsChanged?(value)
-        }
-    }
-}
-
-struct MovementOption {
-    let type: MovementType
-    let title: String
-    let subtitle: String?
-    let difficulty: DifficultyLevel
-}
-
-struct MovementOptionRow: View {
-    @Environment(\.colorScheme) private var colorScheme
-
-    let movement: MovementOption
-    let onTap: () -> Void
-
-    var body: some View {
-        Button(action: onTap) {
-            HStack(spacing: 12) {
-                Image(systemName: movement.type.icon)
-                    .font(.title3)
-                    .foregroundColor(CoachTheme.Palette.accent)
-                    .frame(width: 24)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(movement.title)
-                        .font(CoachTheme.Typography.subtitle)
-
-                    if let subtitle = movement.subtitle {
-                        Text(subtitle)
-                            .font(CoachTheme.Typography.meta)
-                            .foregroundColor(.secondary)
-                    }
-                }
-
-                Spacer()
-
-                CoachChip(
-                    title: movement.difficulty.rawValue,
-                    tint: Color(movement.difficulty.color),
-                    minWidth: CoachTheme.Surfaces.difficultyChipMinWidth
-                )
-                .background(
-                    GeometryReader { proxy in
-                        Color.clear.preference(
-                            key: MovementOptionChipWidthPreferenceKey.self,
-                            value: [movement.type.rawValue: proxy.size.width]
-                        )
-                    }
-                )
-
-                Image(systemName: "chevron.right")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-            }
-            .frame(minHeight: CoachTheme.Surfaces.rowMinHeight)
-            .padding(.vertical, CoachTheme.Surfaces.rowVerticalPadding)
-            .padding(.horizontal, CoachTheme.Surfaces.rowHorizontalPadding)
-            .background(CoachTheme.Palette.secondarySurface(for: colorScheme))
-            .clipShape(RoundedRectangle(cornerRadius: CoachTheme.Surfaces.rowCornerRadius, style: .continuous))
-            .background(
-                GeometryReader { proxy in
-                    Color.clear.preference(
-                        key: MovementOptionRowHeightPreferenceKey.self,
-                        value: [movement.type.rawValue: proxy.size.height]
-                    )
-                }
-            )
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("\(AccessibilityID.Home.movementOption).\(movement.type.rawValue)")
-    }
-}
-
-struct ComingSoonCategoryCard: View {
-    @Environment(\.colorScheme) private var colorScheme
-
-    let title: String
-    let description: String
-    let icon: String
-    let color: Color
-
-    var body: some View {
-        CoachCard {
-            HStack {
-                Image(systemName: icon)
-                    .font(.title2)
-                    .foregroundColor(color.opacity(0.7))
-                    .frame(width: 30)
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title)
-                        .font(CoachTheme.Typography.subtitle)
+                    Text("COMING SOON")
+                        .font(.system(size: 10, weight: .bold))
+                        .tracking(0.8)
                         .foregroundColor(.secondary)
-
-                    Text(description)
-                        .font(CoachTheme.Typography.meta)
-                        .foregroundColor(.secondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(CoachTheme.Palette.secondarySurface(for: colorScheme))
+                        .clipShape(Capsule())
                 }
 
-                Spacer()
-
-                Text("Coming Soon")
-                    .font(CoachTheme.Typography.caption)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 5)
-                    .background(CoachTheme.Palette.secondarySurface(for: colorScheme))
-                    .clipShape(Capsule())
+                Text("Deadlift · Bench Press · Olympic Lifting · Bodyweight")
+                    .font(CoachTheme.Typography.meta)
                     .foregroundColor(.secondary)
             }
         }
         .opacity(0.85)
     }
-}
 
-struct StatCard: View {
-    let icon: String
-    let title: String
-    let value: String
-    let color: Color
+    // MARK: - Actions
 
-    var body: some View {
-        CoachCard {
-            VStack(spacing: 8) {
-                Image(systemName: icon)
-                    .font(.title3)
-                    .foregroundColor(color)
+    private func launchCapture(_ sheet: ActiveSheet) {
+        CoachHaptics.impact(.light)
+        activeSheet = sheet
+    }
 
-                Text(title)
-                    .font(CoachTheme.Typography.meta)
-                    .foregroundColor(.secondary)
-
-                Text(value)
-                    .font(CoachTheme.Typography.subtitle)
-            }
+    private func handleSheetDismiss() {
+        if pendingSession != nil {
+            showingSessionDetail = true
         }
     }
 }
 
-struct EmptyStateCard: View {
-    let icon: String
-    let title: String
-    let description: String
+// MARK: - Athletic Movement Card
+
+private struct AthleticMovementCard: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    let movement: MovementType
+    let eyebrow: String
+    let subtitle: String
+    let accentTint: Color
+    var configPillText: String? = nil
+    var onConfigTap: (() -> Void)? = nil
+    let onRecord: () -> Void
+    let onUpload: () -> Void
 
     var body: some View {
         CoachCard {
-            VStack(spacing: 12) {
-                Image(systemName: icon)
-                    .font(.system(size: 40))
-                    .foregroundColor(.secondary)
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .top, spacing: 12) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(accentTint.opacity(colorScheme == .dark ? 0.16 : 0.12))
+                            .frame(width: 44, height: 44)
+                        Image(systemName: movement.icon)
+                            .font(.system(size: 20, weight: .semibold))
+                            .foregroundColor(accentTint)
+                    }
 
-                Text(title)
-                    .font(CoachTheme.Typography.subtitle)
-                    .foregroundColor(.secondary)
+                    VStack(alignment: .leading, spacing: 3) {
+                        CoachEyebrow(text: eyebrow, color: accentTint)
 
-                Text(description)
-                    .font(CoachTheme.Typography.meta)
-                    .foregroundColor(.secondary)
-                    .multilineTextAlignment(.center)
+                        Text(movement.displayName)
+                            .font(CoachTheme.Typography.cardTitle)
+                            .foregroundColor(.primary)
+
+                        Text(subtitle)
+                            .font(CoachTheme.Typography.meta)
+                            .foregroundColor(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    Spacer(minLength: 0)
+                }
+
+                if let configPillText, let onConfigTap {
+                    Button(action: onConfigTap) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "slider.horizontal.3")
+                                .font(.caption.weight(.semibold))
+                                .foregroundColor(accentTint)
+                            Text(configPillText)
+                                .font(CoachTheme.Typography.caption)
+                                .foregroundColor(.primary)
+                                .lineLimit(1)
+                            Spacer()
+                            Text("Configure")
+                                .font(CoachTheme.Typography.caption)
+                                .foregroundColor(accentTint)
+                            Image(systemName: "chevron.right")
+                                .font(.caption2.weight(.bold))
+                                .foregroundColor(accentTint)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 9)
+                        .background(CoachTheme.Palette.secondarySurface(for: colorScheme))
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("Home.Movement.\(movement.rawValue).Configure")
+                }
+
+                HStack(spacing: 10) {
+                    Button(action: onRecord) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "video.fill")
+                                .font(.caption.weight(.bold))
+                            Text("Record")
+                                .font(CoachTheme.Typography.meta.weight(.bold))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 11)
+                        .foregroundColor(Color(red: 0.04, green: 0.05, blue: 0.07))
+                        .background(accentTint)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("Home.Movement.\(movement.rawValue).Record")
+
+                    Button(action: onUpload) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "square.and.arrow.up")
+                                .font(.caption.weight(.bold))
+                            Text("Upload Clip")
+                                .font(CoachTheme.Typography.meta.weight(.semibold))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 11)
+                        .foregroundColor(.primary)
+                        .background(CoachTheme.Palette.secondarySurface(for: colorScheme))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .stroke(CoachTheme.Palette.stroke(for: colorScheme), lineWidth: 1)
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("Home.Movement.\(movement.rawValue).Upload")
+                }
             }
-            .frame(maxWidth: .infinity)
         }
     }
 }
@@ -627,14 +445,20 @@ struct RecentSessionCard: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: session.movementType.icon)
-                .font(.title3)
-                .foregroundColor(CoachTheme.Palette.accent)
-                .frame(width: 24)
+            ZStack {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(CoachTheme.Palette.secondarySurface(for: colorScheme))
+                    .frame(width: 40, height: 40)
+
+                Image(systemName: session.movementType.icon)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(CoachTheme.Palette.accentForeground(for: colorScheme))
+            }
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(session.displayName)
                     .font(CoachTheme.Typography.subtitle)
+                    .foregroundColor(.primary)
 
                 Text(session.formattedDate)
                     .font(CoachTheme.Typography.meta)
@@ -644,59 +468,33 @@ struct RecentSessionCard: View {
             Spacer()
 
             if let score = session.score {
-                CoachChip(title: "\(Int(score))", tint: scoreColor(Int(score)))
+                CoachChip(
+                    title: "\(Int(score))",
+                    tint: CoachTheme.Palette.scoreColor(score)
+                )
             } else {
-                Image(systemName: "clock")
-                    .font(.caption)
-                    .foregroundColor(.orange)
+                CoachChip(title: "Pending", tint: CoachTheme.Palette.warning)
             }
+
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundColor(.secondary.opacity(0.6))
         }
-        .padding(.vertical, CoachTheme.Surfaces.rowVerticalPadding)
-        .padding(.horizontal, CoachTheme.Surfaces.rowHorizontalPadding)
-        .background(CoachTheme.Palette.secondarySurface(for: colorScheme))
-        .clipShape(RoundedRectangle(cornerRadius: CoachTheme.Surfaces.rowCornerRadius, style: .continuous))
+        .padding(.vertical, 12)
+        .padding(.horizontal, 14)
+        .background(
+            RoundedRectangle(cornerRadius: CoachTheme.Corners.card, style: .continuous)
+                .fill(CoachTheme.Palette.surfaceFill(for: colorScheme))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: CoachTheme.Corners.card, style: .continuous)
+                .stroke(CoachTheme.Palette.stroke(for: colorScheme), lineWidth: 1)
+        )
     }
-
-    private func scoreColor(_ score: Int) -> Color {
-        if score >= 80 {
-            return .green
-        } else if score >= 60 {
-            return .orange
-        } else {
-            return .red
-        }
-    }
-}
-
-private struct MovementOptionRowHeightPreferenceKey: PreferenceKey {
-    static var defaultValue: [String: CGFloat] = [:]
-
-    static func reduce(value: inout [String: CGFloat], nextValue: () -> [String: CGFloat]) {
-        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
-    }
-}
-
-private struct MovementOptionChipWidthPreferenceKey: PreferenceKey {
-    static var defaultValue: [String: CGFloat] = [:]
-
-    static func reduce(value: inout [String: CGFloat], nextValue: () -> [String: CGFloat]) {
-        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
-    }
-}
-
-private struct HomePowerliftingLayoutProbePayload: Encodable {
-    let schemaVersion: Int
-    let ready: Bool
-    let rows: [HomePowerliftingLayoutProbeRowPayload]
-}
-
-private struct HomePowerliftingLayoutProbeRowPayload: Encodable {
-    let id: String
-    let rowHeight: Double
-    let chipWidth: Double
 }
 
 #Preview {
-    MovementMasteryHomeView()
+    MovementMasteryHomeView(sessionManager: SessionManager())
         .environmentObject(TabBarVisibility())
+        .preferredColorScheme(.dark)
 }

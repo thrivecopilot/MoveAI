@@ -306,6 +306,13 @@ final class SquatWarningTests: XCTestCase {
         unsetenv("MOVEAI_ENABLE_DIAGONAL_CHECKS")
     }
 
+    override func tearDown() {
+        unsetenv("MOVEAI_ENABLE_SIDE_CHECKS_V2")
+        unsetenv("MOVEAI_ENABLE_FRONT_CHECKS_V2")
+        unsetenv("MOVEAI_ENABLE_DIAGONAL_CHECKS")
+        super.tearDown()
+    }
+
     private func kp(_ name: String, x: Double, y: Double, confidence: Float = 1.0) -> PoseKeypoint {
         PoseKeypoint(
             name: name,

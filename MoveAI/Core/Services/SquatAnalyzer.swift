@@ -378,17 +378,6 @@ struct SquatAnalyzer {
             knee.repNumber != nil ? knee : assignRepNumberToKneeMetric(knee, reps: reps)
         }
         
-        // Calculate overall score based on all reps (not just worst case)
-        let score = calculateOverallScore(
-            reps: reps,
-            depthMetrics: depthMetricsWithReps.isEmpty ? depthMetrics : depthMetricsWithReps,
-            kneeMetrics: kneeMetricsWithReps.isEmpty ? kneeMetrics : kneeMetricsWithReps,
-            formDeviations: formDeviations,
-            // From the front, hip height against knee height can't be read reliably
-            // (the thighs point at the camera), so depth is not scored there.
-            judgeDepth: !(normalizeCamera && cameraAngle == .front)
-        )
-        
         // Generate feedback (using relative timestamps from start of recording)
         // Use the first pose timestamp (not first *valid* pose) to avoid shifting time when frames are filtered.
         let startTime = poseHistory.first?.timestamp ?? Date()
@@ -406,6 +395,47 @@ struct SquatAnalyzer {
             segmentLengths: segmentLengths,
             formDeviations: formDeviations
         )
+
+        let valgusReps = Set(
+            feedback
+                .filter { $0.issueKind == .squatKneeValgus }
+                .compactMap(\.repNumber)
+        )
+
+        // Track non-depth/non-valgus/non-torsoBias rep warnings (e.g. heels lift, hip shift,
+        // foot collapse, butt wink) so any rep flagged as needing attention also affects score.
+        let additionalWarningSeveritiesByRep: [Int: FeedbackSeverity] = {
+            let excludedKinds: Set<MovementIssueKind> = [
+                .squatCameraAngleLimited,
+                .squatDepthTooShallow,
+                .squatIncompleteROM,
+                .squatKneeValgus,
+                .squatForwardLean,
+                .squatBraceLeak,
+            ]
+            var map: [Int: FeedbackSeverity] = [:]
+            for item in feedback {
+                guard item.severity == .warning || item.severity == .critical else { continue }
+                guard let repNumber = item.repNumber else { continue }
+                if let kind = item.issueKind, excludedKinds.contains(kind) { continue }
+                if map[repNumber] == .critical { continue }
+                map[repNumber] = item.severity
+            }
+            return map
+        }()
+
+        let depthJudged = canJudgeDepth(camera: camera, normalizeCamera: normalizeCamera)
+
+        // Calculate overall score based on all reps (not just worst case)
+        let score = calculateOverallScore(
+            reps: reps,
+            depthMetrics: depthMetricsWithReps.isEmpty ? depthMetrics : depthMetricsWithReps,
+            kneeMetrics: kneeMetricsWithReps.isEmpty ? kneeMetrics : kneeMetricsWithReps,
+            formDeviations: formDeviations,
+            judgeDepth: depthJudged,
+            valgusReps: valgusReps,
+            additionalWarningSeveritiesByRep: additionalWarningSeveritiesByRep
+        )
         
         let result = SquatAnalysisResult(
             phases: phases,
@@ -416,7 +446,8 @@ struct SquatAnalyzer {
             worstKneeAngle: worstKneeAngle,
             overallScore: score,
             feedback: feedback,
-            cameraAngle: cameraAngle
+            cameraAngle: cameraAngle,
+            depthJudged: depthJudged
         )
         
         return .success(result)
@@ -1881,7 +1912,9 @@ struct SquatAnalyzer {
         depthMetrics: [DepthAnalysis],
         kneeMetrics: [KneeAnalysis],
         formDeviations: [FormDeviationAnalyzer.FormDeviation] = [],
-        judgeDepth: Bool = true
+        judgeDepth: Bool = true,
+        valgusReps: Set<Int> = [],
+        additionalWarningSeveritiesByRep: [Int: FeedbackSeverity] = [:]
     ) -> Double {
         guard !reps.isEmpty else {
             return 0.0
@@ -1943,12 +1976,14 @@ struct SquatAnalyzer {
             // Knee angle scoring (30% weight)
             // Optional analysis - don't penalize if missing (ankles may not be detected)
             if let knee = repWorstKnee {
-                if knee.hasValgus {
+                if knee.hasValgus || valgusReps.contains(rep.repNumber) {
                     repScore -= 20 // Knee valgus is dangerous
                 }
                 if knee.minAngle < 60 {
                     repScore -= 10 // Very deep, but check if controlled
                 }
+            } else if valgusReps.contains(rep.repNumber) {
+                repScore -= 20 // Knee valgus flagged in feedback
             }
             // No penalty for missing knee data - it's an optional analysis
             
@@ -1987,6 +2022,17 @@ struct SquatAnalyzer {
             // If no torsoBias deviations exist, back rounding is not analyzed (no penalty)
             // Note: Other deviation types (torsoInstability, hipShoot, balanceDrift) are still logged and shown in feedback
             
+            if let extraSeverity = additionalWarningSeveritiesByRep[rep.repNumber] {
+                switch extraSeverity {
+                case .critical:
+                    repScore -= 15
+                case .warning:
+                    repScore -= 8
+                case .good, .excellent:
+                    break
+                }
+            }
+
             repScores.append(max(0, min(100, repScore)))
         }
         
@@ -2087,6 +2133,27 @@ struct SquatAnalyzer {
         }
     }
     
+    static var isDiagonalChecksEnabled: Bool {
+        ProcessInfo.processInfo.environment["MOVEAI_ENABLE_DIAGONAL_CHECKS"] != "0"
+    }
+
+    static func canJudgeDepth(
+        camera: (angle: CameraAngle, confidence: Double, medianKneeSeparation: Double, bothSidesFrameRatio: Double),
+        normalizeCamera: Bool
+    ) -> Bool {
+        guard normalizeCamera else {
+            return true
+        }
+        switch camera.angle {
+        case .side:
+            return true
+        case .diagonal:
+            return camera.confidence >= 0.5 && isDiagonalChecksEnabled
+        case .front, .back:
+            return false
+        }
+    }
+
     /// Generate aggregated feedback from analysis results
     /// Aggregates feedback by category across all reps
     static func generateFeedback(
@@ -2121,11 +2188,11 @@ struct SquatAnalyzer {
 
         let enableSideChecksV2 = ProcessInfo.processInfo.environment["MOVEAI_ENABLE_SIDE_CHECKS_V2"] == "1"
         let enableFrontChecksV2 = ProcessInfo.processInfo.environment["MOVEAI_ENABLE_FRONT_CHECKS_V2"] == "1"
-        let enableDiagonalChecks = ProcessInfo.processInfo.environment["MOVEAI_ENABLE_DIAGONAL_CHECKS"] == "1"
+        let enableDiagonalChecks = isDiagonalChecksEnabled
 
         let sideEligible = camera.angle == .side
         let frontEligible = camera.angle == .front && camera.confidence >= 0.6
-        let diagonalEligible = camera.angle == .diagonal && camera.confidence >= 0.6 && enableDiagonalChecks
+        let diagonalEligible = camera.angle == .diagonal && camera.confidence >= 0.5 && enableDiagonalChecks
 
         let majorSideFamilyEligible = sideEligible || diagonalEligible
         let majorFrontFamilyEligible = frontEligible || diagonalEligible
@@ -2134,7 +2201,7 @@ struct SquatAnalyzer {
         if !majorSideFamilyEligible && !majorFrontFamilyEligible && !majorDiagonalFamilyEligible {
             feedback.append(FormFeedback(
                 category: .safety,
-                message: "Camera angle/visibility limited analysis. Some squat checks were skipped; film a clear side or front view for full coverage.",
+                message: "Camera angle/visibility limited analysis. Some squat checks were skipped; film a clear side, 45° diagonal, or front view for full coverage.",
                 severity: .warning,
                 timestamp: 0,
                 repNumber: nil,
@@ -3041,6 +3108,7 @@ struct SquatAnalysisResult: Codable {
     /// The view the analysis settled on. Optional so results saved before this
     /// field existed still decode.
     var cameraAngle: CameraAngle? = nil
+    var depthJudged: Bool = true
 }
 
 struct SquatRep: Codable, Identifiable {

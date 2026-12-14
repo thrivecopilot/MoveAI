@@ -51,6 +51,12 @@ struct VideoReviewLayoutView: View {
     @State private var isAnalyzing = false
     @State private var analysisErrorMessage: String?
     @State private var showingTechniquePicker = false
+    @State private var showingShareSheet = false
+    @State private var shareItems: [Any] = []
+    @State private var isExportingHighlight = false
+    @State private var highlightExportError: String?
+    @State private var highlightExportTask: Task<Void, Never>?
+    @State private var showingDeleteConfirmation = false
     @State private var cueOverlay: CoachingCueOverlay?
     @State private var pausedCueTask: Task<Void, Never>?
     @State private var playbackBarHeight: CGFloat = 0
@@ -152,8 +158,8 @@ struct VideoReviewLayoutView: View {
                                     )
                                 }
                             )
-                            .accessibilityIdentifier(AccessibilityID.VideoReview.sheet)
                             .accessibilityElement(children: .contain)
+                            .accessibilityIdentifier(AccessibilityID.VideoReview.sheet)
                     }
                     .frame(maxWidth: .infinity)
                 }
@@ -166,9 +172,9 @@ struct VideoReviewLayoutView: View {
                         .accessibilityIdentifier("VideoReview.LayoutProbe")
                         .accessibilityLabel("Video Review Layout Probe")
                 }
+                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier(AccessibilityID.VideoReview.root)
                 .accessibilityValue(probeValue)
-                .accessibilityElement(children: .contain)
             }
             .safeAreaInset(edge: .top) {
                 topBar(topInset: 0)
@@ -222,6 +228,51 @@ struct VideoReviewLayoutView: View {
                     applyTechniqueChange(technique: technique, stance: stance)
                 }
             }
+            .sheet(isPresented: $showingShareSheet) {
+                ActivityShareSheet(items: shareItems)
+                    .presentationDetents([.medium, .large])
+            }
+            .overlay(alignment: .top) {
+                if isExportingHighlight {
+                    highlightExportToast
+                        .padding(.top, 64)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                        .allowsHitTesting(false)
+                }
+            }
+            .animation(CoachTheme.Motion.quick, value: isExportingHighlight)
+            .alert(
+                "Couldn't Export Highlight Clip",
+                isPresented: Binding(
+                    get: { highlightExportError != nil },
+                    set: { isPresented in
+                        if !isPresented { highlightExportError = nil }
+                    }
+                )
+            ) {
+                Button("OK", role: .cancel) {
+                    highlightExportError = nil
+                }
+            } message: {
+                Text(highlightExportError ?? "Please try again.")
+            }
+            .confirmationDialog(
+                "Delete this session?",
+                isPresented: $showingDeleteConfirmation,
+                titleVisibility: .visible
+            ) {
+                Button("Delete Session", role: .destructive) {
+                    sessionManager.deleteSession(currentSession)
+                    if let onExit {
+                        onExit()
+                    } else {
+                        dismiss()
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This permanently deletes the recorded video and analysis from this device.")
+            }
         }
         .onAppear {
             notes = session.notes ?? ""
@@ -233,6 +284,8 @@ struct VideoReviewLayoutView: View {
             }
         }
         .onDisappear {
+            highlightExportTask?.cancel()
+            highlightExportTask = nil
             tabBarVisibility.isHidden = false
         }
         .onReceive(playback.$currentTime) { newTime in
@@ -296,10 +349,11 @@ struct VideoReviewLayoutView: View {
                 }
             }) {
                 Image(systemName: "xmark")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundColor(.white)
-                    .frame(width: 32, height: 32)
-                    .background(CoachTheme.Palette.secondarySurface(for: colorScheme))
+                    .frame(width: 34, height: 34)
+                    .background(Color.black.opacity(0.45))
+                    .overlay(Circle().stroke(Color.white.opacity(0.14), lineWidth: 1))
                     .clipShape(Circle())
                     .frame(width: 44, height: 44)
             }
@@ -317,8 +371,49 @@ struct VideoReviewLayoutView: View {
             
             Spacer()
             
-            Color.clear
-                .frame(width: 32, height: 32)
+            Menu {
+                if FileManager.default.fileExists(atPath: current.videoURL.path) {
+                    Button {
+                        exportAndShareHighlightVideo(for: current)
+                    } label: {
+                        Label("Share Highlight Video", systemImage: "sparkles.tv")
+                    }
+                    .disabled(isExportingHighlight)
+                }
+
+                Button {
+                    presentShareSheet(for: current, includeVideo: false)
+                } label: {
+                    Label("Share Score Card", systemImage: "square.and.arrow.up")
+                }
+
+                if FileManager.default.fileExists(atPath: current.videoURL.path) {
+                    Button {
+                        presentShareSheet(for: current, includeVideo: true)
+                    } label: {
+                        Label("Share Card & Raw Video", systemImage: "video.badge.plus")
+                    }
+                }
+
+                Divider()
+
+                Button(role: .destructive) {
+                    showingDeleteConfirmation = true
+                } label: {
+                    Label("Delete Session", systemImage: "trash")
+                }
+            } label: {
+                Image(systemName: "square.and.arrow.up")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(.white)
+                    .frame(width: 34, height: 34)
+                    .background(Color.black.opacity(0.45))
+                    .overlay(Circle().stroke(Color.white.opacity(0.14), lineWidth: 1))
+                    .clipShape(Circle())
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityIdentifier(AccessibilityID.VideoReview.shareButton)
+            .accessibilityLabel("Share")
         }
         .padding(.horizontal, 16)
         .padding(.top, topInset)
@@ -326,16 +421,80 @@ struct VideoReviewLayoutView: View {
         .background(
             LinearGradient(
                 colors: [
-                    Color.black.opacity(colorScheme == .dark ? 0.62 : 0.36),
-                    CoachTheme.Palette.accent.opacity(colorScheme == .dark ? 0.14 : 0.10),
+                    Color.black.opacity(0.68),
                     Color.black.opacity(0.0),
                 ],
                 startPoint: .top,
                 endPoint: .bottom
             )
         )
-        .accessibilityIdentifier("VideoReview.TopBar")
         .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("VideoReview.TopBar")
+    }
+
+    private func presentShareSheet(for session: Session, includeVideo: Bool) {
+        CoachHaptics.impact(.light)
+        shareItems = SessionSharePayloadBuilder.activityItems(session: session, includeVideo: includeVideo)
+        showingShareSheet = true
+    }
+
+    private func exportAndShareHighlightVideo(for session: Session) {
+        guard !isExportingHighlight else { return }
+        CoachHaptics.impact(.light)
+
+        // Hydrate sidecar pose data so the exported highlight renders the synchronized skeleton.
+        let hydrated = sessionManager.currentSession(for: session)
+        let caption = SessionSharePayloadBuilder.shareCaption(for: hydrated)
+
+        isExportingHighlight = true
+        highlightExportError = nil
+
+        highlightExportTask = Task {
+            do {
+                let exportedURL = try await ShareVideoExporter.exportHighlightVideo(for: hydrated)
+                guard !Task.isCancelled else { return }
+                await MainActor.run {
+                    isExportingHighlight = false
+                    highlightExportTask = nil
+                    CoachHaptics.success()
+                    shareItems = [exportedURL, caption]
+                    showingShareSheet = true
+                }
+            } catch ShareVideoExportError.cancelled {
+                await MainActor.run {
+                    isExportingHighlight = false
+                    highlightExportTask = nil
+                }
+            } catch {
+                await MainActor.run {
+                    isExportingHighlight = false
+                    highlightExportTask = nil
+                    highlightExportError = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    private var highlightExportToast: some View {
+        HStack(spacing: 10) {
+            ProgressView()
+                .tint(CoachTheme.Palette.accent)
+                .scaleEffect(0.9)
+            Text("Rendering highlight clip...")
+                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                .foregroundColor(.white)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(Color(red: 0.04, green: 0.047, blue: 0.063).opacity(0.92))
+        .overlay(
+            Capsule()
+                .stroke(CoachTheme.Palette.accent.opacity(0.45), lineWidth: 1)
+        )
+        .clipShape(Capsule())
+        .shadow(color: Color.black.opacity(0.45), radius: 12, x: 0, y: 6)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("VideoReview.HighlightExportToast")
     }
 
     private func analysisSheet(
@@ -359,6 +518,7 @@ struct VideoReviewLayoutView: View {
                 IssueSummaryTabView(
                     issues: reviewModel.issues,
                     selectedIssueId: reviewModel.selectedIssueId,
+                    isCompact: sheetState == .medium,
                     onSelectIssue: { issue in
                         reviewModel.selectIssue(issue)
                         handleIssueSelection(issue)
@@ -373,6 +533,12 @@ struct VideoReviewLayoutView: View {
                 NotesTabView(
                     notes: $notes,
                     isEditing: $isEditingNotes,
+                    isCompact: sheetState == .medium,
+                    onRequestExpand: {
+                        withAnimation(CoachTheme.Motion.standard) {
+                            sheetState = .expanded
+                        }
+                    },
                     onSave: saveNotes
                 )
             }
@@ -392,7 +558,11 @@ struct VideoReviewLayoutView: View {
                 isCompact: sheetState == .medium,
                 onChangeTechnique: session.movementType == .muayThai
                     ? { showingTechniquePicker = true }
-                    : nil
+                    : nil,
+                personalBestComparison: AthleteMemoryEngine.compareSession(
+                    session,
+                    against: sessionManager.sessions
+                )
             )
         } else if isAnalyzing {
             analysisLoadingView
@@ -472,51 +642,144 @@ struct VideoReviewLayoutView: View {
         }
     }
     
+    @ViewBuilder
     private var analysisLoadingView: some View {
-        VStack(spacing: 16) {
-            ProgressView()
-                .scaleEffect(1.2)
-            Text("Analyzing your movement...")
-                .font(.headline)
-                .foregroundColor(.primary)
-            Text("This may take a few moments")
-                .font(.caption)
-                .foregroundColor(.secondary)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-    
-    private var analysisErrorView: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 32))
-                .foregroundColor(.orange)
-            Text("Analysis failed")
-                .font(.headline)
-            if let message = analysisErrorMessage {
-                Text(message)
+        if sheetState == .medium {
+            HStack(spacing: 12) {
+                ProgressView()
+                    .tint(CoachTheme.Palette.accent)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Analyzing movement…")
+                        .font(CoachTheme.Typography.subtitle)
+                        .foregroundColor(.primary)
+                    Text("Computing frame-by-frame telemetry")
+                        .font(CoachTheme.Typography.meta)
+                        .foregroundColor(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(CoachTheme.Palette.surfaceFill(for: colorScheme))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(CoachTheme.Palette.stroke(for: colorScheme), lineWidth: 1)
+            )
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+        } else {
+            VStack(spacing: 16) {
+                ProgressView()
+                    .tint(CoachTheme.Palette.accent)
+                    .scaleEffect(1.2)
+                Text("Analyzing your movement...")
+                    .font(.headline)
+                    .foregroundColor(.primary)
+                Text("This may take a few moments")
                     .font(.caption)
                     .foregroundColor(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 24)
             }
-            if session.movementType == .muayThai {
-                // Auto-detect failures are deterministic: retrying the same poses
-                // fails identically. Picking the technique manually is the real
-                // recovery path.
-                Button("Choose Technique") {
-                    showingTechniquePicker = true
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+    
+    @ViewBuilder
+    private var analysisErrorView: some View {
+        if sheetState == .medium {
+            HStack(spacing: 12) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.title3)
+                    .foregroundColor(CoachTheme.Palette.warning)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Analysis failed")
+                        .font(CoachTheme.Typography.subtitle)
+                        .foregroundColor(.primary)
+                    if let message = analysisErrorMessage {
+                        Text(message)
+                            .font(CoachTheme.Typography.meta)
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                    }
                 }
-                .buttonStyle(.borderedProminent)
-                .accessibilityIdentifier("VideoReview.ChooseTechniqueButton")
-            } else {
-                Button("Try Again") {
-                    Task { await maybeStartAnalysis(force: true) }
+
+                Spacer(minLength: 0)
+
+                if session.movementType == .muayThai {
+                    Button("Choose") {
+                        showingTechniquePicker = true
+                    }
+                    .font(.caption.weight(.bold))
+                    .foregroundColor(.black)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(CoachTheme.Palette.accent)
+                    .clipShape(Capsule())
+                    .accessibilityIdentifier("VideoReview.ChooseTechniqueButton")
+                } else {
+                    Button("Retry") {
+                        Task { await maybeStartAnalysis(force: true) }
+                    }
+                    .font(.caption.weight(.bold))
+                    .foregroundColor(.black)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(CoachTheme.Palette.accent)
+                    .clipShape(Capsule())
                 }
-                .buttonStyle(.borderedProminent)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(CoachTheme.Palette.surfaceFill(for: colorScheme))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(CoachTheme.Palette.warning.opacity(0.3), lineWidth: 1)
+            )
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+        } else {
+            ScrollView {
+                VStack(spacing: 16) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 32))
+                        .foregroundColor(CoachTheme.Palette.warning)
+                    Text("Analysis failed")
+                        .font(.headline)
+                    if let message = analysisErrorMessage {
+                        Text(message)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 24)
+                    }
+                    if session.movementType == .muayThai {
+                        // Auto-detect failures are deterministic: retrying the same poses
+                        // fails identically. Picking the technique manually is the real
+                        // recovery path.
+                        Button("Choose Technique") {
+                            showingTechniquePicker = true
+                        }
+                        .buttonStyle(CoachPrimaryButtonStyle())
+                        .frame(maxWidth: 240)
+                        .accessibilityIdentifier("VideoReview.ChooseTechniqueButton")
+                    } else {
+                        Button("Try Again") {
+                            Task { await maybeStartAnalysis(force: true) }
+                        }
+                        .buttonStyle(CoachPrimaryButtonStyle())
+                        .frame(maxWidth: 200)
+                    }
+                }
+                .padding(.vertical, 28)
+                .frame(maxWidth: .infinity)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     /// Re-analyze the existing poses with an explicitly chosen technique/stance

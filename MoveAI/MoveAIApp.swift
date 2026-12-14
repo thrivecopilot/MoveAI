@@ -33,10 +33,12 @@ struct MoveAIApp: App {
             } else {
                 ContentView()
                     .tint(CoachTheme.Palette.accent)
+                    .preferredColorScheme(.dark)
             }
             #else
             ContentView()
                 .tint(CoachTheme.Palette.accent)
+                .preferredColorScheme(.dark)
             #endif
         }
     }

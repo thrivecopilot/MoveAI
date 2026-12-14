@@ -33,6 +33,18 @@ enum UIScenario: String, CaseIterable {
     case dataInputPrefilled = "DataInput_prefilled"
     case trendsSquatFocus = "Trends_squat_focus"
     case muayThaiTechniqueSelection = "MuayThai_techniqueSelection"
+    case homeEmpty = "Home_empty"
+    case videoImportIdle = "VideoImport_idle"
+    case videoImportProcessing = "VideoImport_processing"
+    case videoReviewIssuesEmptyMedium = "VideoReview_issues_empty_medium"
+    case videoReviewIssuesEmptyExpanded = "VideoReview_issues_empty_expanded"
+    case videoReviewIssuesPopulatedMedium = "VideoReview_issues_populated_medium"
+    case videoReviewIssuesPopulatedExpanded = "VideoReview_issues_populated_expanded"
+    case videoReviewNotesMedium = "VideoReview_notes_medium"
+    case videoReviewNotesExpanded = "VideoReview_notes_expanded"
+    case videoReviewDiagonalExpanded = "VideoReview_diagonal_expanded"
+    case trendsEmpty = "Trends_empty"
+    case sessionShareCardSquat = "SessionShareCard_squat"
 }
 
 struct ScenarioSettings {
@@ -205,12 +217,64 @@ private enum ScenarioViews {
             return AnyView(TrendsView().environmentObject(sessionManager))
         case .muayThaiTechniqueSelection:
             return AnyView(MuayThaiTechniqueSelectionView { _, _ in })
+        case .homeEmpty:
+            return AnyView(MovementMasteryHomeView(sessionManager: sessionManager))
+        case .videoImportIdle:
+            return AnyView(
+                VideoImportView(
+                    movementType: .squat,
+                    sessionManager: sessionManager,
+                    onVideoProcessed: { _ in },
+                    onSessionCreated: { _ in }
+                )
+            )
+        case .videoImportProcessing:
+            return AnyView(
+                VideoImportView(
+                    movementType: .squat,
+                    sessionManager: sessionManager,
+                    previewProcessingProgress: 0.79,
+                    previewProcessingStep: .extractingFrames,
+                    onVideoProcessed: { _ in },
+                    onSessionCreated: { _ in }
+                )
+            )
+        case .videoReviewIssuesEmptyMedium:
+            return videoReviewView(sessionManager: sessionManager, sheetState: .medium, tab: .issues)
+        case .videoReviewIssuesEmptyExpanded:
+            return videoReviewView(sessionManager: sessionManager, sheetState: .expanded, tab: .issues)
+        case .videoReviewIssuesPopulatedMedium:
+            return videoReviewView(sessionManager: sessionManager, sheetState: .medium, tab: .issues)
+        case .videoReviewIssuesPopulatedExpanded:
+            return videoReviewView(sessionManager: sessionManager, sheetState: .expanded, tab: .issues)
+        case .videoReviewNotesMedium:
+            return videoReviewView(sessionManager: sessionManager, sheetState: .medium, tab: .notes)
+        case .videoReviewNotesExpanded:
+            return videoReviewView(sessionManager: sessionManager, sheetState: .expanded, tab: .notes)
+        case .videoReviewDiagonalExpanded:
+            return videoReviewView(sessionManager: sessionManager, sheetState: .expanded, tab: .overview)
+        case .trendsEmpty:
+            return AnyView(TrendsView().environmentObject(sessionManager))
+        case .sessionShareCardSquat:
+            guard let session = sessionManager.sessions.first,
+                  let analysisResult = session.analysisResult else {
+                return AnyView(Text("Missing share card fixture"))
+            }
+            return AnyView(
+                ZStack {
+                    CoachScreenBackground()
+                    SessionShareCardView(session: session, analysisResult: analysisResult)
+                        .padding(16)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            )
         }
     }
 
     private static func videoReviewView(
         sessionManager: SessionManager,
-        sheetState: AnalysisSheetState
+        sheetState: AnalysisSheetState,
+        tab: AnalysisSheetTab = .overview
     ) -> AnyView {
         guard let session = sessionManager.sessions.first else {
             return AnyView(Text("Missing VideoReview fixture data"))
@@ -220,7 +284,7 @@ private enum ScenarioViews {
                 session: session,
                 sessionManager: sessionManager,
                 initialSheetState: sheetState,
-                initialTab: .overview
+                initialTab: tab
             )
             .environmentObject(TabBarVisibility())
         )
@@ -285,8 +349,18 @@ private enum ScenarioFixtures {
             return []
         case .videoReviewOverviewCollapsed,
              .videoReviewOverviewMedium,
-             .videoReviewOverviewExpanded:
+             .videoReviewOverviewExpanded,
+             .videoReviewIssuesPopulatedMedium,
+             .videoReviewIssuesPopulatedExpanded,
+             .videoReviewNotesMedium,
+             .videoReviewNotesExpanded,
+             .sessionShareCardSquat:
             return [videoReviewSession()]
+        case .videoReviewIssuesEmptyMedium,
+             .videoReviewIssuesEmptyExpanded:
+            return [cleanSquatVideoReviewSession()]
+        case .videoReviewDiagonalExpanded:
+            return [cleanSquatVideoReviewSession(cameraAngle: .diagonal), videoReviewSession()]
         case .videoReviewRunningCollapsed,
              .videoReviewRunningMedium:
             return [runningVideoReviewSession()]
@@ -296,7 +370,11 @@ private enum ScenarioFixtures {
              .poseOverlayDetected,
              .poseOverlayHighlights,
              .poseOverlayNoPose,
-             .dataInputPrefilled:
+             .dataInputPrefilled,
+             .homeEmpty,
+             .videoImportIdle,
+             .videoImportProcessing,
+             .trendsEmpty:
             return []
         }
     }
@@ -437,6 +515,31 @@ private enum ScenarioFixtures {
             analysisResult: analysisResult,
             poseData: nil,
             notes: "Keep notes short and actionable. Focus on depth, bracing, and consistent tempo.",
+            isRecordedLive: false
+        )
+    }
+
+    private static func cleanSquatVideoReviewSession(cameraAngle: CameraAngle = .front) -> Session {
+        let summary = AnalysisSummary(
+            unitKind: .rep,
+            totalUnits: 3,
+            goodUnits: 3,
+            unitsNeedingAttention: 0,
+            warningEvents: 0
+        )
+        let analysisResult = AnalysisResult(
+            score: 100,
+            feedback: [],
+            analysisSummary: summary,
+            cameraAngle: cameraAngle
+        )
+        return Session(
+            movementType: .squat,
+            videoURL: PreviewData.placeholderVideoURL,
+            timestamp: fixedDate(daysAgo: 1),
+            analysisResult: analysisResult,
+            poseData: nil,
+            notes: "Felt locked in on all 3 reps.",
             isRecordedLive: false
         )
     }

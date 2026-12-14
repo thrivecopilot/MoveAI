@@ -73,6 +73,7 @@ struct MuayThaiTechniqueSelectionView: View {
                 }
 
                 Button {
+                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                     let stance: FightStance? = selectedStance == .unknown ? nil : selectedStance
                     let technique: MuayThaiTechnique? = useAutoDetect ? nil : selectedTechnique
                     MuayThaiSelectionMemory(
@@ -114,7 +115,7 @@ struct MuayThaiTechniqueSelectionView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: "wand.and.stars")
-                    .foregroundColor(CoachTheme.Palette.accent)
+                    .foregroundColor(CoachTheme.Palette.accentForeground(for: colorScheme))
                 Text("Auto Detect enabled")
                     .font(CoachTheme.Typography.subtitle)
             }
@@ -181,9 +182,9 @@ struct MuayThaiTechniqueSelectionView: View {
         let (label, color): (String, Color) = {
             switch technique.analysisDepth {
             case .validated:
-                return ("Full analysis", CoachTheme.Palette.accent)
+                return ("Full analysis", CoachTheme.Palette.accentForeground(for: colorScheme))
             case .early:
-                return ("Early checks", .orange)
+                return ("Early checks", CoachTheme.Palette.warning)
             }
         }()
 

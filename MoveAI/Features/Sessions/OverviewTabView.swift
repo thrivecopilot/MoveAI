@@ -15,10 +15,19 @@ struct OverviewTabView: View {
     /// When set, the auto-detected technique row offers a Change action
     /// (re-analyzes existing poses with an explicit technique).
     var onChangeTechnique: (() -> Void)? = nil
+    /// Optional personal-best comparison rendered only in expanded overview state.
+    var personalBestComparison: SessionComparisonInsight? = nil
 
     private static let nonActionableMuayThaiIssueKinds: Set<MovementIssueKind> = [
         .muayThaiCaptureQualityLimited,
         .muayThaiAnalysisCoverageLimited,
+    ]
+
+    private static let nonActionableCoverageIssueKinds: Set<MovementIssueKind> = [
+        .squatCameraAngleLimited,
+        .muayThaiCaptureQualityLimited,
+        .muayThaiAnalysisCoverageLimited,
+        .runningCaptureQualityLimited,
     ]
 
     private struct DetectionStatusInfo {
@@ -84,14 +93,16 @@ struct OverviewTabView: View {
                 fullBody
             }
         }
-        .accessibilityIdentifier("WorkoutSummaryScreen")
         .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("WorkoutSummaryScreen")
     }
 
     private var fullBody: some View {
         ScrollView {
-            VStack(spacing: 20) {
+            VStack(spacing: 16) {
                 scoreAndSummaryRow
+                personalBestComparisonSection
+                cameraCoverageSection
                 detectedTechniqueSection
                 detectionStatusSection
                 topFixesSection
@@ -99,6 +110,167 @@ struct OverviewTabView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 16)
         }
+    }
+
+    @ViewBuilder
+    private var personalBestComparisonSection: some View {
+        if let comparison = personalBestComparison {
+            let accentTint: Color = {
+                if comparison.isNewPersonalBest { return CoachTheme.Palette.success }
+                if comparison.isMatchedPersonalBest { return CoachTheme.Palette.accentForeground(for: colorScheme) }
+                if comparison.scoreDelta >= -5 { return CoachTheme.Palette.warning }
+                return CoachTheme.Palette.accentForeground(for: colorScheme)
+            }()
+
+            let iconName: String = {
+                if comparison.isNewPersonalBest { return "trophy.fill" }
+                if comparison.isMatchedPersonalBest { return "equal.circle.fill" }
+                return "chart.bar.xaxis"
+            }()
+
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .center, spacing: 10) {
+                    Image(systemName: iconName)
+                        .font(.subheadline.weight(.bold))
+                        .foregroundColor(accentTint)
+                        .frame(width: 28, height: 28)
+                        .background(CoachTheme.Palette.chipBackground(accentTint, for: colorScheme))
+                        .clipShape(Circle())
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        CoachEyebrow(
+                            text: comparison.isNewPersonalBest ? "New Personal Best" : "vs. Personal Best",
+                            color: accentTint
+                        )
+
+                        Text(comparison.headline)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundColor(.primary)
+
+                        Text(comparison.detail)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .monospacedDigit()
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    Spacer(minLength: 6)
+
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(comparison.formattedScoreDelta)
+                            .font(.system(size: 16, weight: .bold, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundColor(accentTint)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(CoachTheme.Palette.chipBackground(accentTint, for: colorScheme))
+                            .clipShape(Capsule())
+
+                        if let rateDelta = comparison.formattedGoodUnitRateDelta {
+                            Text("\(rateDelta) clean")
+                                .font(.caption2.weight(.semibold))
+                                .monospacedDigit()
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                }
+
+                if !comparison.resolvedIssueTitles.isEmpty {
+                    FlowLayout(spacing: 6) {
+                        ForEach(Array(comparison.resolvedIssueTitles.prefix(2)), id: \.self) { title in
+                            HStack(spacing: 4) {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .font(.caption2)
+                                    .foregroundColor(CoachTheme.Palette.success)
+                                Text("Cleared: \(title)")
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundColor(.primary)
+                                    .lineLimit(1)
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(CoachTheme.Palette.chipBackground(CoachTheme.Palette.success, for: colorScheme))
+                            .clipShape(Capsule())
+                        }
+                    }
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(CoachTheme.Palette.surfaceFill(for: colorScheme))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(
+                        comparison.isNewPersonalBest
+                            ? CoachTheme.Palette.success.opacity(0.35)
+                            : CoachTheme.Palette.stroke(for: colorScheme),
+                        lineWidth: 1
+                    )
+            )
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("WorkoutSummary.PersonalBestSection")
+        }
+    }
+
+    @ViewBuilder
+    private var cameraCoverageSection: some View {
+        let cameraWarning = analysisResult.feedback.first { $0.issueKind == .squatCameraAngleLimited }
+
+        if let cameraWarning {
+            coverageCalloutCard(
+                title: "Limited Camera Coverage",
+                detail: cameraWarning.message,
+                accentColor: CoachTheme.Palette.warning
+            )
+        } else if analysisResult.cameraAngle == .front {
+            coverageCalloutCard(
+                title: "Front View Analysis",
+                detail: "Knee tracking & alignment checked. Film from a side or 45° diagonal angle to also evaluate squat depth and torso lean.",
+                accentColor: CoachTheme.Palette.accentForeground(for: colorScheme)
+            )
+        } else if analysisResult.cameraAngle == .diagonal {
+            coverageCalloutCard(
+                title: "Diagonal (3/4) View",
+                detail: "Squat depth and knee tracking evaluated from your 45° camera angle.",
+                accentColor: CoachTheme.Palette.accentForeground(for: colorScheme)
+            )
+        }
+    }
+
+    private func coverageCalloutCard(title: String, detail: String, accentColor: Color) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "camera.viewfinder")
+                .font(.subheadline.weight(.semibold))
+                .foregroundColor(accentColor)
+                .padding(.top, 1)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundColor(.primary)
+
+                Text(detail)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(CoachTheme.Palette.surfaceFill(for: colorScheme))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(accentColor.opacity(0.28), lineWidth: 1)
+        )
+        .accessibilityIdentifier("WorkoutSummary.CameraCoverageSection")
     }
 
     /// Auto-detection is a guess; surface it (with confidence) and let the user
@@ -116,7 +288,7 @@ struct OverviewTabView: View {
             HStack(alignment: .center, spacing: 8) {
                 Image(systemName: "wand.and.stars")
                     .font(.subheadline)
-                    .foregroundColor(CoachTheme.Palette.accent)
+                    .foregroundColor(CoachTheme.Palette.accentForeground(for: colorScheme))
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Detected: \(detected.displayName)")
                         .font(.subheadline.weight(.semibold))
@@ -153,25 +325,46 @@ struct OverviewTabView: View {
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.vertical, 8)
     }
 
     private var scoreAndSummaryRow: some View {
         let overviewSummary = summary
+        let scoreInt = Int(analysisResult.score)
+        let ringSize: CGFloat = isCompact ? 46 : 54
+        let ringFont: CGFloat = isCompact ? 17 : 20
         return AnyView(
             HStack(alignment: .center, spacing: 14) {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(spacing: isCompact ? 2 : 4) {
+                    ZStack {
+                        Circle()
+                            .stroke(
+                                colorScheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.08),
+                                lineWidth: isCompact ? 4.5 : 5
+                            )
+                        Circle()
+                            .trim(from: 0, to: max(0, min(1, analysisResult.score / 100.0)))
+                            .stroke(
+                                CoachTheme.Palette.scoreColor(analysisResult.score),
+                                style: StrokeStyle(lineWidth: isCompact ? 4.5 : 5, lineCap: .round)
+                            )
+                            .rotationEffect(.degrees(-90))
+
+                        Text("\(scoreInt)")
+                            .font(.system(size: ringFont, weight: .bold, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundColor(CoachTheme.Palette.scoreColor(analysisResult.score))
+                            .accessibilityIdentifier("WorkoutSummary.ScoreValue")
+                    }
+                    .frame(width: ringSize, height: ringSize)
+
                     Text("Score")
-                        .font(.caption.weight(.semibold))
+                        .font(.system(size: 10.5, weight: .bold))
                         .foregroundColor(.secondary)
                         .accessibilityIdentifier("WorkoutSummary.ScoreTitle")
-                    Text("\(Int(analysisResult.score))")
-                        .font(.system(size: 28, weight: .bold))
-                        .foregroundColor(scoreColor(analysisResult.score))
-                        .accessibilityIdentifier("WorkoutSummary.ScoreValue")
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
+                .padding(.horizontal, isCompact ? 8 : 10)
+                .padding(.vertical, isCompact ? 5 : 6)
                 .background(CoachTheme.Palette.secondarySurface(for: colorScheme))
                 .overlay(
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -180,9 +373,20 @@ struct OverviewTabView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
 
                 if let overviewSummary {
-                    VStack(alignment: .leading, spacing: 6) {
-                        sectionLabel(overviewSummary.unitKind.summaryTitle)
-                            .accessibilityIdentifier("WorkoutSummary.RepSummaryTitle")
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack(spacing: 6) {
+                            sectionLabel(overviewSummary.unitKind.summaryTitle)
+                                .accessibilityIdentifier("WorkoutSummary.RepSummaryTitle")
+                            Spacer(minLength: 0)
+                            Text(scoreTierLabel(analysisResult.score))
+                                .font(.system(size: 10, weight: .bold))
+                                .tracking(0.8)
+                                .foregroundColor(CoachTheme.Palette.scoreColor(analysisResult.score))
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(CoachTheme.Palette.scoreColor(analysisResult.score).opacity(0.15))
+                                .clipShape(Capsule())
+                        }
                         Text(summaryValueText(overviewSummary))
                             .font(.subheadline)
                             .foregroundColor(.secondary)
@@ -191,10 +395,16 @@ struct OverviewTabView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
-                    Spacer(minLength: 0)
+                    VStack(alignment: .leading, spacing: 4) {
+                        sectionLabel("Form Rating")
+                        Text(scoreTierLabel(analysisResult.score))
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundColor(CoachTheme.Palette.scoreColor(analysisResult.score))
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            .padding(12)
+            .padding(isCompact ? 10 : 12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -205,6 +415,13 @@ struct OverviewTabView: View {
                     .stroke(CoachTheme.Palette.stroke(for: colorScheme), lineWidth: 1)
             )
         )
+    }
+
+    private func scoreTierLabel(_ score: Double) -> String {
+        if score >= 85 { return "ELITE" }
+        if score >= 75 { return "SOLID" }
+        if score >= 60 { return "BUILDING" }
+        return "NEEDS WORK"
     }
 
     private var detectionStatusSection: some View {
@@ -247,11 +464,38 @@ struct OverviewTabView: View {
         let issues = analysisResult.feedback.filter {
             guard ($0.severity == .warning || $0.severity == .critical) else { return false }
             guard let kind = $0.issueKind else { return true }
-            return !Self.nonActionableMuayThaiIssueKinds.contains(kind)
+            return !Self.nonActionableCoverageIssueKinds.contains(kind)
         }
         let wins = analysisResult.feedback.filter { $0.severity == .excellent || $0.severity == .good }
         if issues.isEmpty && wins.isEmpty {
-            return AnyView(EmptyView())
+            return AnyView(
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: "checkmark.seal.fill")
+                        .font(.title3)
+                        .foregroundColor(CoachTheme.Palette.success)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Clean Execution")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundColor(.primary)
+                        Text("No form issues were flagged across the checked metrics in this clip.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(CoachTheme.Palette.surfaceFill(for: colorScheme))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(CoachTheme.Palette.success.opacity(0.28), lineWidth: 1)
+                )
+                .accessibilityIdentifier("WorkoutSummary.CleanExecutionSection")
+            )
         }
 
         return AnyView(
@@ -316,12 +560,6 @@ struct OverviewTabView: View {
                 .accessibilityIdentifier(identifier)
             Spacer(minLength: 0)
         }
-    }
-
-    private func scoreColor(_ score: Double) -> Color {
-        if score >= 80 { return .green }
-        if score >= 60 { return .orange }
-        return .red
     }
 }
 
