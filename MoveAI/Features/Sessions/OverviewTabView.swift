@@ -330,7 +330,7 @@ struct OverviewTabView: View {
 
     private var scoreAndSummaryRow: some View {
         let overviewSummary = summary
-        let scoreInt = Int(analysisResult.score)
+        let scoreInt = Int(analysisResult.score.rounded())
         let ringSize: CGFloat = isCompact ? 46 : 54
         let ringFont: CGFloat = isCompact ? 17 : 20
         return AnyView(

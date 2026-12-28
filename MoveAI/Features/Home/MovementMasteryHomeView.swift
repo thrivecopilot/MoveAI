@@ -469,7 +469,7 @@ struct RecentSessionCard: View {
 
             if let score = session.score {
                 CoachChip(
-                    title: "\(Int(score))",
+                    title: "\(Int(score.rounded()))",
                     tint: CoachTheme.Palette.scoreColor(score)
                 )
             } else {
