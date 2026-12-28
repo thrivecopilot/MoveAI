@@ -126,10 +126,22 @@ enum MuayThaiIssueDetectors {
             classifiedAttempts: classifiedAttempts
         )
 
+        // Compute attemptsWithIssues from post-gate surviving feedback so noise/persistence
+        // gates that suppress false positives don't leave stale "needs attention" counts.
+        let survivingWarningTimestamps = Set(
+            filteredFeedback
+                .filter { $0.severity == .warning || $0.severity == .critical }
+                .map { Int(($0.timestamp * 100).rounded()) }
+        )
+        let filteredAttemptsWithIssues = min(
+            classifiedAttempts.count,
+            survivingWarningTimestamps.count
+        )
+
         return MuayThaiDetectionOutcome(
             feedback: filteredFeedback.sorted { $0.timestamp < $1.timestamp },
             blockedEntries: blockedEntries,
-            attemptsWithIssues: attemptsWithIssues
+            attemptsWithIssues: filteredAttemptsWithIssues
         )
     }
 

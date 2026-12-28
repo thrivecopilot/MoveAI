@@ -160,6 +160,101 @@ final class TrendsInsightsEngineTests: XCTestCase {
         XCTAssertNotNil(fullSnapshot.quickRoutine)
     }
 
+    func testBuildSnapshot_excludesNonActionableCaptureAngleWarnings() {
+        let sessions: [Session] = [
+            makeSession(daysAgo: 1, score: 100, feedback: [feedback(.squatCameraAngleLimited)]),
+            makeSession(daysAgo: 2, score: 100, feedback: [feedback(.squatCameraAngleLimited)]),
+            makeSession(daysAgo: 3, score: 100, feedback: [feedback(.squatCameraAngleLimited)]),
+        ]
+
+        let snapshot = TrendsInsightsEngine.buildSnapshot(sessions: sessions)
+
+        XCTAssertNil(snapshot.primaryFix, "Camera angle metadata warnings must not become a Primary Fix")
+        XCTAssertTrue(snapshot.troubleAreas.isEmpty)
+        XCTAssertTrue(snapshot.qualitySummary.allSatisfy { $0.score == 100 })
+    }
+
+    func testBuildSnapshot_emptySessionsReturnsEmptyQualitySummary() {
+        let snapshot = TrendsInsightsEngine.buildSnapshot(sessions: [], movement: .muayThai)
+
+        XCTAssertEqual(snapshot.analyzedSessionCount, 0)
+        XCTAssertTrue(snapshot.qualitySummary.isEmpty, "Empty movement should not synthesize 100/100 bars")
+        XCTAssertNil(snapshot.primaryFix)
+        XCTAssertNil(snapshot.todayCue)
+        XCTAssertFalse(snapshot.expertDiscovery.isEmpty)
+        XCTAssertFalse(snapshot.expertDiscovery.contains(where: { $0.creator.localizedCaseInsensitiveContains("Squat University") }))
+    }
+
+    func testBuildSnapshot_muayThaiUsesMovementAwareCopyAndExpertCatalog() {
+        let sessions: [Session] = [
+            makeSession(
+                daysAgo: 1,
+                movement: .muayThai,
+                score: 74,
+                feedback: [
+                    feedback(.muayThaiJabRearHandDropping, severity: .critical),
+                    feedback(.muayThaiCrossNoHipRotation, severity: .warning),
+                ]
+            ),
+            makeSession(
+                daysAgo: 2,
+                movement: .muayThai,
+                score: 78,
+                feedback: [feedback(.muayThaiJabRearHandDropping, severity: .warning)]
+            ),
+        ]
+
+        let snapshot = TrendsInsightsEngine.buildSnapshot(sessions: sessions, movement: .muayThai)
+
+        XCTAssertEqual(snapshot.movement, .muayThai)
+        XCTAssertEqual(snapshot.primaryFix?.issueKind, .muayThaiJabRearHandDropping)
+        XCTAssertFalse(snapshot.primaryFix?.headline.contains("muay_thai") ?? true)
+        XCTAssertFalse(snapshot.troubleAreas.first?.title.contains("muay_thai") ?? true)
+        XCTAssertTrue(snapshot.primaryFix?.impactStatement.localizedCaseInsensitiveContains("counter") ?? false)
+        XCTAssertTrue(snapshot.todayCue?.subtitle.localizedCaseInsensitiveContains("rounds") ?? false)
+        XCTAssertFalse(snapshot.expertDiscovery.isEmpty)
+        XCTAssertTrue(
+            snapshot.expertDiscovery.contains(where: {
+                $0.creator.localizedCaseInsensitiveContains("Gabriel Varga") ||
+                $0.creator.localizedCaseInsensitiveContains("Liam Harrison")
+            })
+        )
+        XCTAssertFalse(snapshot.expertDiscovery.contains(where: { $0.creator.localizedCaseInsensitiveContains("Squat University") }))
+    }
+
+    func testBuildSnapshot_runningUsesMovementAwareCopyAndExpertCatalog() {
+        let sessions: [Session] = [
+            makeSession(
+                daysAgo: 1,
+                movement: .running,
+                score: 76,
+                feedback: [feedback(.runningOverstriding, severity: .critical)]
+            ),
+            makeSession(
+                daysAgo: 3,
+                movement: .running,
+                score: 80,
+                feedback: [feedback(.runningLowCadence, severity: .warning)]
+            ),
+        ]
+
+        let snapshot = TrendsInsightsEngine.buildSnapshot(sessions: sessions, movement: .running)
+
+        XCTAssertEqual(snapshot.movement, .running)
+        XCTAssertEqual(snapshot.primaryFix?.issueKind, .runningOverstriding)
+        XCTAssertFalse(snapshot.primaryFix?.headline.contains("running.") ?? true)
+        XCTAssertFalse(snapshot.troubleAreas.first?.title.contains("running.") ?? true)
+        XCTAssertTrue(snapshot.todayCue?.subtitle.localizedCaseInsensitiveContains("easy run") ?? false)
+        XCTAssertFalse(snapshot.expertDiscovery.isEmpty)
+        XCTAssertTrue(
+            snapshot.expertDiscovery.contains(where: {
+                $0.creator.localizedCaseInsensitiveContains("James Dunne") ||
+                $0.creator.localizedCaseInsensitiveContains("Run Experience")
+            })
+        )
+        XCTAssertFalse(snapshot.expertDiscovery.contains(where: { $0.creator.localizedCaseInsensitiveContains("Squat University") }))
+    }
+
     private func feedback(_ kind: MovementIssueKind, severity: FeedbackSeverity = .warning) -> FormFeedback {
         FormFeedback(
             category: .safety,

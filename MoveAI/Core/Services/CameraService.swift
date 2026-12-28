@@ -36,8 +36,7 @@ class CameraService: NSObject, ObservableObject {
     override init() {
         super.init()
         Log.video.debug("📷 CameraService: Initializing CameraService")
-        Log.video.debug("📷 CameraService: Initial hasPermission: \(self.hasPermission)")
-        checkPermissions()
+        hasPermission = AVCaptureDevice.authorizationStatus(for: .video) == .authorized
     }
     
     // MARK: - Permission Management

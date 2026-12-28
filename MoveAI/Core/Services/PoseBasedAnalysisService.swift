@@ -55,7 +55,8 @@ class PoseBasedAnalysisService: AnalysisServiceProtocol {
                 movementType: recording.movementType,
                 feedback: feedback,
                 reps: reps,
-                depthMetrics: depthMetrics
+                depthMetrics: depthMetrics,
+                judgeDepth: analysisResult.depthJudged
             )
 
             return AnalysisResult(
@@ -63,7 +64,8 @@ class PoseBasedAnalysisService: AnalysisServiceProtocol {
                 feedback: feedback,
                 reps: reps,
                 depthMetrics: depthMetrics,
-                analysisSummary: summary
+                analysisSummary: summary,
+                cameraAngle: analysisResult.cameraAngle
             )
 
         case .failure(let error):

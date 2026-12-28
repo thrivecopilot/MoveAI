@@ -224,8 +224,8 @@ struct VideoPlayerView: View {
                                 .cornerRadius(0)
                         }
                     }
-                    .accessibilityIdentifier("VideoReview.VideoSurface")
                     .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("VideoReview.VideoSurface")
                 } else {
                     // Non-fullBleed: original 16:9 / scale behavior.
                     let baseVideoHeight = availableWidth * 16 / 9

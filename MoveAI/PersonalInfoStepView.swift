@@ -10,6 +10,7 @@ import SwiftUI
 struct PersonalInfoStepView: View {
     let onComplete: () -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
     @AppStorage("userHeight") private var userHeight: Double = 0
     @AppStorage("userWeight") private var userWeight: Double = 0
     @AppStorage("userAge") private var userAge: Int = 0
@@ -21,41 +22,52 @@ struct PersonalInfoStepView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 18) {
+            VStack(spacing: 16) {
                 CoachCard(elevated: true) {
-                    VStack(spacing: 14) {
-                        Image(systemName: "person.crop.circle.fill")
-                            .font(.system(size: 56, weight: .semibold))
-                            .foregroundColor(CoachTheme.Palette.accent)
+                    VStack(alignment: .leading, spacing: 8) {
+                        CoachEyebrow(text: "Athlete Biometrics", color: CoachTheme.Palette.accentForeground(for: colorScheme))
                             .accessibilityIdentifier("DataInput.Icon")
 
                         Text("Review Your Information")
                             .font(CoachTheme.Typography.cardTitle)
                             .accessibilityIdentifier("DataInput.Title")
 
-                        Text(hasExistingData ? "Your information was synced from Apple Health. You can edit it below if needed." : "This helps us personalize your movement analysis")
+                        Text(hasExistingData
+                             ? "Synced from Apple Health. Fine-tune your measurements below so pose calibration stays accurate."
+                             : "Used to personalize segment lengths and biomechanical thresholds.")
                             .font(CoachTheme.Typography.body)
                             .foregroundColor(.secondary)
-                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("DataInput.Subtitle")
                     }
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
                 CoachCard {
-                    VStack(spacing: 18) {
+                    VStack(spacing: 20) {
+                        // Height
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("Height")
-                                .font(.headline)
-                                .accessibilityIdentifier("DataInput.HeightTitle")
                             HStack {
+                                Text("Height")
+                                    .font(CoachTheme.Typography.subtitle)
+                                    .accessibilityIdentifier("DataInput.HeightTitle")
+                                Spacer()
+                                Text("\(heightFeet)'\(heightInches)\" · \(String(format: "%.0f", Double(heightFeet * 12 + heightInches) * 2.54)) cm")
+                                    .font(CoachTheme.Typography.meta.weight(.bold))
+                                    .monospacedDigit()
+                                    .foregroundColor(CoachTheme.Palette.accentForeground(for: colorScheme))
+                                    .accessibilityIdentifier("DataInput.HeightValue")
+                            }
+
+                            HStack(spacing: 12) {
                                 Picker("Feet", selection: $heightFeet) {
-                                    ForEach(0..<9) { feet in
+                                    ForEach(3..<8) { feet in
                                         Text("\(feet) ft").tag(feet)
                                     }
                                 }
                                 .pickerStyle(.wheel)
-                                .frame(width: 100, height: 120)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 108)
                                 .clipped()
                                 .accessibilityIdentifier("DataInput.HeightFeetPicker")
 
@@ -65,63 +77,69 @@ struct PersonalInfoStepView: View {
                                     }
                                 }
                                 .pickerStyle(.wheel)
-                                .frame(width: 100, height: 120)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 108)
                                 .clipped()
                                 .accessibilityIdentifier("DataInput.HeightInchesPicker")
                             }
-                            .padding(.horizontal)
+                            .background(CoachTheme.Palette.secondarySurface(for: colorScheme))
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                             .onChange(of: heightFeet) { _, _ in updateProfile() }
                             .onChange(of: heightInches) { _, _ in updateProfile() }
-                            Text("(\(String(format: "%.0f", (Double(heightFeet * 12 + heightInches) * 2.54))) cm)")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                                .accessibilityIdentifier("DataInput.HeightValue")
                         }
 
+                        Divider()
+                            .overlay(CoachTheme.Palette.stroke(for: colorScheme))
+
+                        // Weight
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("Weight")
-                                .font(.headline)
-                                .accessibilityIdentifier("DataInput.WeightTitle")
+                            HStack {
+                                Text("Weight")
+                                    .font(CoachTheme.Typography.subtitle)
+                                    .accessibilityIdentifier("DataInput.WeightTitle")
+                                Spacer()
+                                Text("\(Int(weightPounds)) lbs · \(String(format: "%.0f", weightPounds * 0.453592)) kg")
+                                    .font(CoachTheme.Typography.meta.weight(.bold))
+                                    .monospacedDigit()
+                                    .foregroundColor(CoachTheme.Palette.accentForeground(for: colorScheme))
+                                    .accessibilityIdentifier("DataInput.WeightValue")
+                            }
+
                             Slider(
                                 value: $weightPounds,
                                 in: 50...500,
                                 step: 1
-                            ) {
-                                Text("Weight")
-                            } minimumValueLabel: {
-                                Text("50 lbs")
-                            } maximumValueLabel: {
-                                Text("500 lbs")
-                            }
+                            )
+                            .tint(CoachTheme.Palette.accent)
                             .accessibilityIdentifier("DataInput.WeightSlider")
-                            Text("\(Int(weightPounds)) lbs (\(String(format: "%.0f", weightPounds * 0.453592)) kg)")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                                .accessibilityIdentifier("DataInput.WeightValue")
-                                .onChange(of: weightPounds) { _, _ in updateProfile() }
+                            .onChange(of: weightPounds) { _, _ in updateProfile() }
                         }
 
+                        Divider()
+                            .overlay(CoachTheme.Palette.stroke(for: colorScheme))
+
+                        // Age
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("Age")
-                                .font(.headline)
-                                .accessibilityIdentifier("DataInput.AgeTitle")
+                            HStack {
+                                Text("Age")
+                                    .font(CoachTheme.Typography.subtitle)
+                                    .accessibilityIdentifier("DataInput.AgeTitle")
+                                Spacer()
+                                Text("\(age) years")
+                                    .font(CoachTheme.Typography.meta.weight(.bold))
+                                    .monospacedDigit()
+                                    .foregroundColor(CoachTheme.Palette.accentForeground(for: colorScheme))
+                                    .accessibilityIdentifier("DataInput.AgeValue")
+                            }
+
                             Slider(
                                 value: Binding(get: { Double(age) }, set: { age = Int($0) }),
                                 in: 10...100,
                                 step: 1
-                            ) {
-                                Text("Age")
-                            } minimumValueLabel: {
-                                Text("10")
-                            } maximumValueLabel: {
-                                Text("100")
-                            }
+                            )
+                            .tint(CoachTheme.Palette.accent)
                             .accessibilityIdentifier("DataInput.AgeSlider")
-                            Text("\(age) years")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                                .accessibilityIdentifier("DataInput.AgeValue")
-                                .onChange(of: age) { _, _ in updateProfile() }
+                            .onChange(of: age) { _, _ in updateProfile() }
                         }
                     }
                 }
@@ -137,14 +155,14 @@ struct PersonalInfoStepView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
         }
-        .accessibilityIdentifier("DataInputScreen")
         .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("DataInputScreen")
         .onAppear {
             if userHeight > 0 {
                 // Round before splitting: truncation turns 177.8cm (69.99")
                 // into 5'9" and shrinks the stored height on every edit.
                 let totalInches = Int((userHeight / ProfileUnits.centimetersPerInch).rounded())
-                heightFeet = totalInches / 12
+                heightFeet = max(3, min(7, totalInches / 12))
                 heightInches = totalInches % 12
             } else {
                 heightFeet = 5
@@ -186,7 +204,6 @@ struct PersonalInfoStepView: View {
 }
 
 #Preview {
-    PersonalInfoStepView(
-        onComplete: {}
-    )
+    PersonalInfoStepView(onComplete: {})
+        .preferredColorScheme(.dark)
 }

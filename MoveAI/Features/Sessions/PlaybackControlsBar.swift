@@ -9,11 +9,11 @@ struct PlaybackControlsBar: View {
     var highlightedFeedbackIds: Set<UUID> = []
     var onMarkerTap: ((VideoTimelineView.IssueMarker) -> Void)?
 
-    private let barBackground = Color(red: 0.07, green: 0.09, blue: 0.13)
-    private let accent = Color(red: 0.24, green: 0.86, blue: 1.0)
-    private let good = Color(red: 0.16, green: 0.97, blue: 0.65)
-    private let issue = Color(red: 1.0, green: 0.42, blue: 0.42)
-    private let muted = Color.white.opacity(0.7)
+    private let barBackground = Color(red: 0.045, green: 0.052, blue: 0.070)
+    private let accent = CoachTheme.Palette.accent
+    private let good = CoachTheme.Palette.success
+    private let issue = CoachTheme.Palette.danger
+    private let muted = Color.white.opacity(0.68)
 
     var body: some View {
         VStack(spacing: 6) {
