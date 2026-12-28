@@ -293,7 +293,10 @@ enum ShareVideoExporter {
         let lastTs = rawTimes.last ?? 0
         let span = lastTs - firstTs
 
-        let useTimestamps = span > 0.05 && span <= videoDuration * 1.25
+        // Pose files saved by older builds rounded timestamps to whole seconds, which
+        // would step the skeleton once per second. Fall back to even spacing for those.
+        let hasDistinctTimestamps = Set(rawTimes).count * 2 > poses.count
+        let useTimestamps = hasDistinctTimestamps && span > 0.05 && span <= videoDuration * 1.25
         let isRelativeEpoch = firstTs >= 0 && firstTs < videoDuration
 
         var result: [Double] = []
@@ -315,6 +318,16 @@ enum ShareVideoExporter {
         }
 
         return result
+    }
+
+    /// Key times for a `.discrete` keyframe animation. Core Animation requires one more
+    /// key time than values, ending at `1.0`, and ignores the array otherwise.
+    static func discreteKeyTimes(
+        for poses: [PoseDetectionResult],
+        videoDuration: TimeInterval
+    ) -> [Double] {
+        let starts = normalizedPoseKeyTimes(for: poses, videoDuration: videoDuration)
+        return starts.isEmpty ? [] : starts + [1.0]
     }
 
     // MARK: - Highlight Video Export
@@ -565,7 +578,7 @@ enum ShareVideoExporter {
         let glowWidth = boneWidth * 2.4
         let jointRadius = max(3.5, 6.5 * uiScale)
 
-        let keyTimes = normalizedPoseKeyTimes(for: sampledPoses, videoDuration: duration)
+        let keyTimes = discreteKeyTimes(for: sampledPoses, videoDuration: duration)
             .map { NSNumber(value: $0) }
 
         var bonePaths: [CGPath] = []

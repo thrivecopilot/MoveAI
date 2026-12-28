@@ -243,6 +243,25 @@ final class ShareVideoExporterTests: XCTestCase {
         XCTAssertEqual(keyTimes, [0.0, 0.25, 0.5, 0.75])
     }
 
+    func testNormalizedPoseKeyTimesFallsBackToUniformForWholeSecondTimestamps() {
+        // Sidecars from older builds: 30 fps poses with fractional seconds dropped.
+        let poses = (0..<60).map {
+            PoseDetectionResult(keypoints: [], frameIndex: $0, timestamp: Date(timeIntervalSince1970: Double($0 / 30)))
+        }
+        let keyTimes = ShareVideoExporter.normalizedPoseKeyTimes(for: poses, videoDuration: 2.0)
+        XCTAssertEqual(keyTimes[15], 0.25, accuracy: 0.001)
+        XCTAssertEqual(Set(keyTimes).count, 60)
+    }
+
+    func testDiscreteKeyTimesHaveOneMoreEntryThanPosesAndEndAtOne() {
+        let poses = (0..<3).map {
+            PoseDetectionResult(keypoints: [], frameIndex: $0, timestamp: Date(timeIntervalSince1970: Double($0) * 0.5))
+        }
+        let keyTimes = ShareVideoExporter.discreteKeyTimes(for: poses, videoDuration: 2.0)
+        XCTAssertEqual(keyTimes, [0.0, 0.25, 0.5, 1.0])
+        XCTAssertTrue(ShareVideoExporter.discreteKeyTimes(for: [], videoDuration: 2.0).isEmpty)
+    }
+
     // MARK: - Error Handling
 
     func testExportHighlightVideoThrowsMissingVideoFileForNonExistentURL() async {
