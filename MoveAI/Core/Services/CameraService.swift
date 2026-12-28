@@ -30,14 +30,14 @@ class CameraService: NSObject, ObservableObject {
     private var videoDataOutput: AVCaptureVideoDataOutput?
     private var recordingTimer: Timer?
     private var recordingStartTime: Date?
+    private var discardedRecordingURL: URL?
     @Published var currentCameraPosition: AVCaptureDevice.Position = .back
     private var videoInput: AVCaptureDeviceInput?
     
     override init() {
         super.init()
         Log.video.debug("📷 CameraService: Initializing CameraService")
-        Log.video.debug("📷 CameraService: Initial hasPermission: \(self.hasPermission)")
-        checkPermissions()
+        hasPermission = AVCaptureDevice.authorizationStatus(for: .video) == .authorized
     }
     
     // MARK: - Permission Management
@@ -182,6 +182,12 @@ class CameraService: NSObject, ObservableObject {
         return videoOutput.outputFileURL
     }
     
+    /// Stop an in-progress recording and delete its file (the camera was closed).
+    func cancelRecording() {
+        guard isRecording else { return }
+        discardedRecordingURL = stopRecording()
+    }
+    
     // MARK: - Preview Layer
     
     func createPreviewLayer() -> AVCaptureVideoPreviewLayer {
@@ -268,6 +274,11 @@ class CameraService: NSObject, ObservableObject {
 extension CameraService: AVCaptureFileOutputRecordingDelegate {
     nonisolated func fileOutput(_ output: AVCaptureFileOutput, didFinishRecordingTo outputFileURL: URL, from connections: [AVCaptureConnection], error: Error?) {
         Task { @MainActor in
+            if self.discardedRecordingURL == outputFileURL {
+                self.discardedRecordingURL = nil
+                try? FileManager.default.removeItem(at: outputFileURL)
+                return
+            }
             if let error = error {
                 self.errorMessage = "Recording failed: \(error.localizedDescription)"
             }

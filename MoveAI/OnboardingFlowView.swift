@@ -20,11 +20,11 @@ struct OnboardingFlowView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                HStack(spacing: 8) {
+                HStack(spacing: 6) {
                     ForEach(0..<steps.count, id: \.self) { index in
                         Capsule()
-                            .fill(index <= currentStep ? CoachTheme.Palette.accent : Color.gray.opacity(0.30))
-                            .frame(height: 6)
+                            .fill(index <= currentStep ? CoachTheme.Palette.accent : Color.white.opacity(0.14))
+                            .frame(height: 4)
                             .animation(CoachTheme.Motion.standard, value: currentStep)
                     }
                 }
@@ -33,7 +33,7 @@ struct OnboardingFlowView: View {
                 .accessibilityIdentifier(AccessibilityID.Onboarding.progress)
 
                 TabView(selection: $currentStep) {
-                    WelcomeStepView()
+                    WelcomeStepView(onContinue: { moveToNextStep() })
                         .tag(0)
                         .accessibilityIdentifier(AccessibilityID.Onboarding.welcome)
 
@@ -50,7 +50,6 @@ struct OnboardingFlowView: View {
                     HealthPermissionStepView(
                         healthManager: healthManager,
                         onPermissionGranted: {
-                            hasHealthPermissions = true
                             moveToNextStep()
                         }
                     )
@@ -59,7 +58,7 @@ struct OnboardingFlowView: View {
 
                     PersonalInfoStepView(
                         onComplete: {
-                            // Final onboarding step intentionally keeps this closure-only behavior.
+                            hasHealthPermissions = true
                         }
                     )
                     .tag(3)
@@ -70,14 +69,15 @@ struct OnboardingFlowView: View {
             }
             .navigationBarHidden(true)
             .coachScreenContainer()
-            .accessibilityIdentifier(AccessibilityID.Onboarding.root)
             .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(AccessibilityID.Onboarding.root)
         }
     }
 
     private func moveToNextStep() {
+        CoachHaptics.selection()
         withAnimation(CoachTheme.Motion.standard) {
-            currentStep += 1
+            currentStep = min(currentStep + 1, steps.count - 1)
         }
     }
 }
@@ -88,4 +88,5 @@ struct OnboardingFlowView: View {
         hasHealthPermissions: .constant(false)
     )
     .environmentObject(AppleAuthManager())
+    .preferredColorScheme(.dark)
 }

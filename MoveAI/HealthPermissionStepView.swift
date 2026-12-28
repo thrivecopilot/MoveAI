@@ -26,16 +26,23 @@ struct HealthPermissionStepView: View {
             Spacer(minLength: 20)
 
             CoachCard(elevated: true) {
-                VStack(spacing: 18) {
-                    Image(systemName: "heart.fill")
-                        .font(.system(size: 54, weight: .semibold))
-                        .foregroundColor(.red)
+                VStack(spacing: 16) {
+                    ZStack {
+                        Circle()
+                            .fill(CoachTheme.Palette.danger.opacity(0.14))
+                            .frame(width: 72, height: 72)
+                        Image(systemName: "heart.fill")
+                            .font(.system(size: 32, weight: .semibold))
+                            .foregroundColor(CoachTheme.Palette.danger)
+                    }
 
-                    VStack(spacing: 10) {
+                    VStack(spacing: 8) {
+                        CoachEyebrow(text: "APPLE HEALTH")
+
                         Text("Connect Apple Health")
                             .font(CoachTheme.Typography.cardTitle)
 
-                        Text("Sync your health data to automatically fill your profile")
+                        Text("Sync height, weight, and age automatically to calibrate your movement telemetry.")
                             .font(CoachTheme.Typography.body)
                             .foregroundColor(.secondary)
                             .multilineTextAlignment(.center)

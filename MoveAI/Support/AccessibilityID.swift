@@ -29,6 +29,7 @@ enum AccessibilityID {
         static let root = "VideoReviewLayoutView"
         static let sheet = "VideoReviewSheet"
         static let closeButton = "VideoReview.Close"
+        static let shareButton = "VideoReview.Share"
         static let sessionTitle = "VideoReview.Title"
         static let playPauseButton = "VideoReview.PlayPause"
     }

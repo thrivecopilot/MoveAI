@@ -219,6 +219,36 @@ final class SessionStorageTests: XCTestCase {
         XCTAssertEqual(hydrated.poseData?.count, 5, "Hydration must restore the sidecar pose data")
     }
 
+    func testPoseTimestampsKeepSubSecondPrecisionAfterReload() throws {
+        let videoURL = try makeVideoFile(named: "precision.mov")
+        let poses = (0..<4).map {
+            PoseDetectionResult(keypoints: [], frameIndex: $0, timestamp: Date(timeIntervalSince1970: Double($0) / 30.0))
+        }
+        let session = Session(movementType: .squat, videoURL: videoURL, poseData: poses)
+        SessionManager().addSession(session)
+
+        let reloaded = SessionManager()
+        let loaded = try XCTUnwrap(reloaded.sessions.first { $0.id == session.id })
+        let hydrated = try XCTUnwrap(reloaded.hydratedSession(loaded).poseData)
+        XCTAssertEqual(hydrated.count, 4)
+        XCTAssertEqual(hydrated[3].timestamp.timeIntervalSince1970, 0.1, accuracy: 0.0001)
+    }
+
+    func testReadsPoseSidecarWrittenWithISO8601Dates() throws {
+        let videoURL = try makeVideoFile(named: "iso_sidecar.mov")
+        let session = Session(movementType: .squat, videoURL: videoURL, poseData: makePoseData(frames: 3))
+        SessionManager().addSession(session)
+
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let poseFile = sessionsDir().appendingPathComponent("Poses/\(session.id.uuidString).json")
+        try encoder.encode(session.poseData!).write(to: poseFile)
+
+        let reloaded = SessionManager()
+        let loaded = try XCTUnwrap(reloaded.sessions.first { $0.id == session.id })
+        XCTAssertEqual(reloaded.hydratedSession(loaded).poseData?.count, 3)
+    }
+
     func testLegacyInlinePoseDataIsSplitOnLoad() throws {
         let videoURL = try makeVideoFile(named: "legacy_inline.mov")
         let session = Session(movementType: .squat, videoURL: videoURL, poseData: makePoseData(frames: 4))

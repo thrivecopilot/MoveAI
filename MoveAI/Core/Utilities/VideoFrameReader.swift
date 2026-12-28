@@ -40,6 +40,34 @@ final class VideoFrameReader {
         self.output = output
     }
 
+    /// Start time of every frame, in ascending order. Reads without decoding.
+    static func frameStartTimes(asset: AVAsset, videoTrack: AVAssetTrack) throws -> [Double] {
+        let reader = try AVAssetReader(asset: asset)
+        let output = AVAssetReaderTrackOutput(track: videoTrack, outputSettings: nil)
+        output.alwaysCopiesSampleData = false
+        guard reader.canAdd(output) else {
+            throw VideoFrameReaderError.cannotAddOutput
+        }
+        reader.add(output)
+        guard reader.startReading() else {
+            throw VideoFrameReaderError.cannotStartReading(underlying: reader.error)
+        }
+
+        var times: [Double] = []
+        while let sample = output.copyNextSampleBuffer() {
+            guard CMSampleBufferGetNumSamples(sample) > 0 else { continue }
+            let seconds = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sample))
+            if seconds.isFinite {
+                times.append(seconds)
+            }
+        }
+        guard reader.status == .completed else {
+            throw VideoFrameReaderError.cannotStartReading(underlying: reader.error)
+        }
+        // Compressed frames arrive in decode order.
+        return times.sorted()
+    }
+
     private func startReading() throws {
         guard reader.startReading() else {
             throw VideoFrameReaderError.cannotStartReading(underlying: reader.error)

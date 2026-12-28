@@ -270,10 +270,8 @@ class SessionManager: ObservableObject {
         if let cached = poseDataCache[session.id] {
             return sessionByReplacingPoseData(session, poseData: cached)
         }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
         guard let data = try? Data(contentsOf: poseFileURL(for: session.id)),
-              let poseData = try? decoder.decode([PoseDetectionResult].self, from: data),
+              let poseData = try? Self.makePoseDecoder().decode([PoseDetectionResult].self, from: data),
               !poseData.isEmpty else {
             return session
         }
@@ -316,7 +314,9 @@ class SessionManager: ObservableObject {
     }
 
     func sessionsForMovement(_ movementType: MovementType) -> [Session] {
-        return sessions.filter { $0.movementType == movementType }
+        return sessions
+            .filter { $0.movementType == movementType }
+            .sorted { $0.timestamp > $1.timestamp }
     }
     
     func recentSessions(limit: Int = 5) -> [Session] {
@@ -339,6 +339,34 @@ class SessionManager: ObservableObject {
         }
     }
 
+    /// Pose timestamps are frame times, so they need sub-second precision.
+    /// `.iso8601` drops fractional seconds.
+    private static func makePoseEncoder() -> JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .secondsSince1970
+        return encoder
+    }
+
+    /// Reads current sidecars and the ISO 8601 ones written by older builds.
+    private static func makePoseDecoder() -> JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .custom { decoder in
+            let container = try decoder.singleValueContainer()
+            if let seconds = try? container.decode(Double.self) {
+                return Date(timeIntervalSince1970: seconds)
+            }
+            let text = try container.decode(String.self)
+            guard let date = ISO8601DateFormatter().date(from: text) else {
+                throw DecodingError.dataCorruptedError(
+                    in: container,
+                    debugDescription: "Invalid pose timestamp: \(text)"
+                )
+            }
+            return date
+        }
+        return decoder
+    }
+
     private func saveSession(_ session: Session) {
         do {
             let encoder = JSONEncoder()
@@ -348,7 +376,7 @@ class SessionManager: ObservableObject {
             let data = try encoder.encode(sessionByReplacingPoseData(session, poseData: nil))
             try data.write(to: sessionFileURL(for: session.id), options: [.atomic])
             if let poseData = session.poseData, !poseData.isEmpty {
-                let poseBytes = try encoder.encode(poseData)
+                let poseBytes = try Self.makePoseEncoder().encode(poseData)
                 try poseBytes.write(to: poseFileURL(for: session.id), options: [.atomic])
                 poseDataCache[session.id] = poseData
             }

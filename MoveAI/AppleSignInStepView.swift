@@ -9,6 +9,7 @@ import SwiftUI
 import AuthenticationServices
 
 struct AppleSignInStepView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @ObservedObject var appleAuthManager: AppleAuthManager
     let onSignInSuccess: () -> Void
 
@@ -48,7 +49,7 @@ struct AppleSignInStepView: View {
                             handleSignInResult(result)
                         }
                     )
-                    .signInWithAppleButtonStyle(.black)
+                    .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
                     .frame(height: 50)
                     .cornerRadius(10)
                     .disabled(isSigningIn)
