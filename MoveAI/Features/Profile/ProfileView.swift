@@ -312,8 +312,13 @@ struct ProfileView: View {
                     if profile.weightLbs > 0 { userWeight = profile.weightInKg }
                     if profile.age > 0 { userAge = profile.age }
                     isSyncingHealth = false
-                    healthSyncStatus = "Synced just now"
-                    CoachHaptics.success()
+                    let foundData = profile.heightFeet > 0 || profile.weightLbs > 0 || profile.age > 0
+                    if foundData {
+                        healthSyncStatus = "Synced just now"
+                        CoachHaptics.success()
+                    } else {
+                        healthSyncStatus = "No data found — check Health permissions"
+                    }
                 }
             } catch {
                 await MainActor.run {

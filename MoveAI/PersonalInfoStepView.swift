@@ -84,8 +84,6 @@ struct PersonalInfoStepView: View {
                             }
                             .background(CoachTheme.Palette.secondarySurface(for: colorScheme))
                             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            .onChange(of: heightFeet) { _, _ in updateProfile() }
-                            .onChange(of: heightInches) { _, _ in updateProfile() }
                         }
 
                         Divider()
@@ -112,7 +110,6 @@ struct PersonalInfoStepView: View {
                             )
                             .tint(CoachTheme.Palette.accent)
                             .accessibilityIdentifier("DataInput.WeightSlider")
-                            .onChange(of: weightPounds) { _, _ in updateProfile() }
                         }
 
                         Divider()
@@ -139,12 +136,15 @@ struct PersonalInfoStepView: View {
                             )
                             .tint(CoachTheme.Palette.accent)
                             .accessibilityIdentifier("DataInput.AgeSlider")
-                            .onChange(of: age) { _, _ in updateProfile() }
                         }
                     }
                 }
 
-                Button(action: onComplete) {
+                Button(action: {
+                    // Save only on confirm, so Cancel in Edit Profile discards changes.
+                    saveProfile()
+                    onComplete()
+                }) {
                     Text("Continue")
                 }
                 .buttonStyle(CoachPrimaryButtonStyle())
@@ -157,31 +157,33 @@ struct PersonalInfoStepView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("DataInputScreen")
-        .onAppear {
-            if userHeight > 0 {
-                // Round before splitting: truncation turns 177.8cm (69.99")
-                // into 5'9" and shrinks the stored height on every edit.
-                let totalInches = Int((userHeight / ProfileUnits.centimetersPerInch).rounded())
-                heightFeet = max(3, min(7, totalInches / 12))
-                heightInches = totalInches % 12
-            } else {
-                heightFeet = 5
-                heightInches = 8
-            }
+        .onAppear(perform: loadProfile)
+        // The pager can build this step before Apple Health finishes syncing.
+        .onChange(of: [userHeight, userWeight, Double(userAge)]) { _, _ in loadProfile() }
+    }
 
-            if userWeight > 0 {
-                weightPounds = (userWeight * ProfileUnits.poundsPerKilogram).rounded()
-            } else {
-                weightPounds = 150
-            }
+    private func loadProfile() {
+        if userHeight > 0 {
+            // Round before splitting: truncation turns 177.8cm (69.99")
+            // into 5'9" and shrinks the stored height on every edit.
+            let totalInches = Int((userHeight / ProfileUnits.centimetersPerInch).rounded())
+            heightFeet = max(3, min(7, totalInches / 12))
+            heightInches = totalInches % 12
+        } else {
+            heightFeet = 5
+            heightInches = 8
+        }
 
-            if userAge > 0 {
-                age = userAge
-            } else {
-                age = 25
-            }
+        if userWeight > 0 {
+            weightPounds = (userWeight * ProfileUnits.poundsPerKilogram).rounded()
+        } else {
+            weightPounds = 150
+        }
 
-            updateProfile()
+        if userAge > 0 {
+            age = userAge
+        } else {
+            age = 25
         }
     }
 
@@ -194,7 +196,7 @@ struct PersonalInfoStepView: View {
         userHeight > 0 || userWeight > 0 || userAge > 0
     }
 
-    private func updateProfile() {
+    private func saveProfile() {
         let totalInches = Double(heightFeet * 12 + heightInches)
         // Inverse of the onAppear conversions so values round-trip exactly.
         userHeight = totalInches * ProfileUnits.centimetersPerInch
