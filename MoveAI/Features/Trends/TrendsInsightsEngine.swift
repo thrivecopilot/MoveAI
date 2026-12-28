@@ -234,14 +234,16 @@ enum TrendsInsightsEngine {
                     accumulator.warningCount += 1
                 }
 
-                if sessionIndex < 2 {
-                    accumulator.newestWindowBurden += severityWeight
-                } else if sessionIndex < 4 {
-                    accumulator.previousWindowBurden += severityWeight
-                }
-
                 issueAccumulators[kind] = accumulator
             }
+        }
+
+        // Judge each issue's trend only on clips whose camera angle could show it.
+        for kind in issueAccumulators.keys {
+            let burdens = IssueCoverage.observableSessions(for: kind, in: recent)
+                .map { IssueCoverage.burden(of: kind, in: $0) }
+            issueAccumulators[kind]?.newestWindowBurden = mean(Array(burdens.prefix(2))) ?? 0
+            issueAccumulators[kind]?.previousWindowBurden = mean(Array(burdens.dropFirst(2).prefix(2))) ?? 0
         }
 
         let troubleAreas: [TroubleFixCardModel] = issueAccumulators.values

@@ -297,13 +297,13 @@ struct TrendsView: View {
                 if let memory = snapshot.athleteMemory {
                     HStack(spacing: 10) {
                         athleteMemoryMetricTile(
-                            eyebrow: "Personal Best",
+                            eyebrow: memory.baseline.personalBestJudgedDepth ? "Personal Best" : "Best (No Depth)",
                             value: "\(memory.baseline.personalBestInt)",
                             valueColor: CoachTheme.Palette.scoreColor(memory.baseline.personalBestScore),
                             subtitle: baselineMetricSubtitle(memory.baseline)
                         )
 
-                        latestVsBestTile(memory.bestVsLatest)
+                        latestVsBestTile(memory.bestVsLatest, latestJudgedDepth: memory.latestJudgedDepth)
                     }
 
                     cueEffectivenessBlock(memory.cueEffectiveness)
@@ -412,7 +412,7 @@ struct TrendsView: View {
         )
     }
 
-    private func latestVsBestTile(_ comparison: SessionComparisonInsight?) -> some View {
+    private func latestVsBestTile(_ comparison: SessionComparisonInsight?, latestJudgedDepth: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             CoachEyebrow(text: "Latest vs Best", color: .secondary)
 
@@ -451,6 +451,17 @@ struct TrendsView: View {
                     .foregroundColor(.secondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.82)
+            } else if !latestJudgedDepth {
+                Text("No Depth View")
+                    .font(.system(size: 18, weight: .bold, design: .rounded))
+                    .foregroundColor(CoachTheme.Palette.warning)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+
+                Text("Film side or 45° to compare")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .lineLimit(2)
             } else {
                 Text("PR Set")
                     .font(.system(size: 22, weight: .bold, design: .rounded))

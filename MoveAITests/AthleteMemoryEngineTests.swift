@@ -50,6 +50,55 @@ final class AthleteMemoryEngineTests: XCTestCase {
         XCTAssertEqual(snapshot.cueEffectiveness.sessionsNeededForBaseline, 2)
     }
 
+    // MARK: - Camera Coverage
+
+    func testFrontViewSquatIsNeverAPersonalBestAndClearsNothing() throws {
+        let side = makeSession(daysAgo: 3, movement: .squat, score: 80, feedback: [feedback(.squatDepthTooShallow)], cameraAngle: .side)
+        let front = makeSession(daysAgo: 1, movement: .squat, score: 100, feedback: [], cameraAngle: .front)
+
+        XCTAssertNil(AthleteMemoryEngine.compareSession(front, against: [side, front]))
+
+        let snapshot = try XCTUnwrap(AthleteMemoryEngine.buildSnapshot(sessions: [side, front], movement: .squat))
+        XCTAssertEqual(snapshot.baseline.personalBestSessionId, side.id)
+        XCTAssertTrue(snapshot.baseline.personalBestJudgedDepth)
+        XCTAssertFalse(snapshot.latestJudgedDepth)
+        XCTAssertNil(snapshot.bestVsLatest)
+    }
+
+    func testCompareSession_clearsOnlyIssuesTheCameraCouldSee() throws {
+        let front = makeSession(daysAgo: 5, movement: .squat, score: 100, feedback: [feedback(.squatKneeValgus)], cameraAngle: .front)
+        let earlierSide = makeSession(daysAgo: 3, movement: .squat, score: 80, feedback: [feedback(.squatDepthTooShallow)], cameraAngle: .side)
+        let latestSide = makeSession(daysAgo: 1, movement: .squat, score: 90, feedback: [], cameraAngle: .side)
+
+        let insight = try XCTUnwrap(
+            AthleteMemoryEngine.compareSession(latestSide, against: [front, earlierSide, latestSide])
+        )
+        XCTAssertEqual(insight.referenceBestSessionId, earlierSide.id, "The front view score leaves out depth")
+        XCTAssertTrue(insight.isNewPersonalBest)
+        XCTAssertEqual(insight.resolvedIssues, [.squatDepthTooShallow], "A side view can't clear knee valgus")
+    }
+
+    func testCompareSession_cameraLimitedClipIsNotCompared() {
+        let side = makeSession(daysAgo: 3, movement: .squat, score: 80, feedback: [], cameraAngle: .side)
+        let limited = makeSession(daysAgo: 1, movement: .squat, score: 100, feedback: [feedback(.squatCameraAngleLimited)], cameraAngle: .diagonal)
+        XCTAssertNil(AthleteMemoryEngine.compareSession(limited, against: [side, limited]))
+    }
+
+    func testFrontViewClipsDoNotMakeADepthCueLookLikeItIsWorking() {
+        let sides = (3...5).map {
+            makeSession(daysAgo: $0, movement: .squat, score: 80, feedback: [feedback(.squatDepthTooShallow)], cameraAngle: .side)
+        }
+        let fronts = (1...2).map {
+            makeSession(daysAgo: $0, movement: .squat, score: 100, feedback: [], cameraAngle: .front)
+        }
+        let cue = AthleteMemoryEngine.evaluateCueEffectiveness(from: sides + fronts, movement: .squat)
+        XCTAssertEqual(cue.issueKind, .squatDepthTooShallow)
+        XCTAssertEqual(cue.status, .plateaued)
+
+        let trends = TrendsInsightsEngine.buildSnapshot(sessions: sides + fronts, movement: .squat)
+        XCTAssertNotEqual(trends.primaryFix?.direction, .improving)
+    }
+
     // MARK: - Movement Baseline
 
     func testBuildBaseline_computesAveragesDominantContextAndGoodUnitRate() throws {
