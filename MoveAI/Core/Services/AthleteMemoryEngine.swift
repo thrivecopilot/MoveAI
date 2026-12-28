@@ -21,6 +21,8 @@ enum AthleteMemoryEngine {
         var sessionsSeen: Set<UUID> = []
         var newestWindowBurden: Double = 0
         var priorWindowBurden: Double = 0
+        var newestWindowCount: Int = 0
+        var priorWindowCount: Int = 0
     }
 
     // MARK: - Snapshot
@@ -48,6 +50,7 @@ enum AthleteMemoryEngine {
             movement: movement,
             baseline: baseline,
             bestVsLatest: bestVsLatest,
+            latestJudgedDepth: analyzed.first.map(judgesDepth) ?? true,
             cueEffectiveness: cueEffectiveness
         )
     }
@@ -68,7 +71,9 @@ enum AthleteMemoryEngine {
     ) -> MovementBaseline? {
         guard !analyzed.isEmpty else { return nil }
 
-        guard let bestSession = bestScoredSession(in: analyzed),
+        // A front view skips depth, so its score is not comparable to one that includes it.
+        let depthJudged = analyzed.filter(judgesDepth)
+        guard let bestSession = bestScoredSession(in: depthJudged.isEmpty ? analyzed : depthJudged),
               let bestScore = bestSession.analysisResult?.score else {
             return nil
         }
@@ -107,6 +112,7 @@ enum AthleteMemoryEngine {
             personalBestScore: bestScore,
             personalBestSessionId: bestSession.id,
             personalBestDate: bestSession.timestamp,
+            personalBestJudgedDepth: !depthJudged.isEmpty,
             averageScore: averageScore,
             totalAnalyzedSessions: analyzed.count,
             dominantCameraAngle: dominantCameraAngle,
@@ -117,16 +123,18 @@ enum AthleteMemoryEngine {
 
     // MARK: - Best vs. Latest Comparison
 
+    /// Returns nil when the target's camera angle could not show squat depth: its score
+    /// leaves depth out, so it can't be ranked against a personal best.
     static func compareSession(
         _ target: Session,
         against history: [Session]
     ) -> SessionComparisonInsight? {
-        guard let targetResult = target.analysisResult else { return nil }
+        guard let targetResult = target.analysisResult, judgesDepth(target) else { return nil }
 
         let otherAnalyzed = analyzedSessions(from: history, movement: target.movementType)
             .filter { $0.id != target.id }
 
-        guard let referenceBest = bestScoredSession(in: otherAnalyzed),
+        guard let referenceBest = bestScoredSession(in: otherAnalyzed.filter(judgesDepth)),
               let referenceBestResult = referenceBest.analysisResult else {
             return nil
         }
@@ -157,7 +165,10 @@ enum AthleteMemoryEngine {
         }
 
         let resolvedIssues = priorIssueCounts.keys
-            .filter { !targetIssues.contains($0) }
+            .filter {
+                !targetIssues.contains($0)
+                    && IssueCoverage.canObserve($0, in: targetResult, movement: target.movementType)
+            }
             .sorted { lhs, rhs in
                 let lhsCount = priorIssueCounts[lhs] ?? 0
                 let rhsCount = priorIssueCounts[rhs] ?? 0
@@ -254,8 +265,8 @@ enum AthleteMemoryEngine {
             )
         }
 
-        let newestCount = min(2, recent.count)
-        let priorCount = min(3, max(0, recent.count - newestCount))
+        let newestCount = topIssue.newestWindowCount
+        let priorCount = topIssue.priorWindowCount
         let newestAvg = topIssue.newestWindowBurden / Double(max(newestCount, 1))
         let priorAvg = priorCount > 0 ? (topIssue.priorWindowBurden / Double(priorCount)) : 0
 
@@ -381,6 +392,11 @@ enum AthleteMemoryEngine {
             }
     }
 
+    private static func judgesDepth(_ session: Session) -> Bool {
+        guard let result = session.analysisResult else { return false }
+        return IssueCoverage.judgesDepth(result, movement: session.movementType)
+    }
+
     private static func bestScoredSession(in sortedNewestFirst: [Session]) -> Session? {
         sortedNewestFirst.max { lhs, rhs in
             let lhsScore = lhs.analysisResult?.score ?? -.greatestFiniteMagnitude
@@ -454,14 +470,21 @@ enum AthleteMemoryEngine {
                 accumulator.weightedBurden += weight * recencyWeight
                 accumulator.sessionsSeen.insert(session.id)
 
-                if index < 2 {
-                    accumulator.newestWindowBurden += weight
-                } else if index < 5 {
-                    accumulator.priorWindowBurden += weight
-                }
-
                 accumulators[kind] = accumulator
             }
+        }
+
+        // Compare only clips whose view could show the issue; otherwise a front view
+        // would look like a drop in depth problems.
+        for kind in accumulators.keys {
+            let burdens = IssueCoverage.observableSessions(for: kind, in: recentNewestFirst)
+                .map { IssueCoverage.burden(of: kind, in: $0) }
+            let newest = burdens.prefix(2)
+            let prior = burdens.dropFirst(2).prefix(3)
+            accumulators[kind]?.newestWindowBurden = newest.reduce(0, +)
+            accumulators[kind]?.newestWindowCount = newest.count
+            accumulators[kind]?.priorWindowBurden = prior.reduce(0, +)
+            accumulators[kind]?.priorWindowCount = prior.count
         }
 
         return accumulators.values.sorted { lhs, rhs in

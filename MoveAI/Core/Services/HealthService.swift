@@ -21,21 +21,15 @@ class HealthService: HealthServiceProtocol {
             throw HealthServiceError.notAvailable
         }
         
-        // Check if we have permissions
-        let heightType = HKObjectType.quantityType(forIdentifier: .height)!
-        let weightType = HKObjectType.quantityType(forIdentifier: .bodyMass)!
-        let dateOfBirthType = HKObjectType.characteristicType(forIdentifier: .dateOfBirth)!
-        
-        let heightStatus = healthStore.authorizationStatus(for: heightType)
-        let weightStatus = healthStore.authorizationStatus(for: weightType)
-        let dateOfBirthStatus = healthStore.authorizationStatus(for: dateOfBirthType)
-        
-        // If we don't have permissions, throw error
-        if heightStatus != .sharingAuthorized || 
-           weightStatus != .sharingAuthorized || 
-           dateOfBirthStatus != .sharingAuthorized {
-            throw HealthServiceError.permissionsNotGranted
-        }
+        // authorizationStatus(for:) only reports write access, and this app never
+        // writes. HealthKit hides read denials, so ask (a no-op once answered) and
+        // treat missing values as "not available" (0) below.
+        let typesToRead: Set<HKObjectType> = [
+            HKObjectType.quantityType(forIdentifier: .height)!,
+            HKObjectType.quantityType(forIdentifier: .bodyMass)!,
+            HKObjectType.characteristicType(forIdentifier: .dateOfBirth)!
+        ]
+        try await healthStore.requestAuthorization(toShare: [], read: typesToRead)
         
         // Fetch height
         let height = try await fetchHeight()
@@ -70,8 +64,8 @@ class HealthService: HealthServiceProtocol {
                 }
                 
                 guard let sample = samples?.first as? HKQuantitySample else {
-                    // No height data available, use demo data
-                    continuation.resume(returning: (feet: 5, inches: 9))
+                    // Not available: callers keep the stored value.
+                    continuation.resume(returning: (feet: 0, inches: 0))
                     return
                 }
                 
@@ -103,8 +97,8 @@ class HealthService: HealthServiceProtocol {
                 }
                 
                 guard let sample = samples?.first as? HKQuantitySample else {
-                    // No weight data available, use demo data
-                    continuation.resume(returning: 155)
+                    // Not available: callers keep the stored value.
+                    continuation.resume(returning: 0)
                     return
                 }
                 
@@ -124,8 +118,8 @@ class HealthService: HealthServiceProtocol {
                 let dateOfBirthComponents = try healthStore.dateOfBirthComponents()
                 
                 guard let birthYear = dateOfBirthComponents.year else {
-                    // No date of birth available, use demo data
-                    continuation.resume(returning: 30)
+                    // Not available: callers keep the stored value.
+                    continuation.resume(returning: 0)
                     return
                 }
                 
@@ -134,8 +128,8 @@ class HealthService: HealthServiceProtocol {
                 
                 continuation.resume(returning: age)
             } catch {
-                // No date of birth available, use demo data
-                continuation.resume(returning: 30)
+                // Not available: callers keep the stored value.
+                continuation.resume(returning: 0)
             }
         }
     }

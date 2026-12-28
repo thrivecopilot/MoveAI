@@ -45,7 +45,6 @@ struct ShareVideoHUDMetadata: Equatable {
     let scoreText: String?
     let scoreValue: Double?
     let summaryText: String
-    let watermarkText: String
 }
 
 struct SkeletonBoneSegment: Equatable {
@@ -246,8 +245,7 @@ enum ShareVideoExporter {
                 movementTitle: movementTitle,
                 scoreText: nil,
                 scoreValue: nil,
-                summaryText: "FORM CLIP",
-                watermarkText: "moveai.app"
+                summaryText: "FORM CLIP"
             )
         }
 
@@ -275,8 +273,7 @@ enum ShareVideoExporter {
             movementTitle: movementTitle,
             scoreText: "\(roundedScore)",
             scoreValue: result.score,
-            summaryText: summaryText,
-            watermarkText: "moveai.app"
+            summaryText: summaryText
         )
     }
 
@@ -293,7 +290,10 @@ enum ShareVideoExporter {
         let lastTs = rawTimes.last ?? 0
         let span = lastTs - firstTs
 
-        let useTimestamps = span > 0.05 && span <= videoDuration * 1.25
+        // Pose files saved by older builds rounded timestamps to whole seconds, which
+        // would step the skeleton once per second. Fall back to even spacing for those.
+        let hasDistinctTimestamps = Set(rawTimes).count * 2 > poses.count
+        let useTimestamps = hasDistinctTimestamps && span > 0.05 && span <= videoDuration * 1.25
         let isRelativeEpoch = firstTs >= 0 && firstTs < videoDuration
 
         var result: [Double] = []
@@ -315,6 +315,16 @@ enum ShareVideoExporter {
         }
 
         return result
+    }
+
+    /// Key times for a `.discrete` keyframe animation. Core Animation requires one more
+    /// key time than values, ending at `1.0`, and ignores the array otherwise.
+    static func discreteKeyTimes(
+        for poses: [PoseDetectionResult],
+        videoDuration: TimeInterval
+    ) -> [Double] {
+        let starts = normalizedPoseKeyTimes(for: poses, videoDuration: videoDuration)
+        return starts.isEmpty ? [] : starts + [1.0]
     }
 
     // MARK: - Highlight Video Export
@@ -493,7 +503,6 @@ enum ShareVideoExporter {
         let uiScale = max(0.55, min(1.8, shortEdge / 1080.0))
         let horizontalMargin = (36.0 * uiScale).rounded()
         let topMargin = max(40.0 * uiScale, renderSize.height * 0.04).rounded()
-        let bottomMargin = max(34.0 * uiScale, renderSize.height * 0.032).rounded()
 
         if let leftBadge = renderTopLeftPillImage(metadata: hud, scale: uiScale) {
             let leftLayer = CALayer()
@@ -519,19 +528,6 @@ enum ShareVideoExporter {
                 height: rightBadge.size.height
             )
             overlayLayer.addSublayer(rightLayer)
-        }
-
-        if let watermark = renderBottomWatermarkImage(text: hud.watermarkText, scale: uiScale) {
-            let watermarkLayer = CALayer()
-            watermarkLayer.contents = watermark.cgImage
-            watermarkLayer.contentsGravity = .resizeAspect
-            watermarkLayer.frame = CGRect(
-                x: renderSize.width - horizontalMargin - watermark.size.width,
-                y: bottomMargin,
-                width: watermark.size.width,
-                height: watermark.size.height
-            )
-            overlayLayer.addSublayer(watermarkLayer)
         }
 
         parentLayer.addSublayer(overlayLayer)
@@ -565,7 +561,7 @@ enum ShareVideoExporter {
         let glowWidth = boneWidth * 2.4
         let jointRadius = max(3.5, 6.5 * uiScale)
 
-        let keyTimes = normalizedPoseKeyTimes(for: sampledPoses, videoDuration: duration)
+        let keyTimes = discreteKeyTimes(for: sampledPoses, videoDuration: duration)
             .map { NSNumber(value: $0) }
 
         var bonePaths: [CGPath] = []
@@ -865,56 +861,6 @@ enum ShareVideoExporter {
             let textOriginY = (size.height - textColumnHeight) / 2.0
             labelNS.draw(at: CGPoint(x: textOriginX, y: textOriginY))
             summaryNS.draw(at: CGPoint(x: textOriginX, y: textOriginY + labelNS.size().height + 4.0 * scale))
-        }
-    }
-
-    private static func renderBottomWatermarkImage(
-        text: String,
-        scale: CGFloat
-    ) -> UIImage? {
-        let padX = 18.0 * scale
-        let padY = 10.0 * scale
-        let font = roundedFont(size: 20.0 * scale, weight: .semibold)
-        let attr: [NSAttributedString.Key: Any] = [
-            .font: font,
-            .foregroundColor: UIColor(white: 1.0, alpha: 0.88),
-            .kern: 0.8 * scale
-        ]
-        let textNS = NSAttributedString(string: text, attributes: attr)
-        let textSize = textNS.size()
-
-        let dotSize = 8.0 * scale
-        let dotSpacing = 8.0 * scale
-        let size = CGSize(
-            width: (padX * 2 + dotSize + dotSpacing + textSize.width).rounded(.up),
-            height: (padY * 2 + textSize.height).rounded(.up)
-        )
-
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1.0
-        format.opaque = false
-
-        return UIGraphicsImageRenderer(size: size, format: format).image { _ in
-            let rect = CGRect(origin: .zero, size: size)
-            let pillPath = UIBezierPath(roundedRect: rect.insetBy(dx: 1, dy: 1), cornerRadius: size.height / 2.0)
-
-            UIColor(red: 0.04, green: 0.047, blue: 0.063, alpha: 0.68).setFill()
-            pillPath.fill()
-
-            UIColor(white: 1.0, alpha: 0.14).setStroke()
-            pillPath.lineWidth = max(1.2, 1.5 * scale)
-            pillPath.stroke()
-
-            let dotRect = CGRect(
-                x: padX,
-                y: (size.height - dotSize) / 2.0,
-                width: dotSize,
-                height: dotSize
-            )
-            cyanColor.setFill()
-            UIBezierPath(ovalIn: dotRect).fill()
-
-            textNS.draw(at: CGPoint(x: padX + dotSize + dotSpacing, y: padY))
         }
     }
 }

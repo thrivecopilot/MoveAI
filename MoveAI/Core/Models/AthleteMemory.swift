@@ -6,6 +6,8 @@ struct MovementBaseline: Equatable {
     let personalBestScore: Double
     let personalBestSessionId: UUID
     let personalBestDate: Date
+    /// False when no clip so far was filmed from an angle that shows squat depth.
+    let personalBestJudgedDepth: Bool
     let averageScore: Double
     let totalAnalyzedSessions: Int
     let dominantCameraAngle: CameraAngle?
@@ -120,5 +122,7 @@ struct AthleteMemorySnapshot: Equatable {
     let movement: MovementType
     let baseline: MovementBaseline
     let bestVsLatest: SessionComparisonInsight?
+    /// False when the latest clip's camera angle could not show squat depth, so it is not compared.
+    let latestJudgedDepth: Bool
     let cueEffectiveness: CueEffectivenessInsight
 }

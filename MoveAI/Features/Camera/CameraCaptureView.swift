@@ -97,6 +97,7 @@ struct CameraCaptureView: View {
             }
         }
         .onDisappear {
+            cameraService.cancelRecording()
             cameraService.stopSession()
         }
         .onChange(of: cameraService.hasPermission) { hasPermission in
