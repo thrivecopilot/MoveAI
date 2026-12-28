@@ -433,7 +433,7 @@ final class PlaybackController: ObservableObject {
 
     init(videoURL: URL) {
         self.videoURL = videoURL
-        overlayClock.readTime = { [weak self] in self?.displayedFrameTime ?? 0 }
+        overlayClock.readTime = { [weak self] lead in self?.displayedFrameTime(lead: lead) ?? 0 }
     }
 
     deinit {
@@ -627,10 +627,17 @@ final class PlaybackController: ObservableObject {
         }
     }
 
-    /// Start time of the video frame on screen.
-    private var displayedFrameTime: Double {
+    /// Start time of the video frame that is on screen `lead` seconds from now.
+    private func displayedFrameTime(lead: TimeInterval) -> Double {
         guard let player else { return 0 }
-        let time = seekQueue.isSeeking ? timeShownDuringSeek : seconds(of: player)
+        let time: Double
+        if seekQueue.isSeeking {
+            time = timeShownDuringSeek
+        } else {
+            // The timebase rate is 0 while paused or waiting for data, unlike `player.rate`.
+            let rate = player.currentItem?.timebase.map { CMTimebaseGetRate($0) } ?? 0
+            time = seconds(of: player) + lead * rate
+        }
         return frameTimes.frameStart(at: time)
     }
 

@@ -9,7 +9,8 @@ import SwiftUI
 final class PoseOverlayClock: ObservableObject {
     @Published private(set) var time: Double = 0
 
-    var readTime: @MainActor () -> Double = { 0 }
+    /// Returns the start of the video frame on screen the given number of seconds from now.
+    var readTime: @MainActor (_ lead: TimeInterval) -> Double = { _ in 0 }
 
     var isRunning = false {
         didSet {
@@ -26,8 +27,9 @@ final class PoseOverlayClock: ObservableObject {
     private var link: CADisplayLink?
 
     /// Reads the time once, for example after a seek while paused.
-    func refresh() {
-        let newTime = readTime()
+    /// - Parameter lead: How long until the redraw reaches the screen.
+    func refresh(lead: TimeInterval = 0) {
+        let newTime = readTime(lead)
         if newTime != time {
             time = newTime
         }
@@ -55,7 +57,8 @@ private final class DisplayLinkTarget: NSObject {
             link.invalidate()
             return
         }
-        clock.refresh()
+        // What is drawn now appears at the next refresh, so draw the pose for that moment.
+        clock.refresh(lead: max(0, link.targetTimestamp - CACurrentMediaTime()))
     }
 }
 
