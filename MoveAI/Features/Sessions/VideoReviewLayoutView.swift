@@ -51,8 +51,7 @@ struct VideoReviewLayoutView: View {
     @State private var isAnalyzing = false
     @State private var analysisErrorMessage: String?
     @State private var showingTechniquePicker = false
-    @State private var showingShareSheet = false
-    @State private var shareItems: [Any] = []
+    @State private var sharePayload: SharePayload?
     @State private var isExportingHighlight = false
     @State private var highlightExportError: String?
     @State private var highlightExportTask: Task<Void, Never>?
@@ -228,8 +227,8 @@ struct VideoReviewLayoutView: View {
                     applyTechniqueChange(technique: technique, stance: stance)
                 }
             }
-            .sheet(isPresented: $showingShareSheet) {
-                ActivityShareSheet(items: shareItems)
+            .sheet(item: $sharePayload) { payload in
+                ActivityShareSheet(items: payload.items)
                     .presentationDetents([.medium, .large])
             }
             .overlay(alignment: .top) {
@@ -434,8 +433,9 @@ struct VideoReviewLayoutView: View {
 
     private func presentShareSheet(for session: Session, includeVideo: Bool) {
         CoachHaptics.impact(.light)
-        shareItems = SessionSharePayloadBuilder.activityItems(session: session, includeVideo: includeVideo)
-        showingShareSheet = true
+        sharePayload = SharePayload(
+            items: SessionSharePayloadBuilder.activityItems(session: session, includeVideo: includeVideo)
+        )
     }
 
     private func exportAndShareHighlightVideo(for session: Session) {
@@ -456,8 +456,9 @@ struct VideoReviewLayoutView: View {
                     isExportingHighlight = false
                     highlightExportTask = nil
                     CoachHaptics.success()
-                    shareItems = SessionSharePayloadBuilder.highlightItems(session: hydrated, exportedURL: exportedURL)
-                    showingShareSheet = true
+                    sharePayload = SharePayload(
+                        items: SessionSharePayloadBuilder.highlightItems(session: hydrated, exportedURL: exportedURL)
+                    )
                 }
             } catch ShareVideoExportError.cancelled {
                 await MainActor.run {

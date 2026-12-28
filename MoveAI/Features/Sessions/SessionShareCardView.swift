@@ -297,30 +297,32 @@ enum SessionSharePayloadBuilder {
            let image = renderCardImage(session: session, analysisResult: result) {
             items.append(image)
         }
-        items.append(shareCaption(for: session))
+        items.append(captionItem(for: session))
 
         if includeVideo, FileManager.default.fileExists(atPath: session.videoURL.path) {
             items.append(session.videoURL)
         }
 
-        return withPreview(items, for: session)
+        return items
     }
 
     @MainActor
     static func highlightItems(session: Session, exportedURL: URL) -> [Any] {
-        withPreview([exportedURL, shareCaption(for: session)], for: session)
+        [exportedURL, captionItem(for: session)]
     }
 
-    /// Gives the share sheet header a title and score thumbnail. Without it, iOS previews
-    /// the caption and shows a generic text icon.
+    /// The caption, carrying the share sheet header's title and score thumbnail. iOS builds
+    /// the header from the caption and shows a generic text icon otherwise. Only one item may
+    /// supply a preview: with more, the title becomes "2 Images".
     @MainActor
-    private static func withPreview(_ items: [Any], for session: Session) -> [Any] {
+    private static func captionItem(for session: Session) -> Any {
+        let caption = shareCaption(for: session)
         guard let result = session.analysisResult,
               let thumbnail = renderThumbnail(score: result.score) else {
-            return items
+            return caption
         }
         let title = "\(session.displayName) · \(Int(result.score.rounded()))/100"
-        return items.map { SharePreviewItem(item: $0, title: title, thumbnail: thumbnail) }
+        return SharePreviewItem(item: caption, title: title, thumbnail: thumbnail)
     }
 
     /// Square score ring: the full card is unreadable at the share sheet's icon size.
@@ -334,6 +336,13 @@ enum SessionSharePayloadBuilder {
         renderer.scale = 3.0
         return renderer.uiImage
     }
+}
+
+/// Items for one presentation. Presenting with `.sheet(item:)` guarantees the sheet is built
+/// with its content; a separate flag could open it empty the first time.
+struct SharePayload: Identifiable {
+    let id = UUID()
+    let items: [Any]
 }
 
 /// Shares `item` unchanged and supplies the share sheet's header preview.

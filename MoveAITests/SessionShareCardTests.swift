@@ -18,27 +18,28 @@ final class SessionShareCardTests: XCTestCase {
 
     func testActivityItemsIncludeImageAndCaption() {
         let session = PreviewData.sessionWithAnalysis()
-        let previews = SessionSharePayloadBuilder.activityItems(session: session, includeVideo: false)
-            .compactMap { $0 as? SharePreviewItem }
-        let items = previews.map(\.item)
+        let items = SessionSharePayloadBuilder.activityItems(session: session, includeVideo: false)
 
         XCTAssertTrue(items.contains { $0 is UIImage }, "Activity items should include rendered share card image")
         XCTAssertTrue(
-            items.contains { ($0 as? String)?.contains("Form Score:") == true },
+            items.contains { (($0 as? SharePreviewItem)?.item as? String)?.contains("Form Score:") == true },
             "Activity items should include score caption"
         )
     }
 
-    func testEveryShareItemSuppliesTitleAndThumbnail() throws {
+    func testExactlyOneShareItemSuppliesThePreview() throws {
         let session = PreviewData.sessionWithAnalysis()
         let videoURL = URL(fileURLWithPath: "/tmp/highlight.mp4")
-        let items = SessionSharePayloadBuilder.activityItems(session: session)
-            + SessionSharePayloadBuilder.highlightItems(session: session, exportedURL: videoURL)
         let controller = UIActivityViewController(activityItems: [], applicationActivities: nil)
 
-        XCTAssertEqual(items.count, 4)
-        for item in items {
-            let preview = try XCTUnwrap(item as? SharePreviewItem)
+        for items in [
+            SessionSharePayloadBuilder.activityItems(session: session),
+            SessionSharePayloadBuilder.highlightItems(session: session, exportedURL: videoURL)
+        ] {
+            XCTAssertEqual(items.count, 2)
+            let previews = items.compactMap { $0 as? SharePreviewItem }
+            XCTAssertEqual(previews.count, 1, "More than one preview makes iOS title the sheet by item count")
+            let preview = try XCTUnwrap(previews.first)
             let metadata = try XCTUnwrap(preview.activityViewControllerLinkMetadata(controller))
             XCTAssertTrue(metadata.title?.contains("/100") == true)
             XCTAssertNotNil(metadata.iconProvider)
