@@ -158,7 +158,6 @@ final class ShareVideoExporterTests: XCTestCase {
         XCTAssertEqual(hud.movementTitle, "SQUAT")
         XCTAssertEqual(hud.scoreText, "88")
         XCTAssertEqual(hud.summaryText, "3/3 GOOD")
-        XCTAssertEqual(hud.watermarkText, "moveai.app")
     }
 
     func testHUDBadgeMetadataForMuayThaiWithStrikeSummary() {

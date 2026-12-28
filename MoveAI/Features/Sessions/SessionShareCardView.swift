@@ -245,10 +245,6 @@ struct SessionShareCardView: View {
                         .tracking(1.1)
                         .foregroundColor(.white.opacity(0.45))
                     Spacer()
-                    Text("moveai.app")
-                        .font(.system(size: 11, weight: .bold, design: .rounded))
-                        .tracking(0.4)
-                        .foregroundColor(CoachTheme.Palette.accent)
                 }
             }
             .padding(24)
