@@ -5,7 +5,7 @@ Line numbers are for `main`. The playback, overlay and extraction code cited her
 
 ## Result
 
-Gaps 1 to 4 are confirmed. Gap 5 is wrong for imported videos and right, and worse than described, for videos recorded in the app. Gaps 6 to 8 are confirmed in code, but their effect was not measured.
+Gaps 1 to 4 are confirmed. Gap 5 is wrong for imported videos and right, and worse than described, for videos recorded in the app. Gaps 6 to 8 are confirmed in code. On the clips tested, gap 7 has a visible effect and a larger input for gap 6 did not help (see Mac results).
 
 **The planned fix for gap 5 needs to change.** Pose timestamps are saved as whole seconds (`.iso8601` at `MoveAI/Core/Models/Session.swift:345`), so in a reopened session about 30 poses share each timestamp. Looking poses up by timestamp, as the handoff suggests, would make the skeleton jump once a second. The Phase 1 design below avoids this.
 
@@ -16,8 +16,8 @@ Gaps 1 to 4 are confirmed. Gap 5 is wrong for imported videos and right, and wor
 | 3 | Joints shake | Confirmed, measured | S | Low |
 | 4 | Scrubbing sticks | Confirmed in code | S | Low |
 | 5 | Pose drifts from the video | Imported: rejected. Recorded in the app: confirmed | M | Medium |
-| 6 | Weak joints on small bodies | Input size confirmed, effect not measured | M | High: scores move |
-| 7 | Wrong person | Confirmed in code, effect not measured | M | High: scores move |
+| 6 | Weak joints on small bodies | Input size confirmed. Larger input did not help | M | High: scores move |
+| 7 | Wrong person | Confirmed, seen on one clip | M | High: scores move |
 | 8 | Busy screen | Confirmed in code | L | Medium |
 
 ## Evidence and fix
@@ -83,7 +83,7 @@ Exact times for recordings need video time stored at capture. That changes saved
 
 ## Measurements
 
-Vision poses are the device cache already in `MoveAITests/TestVideos/cache_device` (640 x 480 path). MediaPipe poses are from the handoff `poses/` folder. This covers the 18 Muay Thai clips. The three front squat clips have no saved Vision poses.
+Vision poses are the device cache already in `MoveAITests/TestVideos/cache_device` (640 x 480 path). MediaPipe poses are from the handoff `poses/` folder. This covers the 18 Muay Thai clips. The front squat clips are under Mac results.
 
 Values are the median across clips, divided by torso length. Smoothing is the prototype's median of 3 plus small Gaussian.
 
@@ -103,7 +103,7 @@ With smoothing, Vision is steady enough on these clips to fix the overlay withou
 
 - **There is no speed control.** Nothing in the app sets the playback rate, so 0.25x cannot be reached today. The speed button is a Phase 2 item. Phase 1 can add the rate to `PlaybackController` and test the overlay at 0.25x without adding a button.
 - **At the end of a video the skeleton stays on the last pose while the video returns to the first frame.** `VideoPlayerView.swift:546-547` seeks to zero without updating `currentTime`. Small, and in the same code, so Phase 1 should fix it.
-- **PR #2 now changes how pose times are saved.** Commit 809c37d on `ui-modernization` (2026-12-28, not yet built or tested) saves fractions of a second and fixes the highlight export for sessions saved earlier in whole seconds. If it stays, new recordings keep exact clock times. Sessions already saved still have whole seconds, so `PoseTrack` handles both and does not depend on that commit.
+- **PR #2 now changes how pose times are saved.** Commit 809c37d on `ui-modernization` (2026-12-28) saves fractions of a second and fixes the highlight export for sessions saved earlier in whole seconds. If it stays, new recordings keep exact clock times. Sessions already saved still have whole seconds, so `PoseTrack` handles both and does not depend on that commit.
 
 ## Phase 1 plan
 
@@ -116,10 +116,25 @@ Analyzers, extraction and saved pose data stay unchanged, so scores should not m
 
 **Base branch:** `ui-modernization` is recommended. It is the open PR #2, it is what is checked out on the Mac, and it changes the same review files. Starting from `main` means resolving those conflicts later.
 
-## Not done yet
+## Mac results
 
-These Phase 0 steps need the Mac:
+Run on 2026-12-28 on `ui-modernization` at 4225df4, with Vision on macOS, not on an iPhone.
 
-- Screenshots of the current review screens.
-- Vision poses for the squat clips, and for any clip at a larger input size. These inform Phase 3, not Phase 1.
-- A build or test run on either branch. Findings 1 to 5 come from reading the code and from saved poses, not from watching the app run.
+- The app builds. Of 242 unit tests, 228 passed, 14 were skipped and none failed.
+- The review screenshots use a scenario with no video, so they show nothing about the skeleton.
+
+Values are percentages of torso length, at 640 x 480 → 1280 x 1280. Distance is to raw MediaPipe poses.
+
+| Clip | Jitter, raw | Jitter, smoothed | Joints absent | Distance, raw |
+|---|---|---|---|---|
+| Squat side | 2.4 → 2.4 | 0.5 → 0.5 | 9.3% → 11.7% | 10.7 → 9.8 |
+| Squat front | 1.3 → 1.2 | 0.3 → 0.3 | 0.0% → 0.6% | 6.8 → 6.9 |
+| Squat diagonal | 1.7 → 1.5 | 0.4 → 0.3 | 0.1% → 0.6% | 7.4 → 8.7 |
+| jab_only | 1.8 → 1.8 | 0.6 → 0.6 | 0.4% → 0.3% | 6.6 → 6.7 |
+| cross_only | 2.3 → 2.3 | 0.6 → 0.6 | 2.4% → 1.8% | 6.0 → 6.0 |
+| roundhouse_clean | 1.9 → 1.9 | 0.6 → 0.6 | 1.5% → 1.2% | 7.5 → 7.5 |
+| right_round_kick | 3.2 → 3.2 | 1.0 → 1.0 | 2.7% → 2.9% | 7.4 → 7.3 |
+
+- **Gap 6:** the larger input gave no clear gain on these seven clips.
+- **Gap 7 is real.** In the first 5.3 s of the side squat, Vision was more than half a torso from MediaPipe in 58 of 185 compared frames (45 at the larger size). In the frames checked by eye, Vision was on a rower in the background. Vision saw more than one body in 50 of those 58 frames, so picking the largest or tracked person may help. That was not tested.
+- Phase 1 cannot fix gap 7. The skeleton will follow whichever person Vision picked.
