@@ -24,10 +24,8 @@ struct VideoPlayerView: View {
     var isFullBleed: Bool = false
     
     @State private var showingPoseOverlay = true
-    @State private var currentFrameIndex = 0
     @State private var videoSize: CGSize = CGSize(width: 1920, height: 1080)
     @State private var videoFrameRate: Double = 30.0
-    @State private var poseFrameRate: Double = 30.0
     @State private var showControls = true
     @Binding var seekToTime: TimeInterval?
     var onFullScreenToggle: (() -> Void)?
@@ -78,9 +76,6 @@ struct VideoPlayerView: View {
         }
         .onAppear {
             playback.setup()
-        }
-        .onChange(of: playback.currentTime) { _ in
-            updateFrameIndex()
         }
         .onChange(of: seekToTime) { newValue in
             if let time = newValue {
@@ -193,12 +188,12 @@ struct VideoPlayerView: View {
                                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                                     .clipped()
                                 if showingPoseOverlay, let poseData = poseData, !poseData.isEmpty {
-                                    PoseOverlayView(
-                                        pose: currentPose,
+                                    SyncedPoseOverlayView(
+                                        playback: playback,
+                                        clock: playback.overlayClock,
+                                        poses: poseData,
                                         previewSize: fillSize,
-                                        flipXAxis: true,
-                                        isUploadedVideo: !isRecordedLive,
-                                        style: .telemetry,
+                                        isRecordedLive: isRecordedLive,
                                         highlightedJoints: activeHighlightedJoints
                                     )
                                     .frame(width: filledWidth, height: filledHeight)
@@ -238,12 +233,12 @@ struct VideoPlayerView: View {
                             PlayerContainerView(player: player, useAspectFit: false)
                                 .frame(width: baseSize.width, height: baseSize.height)
                             if showingPoseOverlay, let poseData = poseData, !poseData.isEmpty {
-                                PoseOverlayView(
-                                    pose: currentPose,
+                                SyncedPoseOverlayView(
+                                    playback: playback,
+                                    clock: playback.overlayClock,
+                                    poses: poseData,
                                     previewSize: baseSize,
-                                    flipXAxis: true,
-                                    isUploadedVideo: !isRecordedLive,
-                                    style: .telemetry,
+                                    isRecordedLive: isRecordedLive,
                                     highlightedJoints: activeHighlightedJoints
                                 )
                                 .frame(width: baseSize.width, height: baseSize.height)
@@ -289,12 +284,12 @@ struct VideoPlayerView: View {
         Group {
             if showingPoseOverlay, let poseData = poseData, !poseData.isEmpty {
                 GeometryReader { geometry in
-                    PoseOverlayView(
-                        pose: currentPose,
+                    SyncedPoseOverlayView(
+                        playback: playback,
+                        clock: playback.overlayClock,
+                        poses: poseData,
                         previewSize: geometry.size,
-                        flipXAxis: true,  // Flip X-axis for video playback
-                        isUploadedVideo: !isRecordedLive,  // Use camera feed transformation for live recordings
-                        style: .telemetry,
+                        isRecordedLive: isRecordedLive,
                         highlightedJoints: activeHighlightedJoints
                     )
                     .allowsHitTesting(false)
@@ -331,43 +326,6 @@ struct VideoPlayerView: View {
             tolerance: 0.2
         )
     }
-
-    private var currentPose: PoseDetectionResult? {
-        guard let poseData = poseData, !poseData.isEmpty else { return nil }
-        
-        // Calculate pose frame rate dynamically
-        let calculatedPoseFrameRate = playback.duration > 0 ? Double(poseData.count) / playback.duration : 30.0
-        let effectivePoseFrameRate = calculatedPoseFrameRate > 0 ? calculatedPoseFrameRate : 30.0
-        
-        // Update pose frame rate if it's significantly different
-        if abs(poseFrameRate - effectivePoseFrameRate) > 1.0 {
-            poseFrameRate = effectivePoseFrameRate
-        }
-        
-        // Calculate frame index based on actual pose frame rate
-        let targetFrameIndex = Int(playback.currentTime * poseFrameRate)
-        let frameIndex = min(max(targetFrameIndex, 0), poseData.count - 1)
-        
-        return poseData[frameIndex]
-    }
-    
-    private func updateFrameIndex() {
-        guard let poseData = poseData, !poseData.isEmpty, playback.duration > 0 else { return }
-        
-        // Calculate pose frame rate dynamically
-        let calculatedPoseFrameRate = Double(poseData.count) / playback.duration
-        let effectivePoseFrameRate = calculatedPoseFrameRate > 0 ? calculatedPoseFrameRate : 30.0
-        
-        // Update pose frame rate if it's significantly different
-        if abs(poseFrameRate - effectivePoseFrameRate) > 1.0 {
-            poseFrameRate = effectivePoseFrameRate
-        }
-        
-        // Calculate frame index based on actual pose frame rate
-        let targetFrameIndex = Int(playback.currentTime * poseFrameRate)
-        currentFrameIndex = min(max(targetFrameIndex, 0), poseData.count - 1)
-    }
-
 }
 
 // MARK: - Constrained Height Modifier
@@ -442,7 +400,11 @@ final class PlaybackController: ObservableObject {
     }
 
     @Published var player: AVPlayer?
-    @Published var isPlaying = false
+    @Published var isPlaying = false {
+        didSet { overlayClock.isRunning = isPlaying }
+    }
+    /// Playback position for the timeline and cues. Updated 10 times a second during
+    /// playback because the whole review screen observes it. The skeleton uses `overlayClock`.
     @Published var currentTime: Double = 0
     @Published var duration: Double = 0
     @Published var playerStatus: AVPlayerItem.Status = .unknown
@@ -450,10 +412,18 @@ final class PlaybackController: ObservableObject {
     /// Display size of the video (naturalSize with preferredTransform applied). Used for aspect-fit layout; nil until loaded.
     @Published var videoDisplaySize: CGSize?
 
+    /// Drives the skeleton. Only the overlay observes it.
+    let overlayClock = PoseOverlayClock()
+    private(set) var playbackRate: Float = 1
+
     private let videoURL: URL
     private let statusObserver = PlayerStatusObserver()
     private var didSetup = false
-    private var latestSeekRequestID: Int = 0
+    private var seekQueue = SeekQueue()
+    /// A seek asked for before the player was ready. Only the newest one matters.
+    private var seekWhenReady: SeekQueue.Request?
+    /// Position of the frame on screen while a seek is in flight.
+    private var timeShownDuringSeek: Double = 0
     private var timeObserverToken: Any?
     private var endOfPlaybackObserver: NSObjectProtocol?
     /// Plain (non-@Published) reference so deinit can detach the time observer;
@@ -462,6 +432,7 @@ final class PlaybackController: ObservableObject {
 
     init(videoURL: URL) {
         self.videoURL = videoURL
+        overlayClock.readTime = { [weak self] in self?.displayedFrameTime ?? 0 }
     }
 
     deinit {
@@ -478,13 +449,14 @@ final class PlaybackController: ObservableObject {
         didSetup = true
 
         let player = AVPlayer(url: videoURL)
+        player.defaultRate = playbackRate
         self.player = player
         self.observedPlayer = player
 
         if let playerItem = player.currentItem {
             statusObserver.observePlayerItem(playerItem)
             statusObserver.onStatusChange = { [weak self] status in
-                self?.playerStatus = status
+                self?.playerStatusChanged(to: status)
             }
         }
 
@@ -496,7 +468,7 @@ final class PlaybackController: ObservableObject {
         ) { [weak self] time in
             guard let self else { return }
             let seconds = CMTimeGetSeconds(time)
-            if seconds.isFinite, !seconds.isNaN, self.isPlaying {
+            if seconds.isFinite, self.isPlaying, !self.seekQueue.isSeeking {
                 self.currentTime = seconds
             }
         }
@@ -543,8 +515,10 @@ final class PlaybackController: ObservableObject {
             object: player.currentItem,
             queue: .main
         ) { [weak self] _ in
-            self?.isPlaying = false
-            player.seek(to: .zero)
+            MainActor.assumeIsolated {
+                self?.isPlaying = false
+                self?.performSeek(to: 0)
+            }
         }
     }
     
@@ -552,38 +526,106 @@ final class PlaybackController: ObservableObject {
         guard let player, playerStatus == .readyToPlay else { return }
         if isPlaying {
             player.pause()
+            if !seekQueue.isSeeking {
+                currentTime = seconds(of: player)
+            }
         } else {
             player.play()
         }
         isPlaying.toggle()
+        overlayClock.refresh()
+    }
+
+    /// Sets the speed used by the current and later playback, for example 0.25.
+    func setPlaybackRate(_ rate: Float) {
+        playbackRate = rate
+        player?.defaultRate = rate
+        if isPlaying {
+            player?.rate = rate
+        }
     }
     
     func performSeek(to time: Double, precision: SeekPrecision = .exact) {
+        guard player != nil else { return }
+
+        let upperBound = duration.isFinite && duration > 0 ? duration : max(time, 0)
+        let request = SeekQueue.Request(
+            time: max(0, min(time, upperBound)),
+            isExact: precision == .exact
+        )
+        // Move the timeline with the finger. The video follows as each seek ends.
+        currentTime = request.time
+
+        guard playerStatus == .readyToPlay else {
+            seekWhenReady = request
+            return
+        }
+        enqueueSeek(request)
+    }
+
+    private func enqueueSeek(_ request: SeekQueue.Request) {
         guard let player else { return }
+        if !seekQueue.isSeeking {
+            timeShownDuringSeek = seconds(of: player)
+        }
+        if let next = seekQueue.request(request) {
+            startSeek(next)
+        }
+    }
 
-        let clampedTime: Double = {
-            let upperBound = duration.isFinite && duration > 0 ? duration : max(time, 0)
-            return max(0, min(time, upperBound))
-        }()
+    private func startSeek(_ request: SeekQueue.Request) {
+        guard let player else { return }
+        let precision: SeekPrecision = request.isExact ? .exact : .interactive
 
-        latestSeekRequestID += 1
-        let requestID = latestSeekRequestID
-        let targetTime = CMTime(seconds: clampedTime, preferredTimescale: 600)
-        let tolerance = precision.tolerance
-
-        player.seek(to: targetTime, toleranceBefore: tolerance, toleranceAfter: tolerance) { [weak self] finished in
+        player.seek(
+            to: CMTime(seconds: request.time, preferredTimescale: 600),
+            toleranceBefore: precision.tolerance,
+            toleranceAfter: precision.tolerance
+        ) { [weak self] _ in
             Task { @MainActor in
-                guard let self else { return }
-                guard requestID == self.latestSeekRequestID else { return }
-
-                let resolvedTime = CMTimeGetSeconds(player.currentTime())
-                if finished, resolvedTime.isFinite, !resolvedTime.isNaN {
-                    self.currentTime = resolvedTime
-                } else {
-                    self.currentTime = clampedTime
-                }
+                self?.seekEnded()
             }
         }
+    }
+
+    private func seekEnded() {
+        guard let player else { return }
+        timeShownDuringSeek = seconds(of: player)
+        if let next = seekQueue.finish() {
+            startSeek(next)
+        } else {
+            currentTime = timeShownDuringSeek
+        }
+        overlayClock.refresh()
+    }
+
+    private func playerStatusChanged(to status: AVPlayerItem.Status) {
+        playerStatus = status
+        switch status {
+        case .readyToPlay:
+            if let request = seekWhenReady {
+                seekWhenReady = nil
+                enqueueSeek(request)
+            }
+        case .failed:
+            // A failed item may never report the end of a seek.
+            seekQueue = SeekQueue()
+            seekWhenReady = nil
+        default:
+            break
+        }
+    }
+
+    /// Start time of the video frame on screen.
+    private var displayedFrameTime: Double {
+        guard let player else { return 0 }
+        let time = seekQueue.isSeeking ? timeShownDuringSeek : seconds(of: player)
+        return PoseTrack.frameStart(at: time, frameRate: nominalFrameRate)
+    }
+
+    private func seconds(of player: AVPlayer) -> Double {
+        let time = CMTimeGetSeconds(player.currentTime())
+        return time.isFinite ? time : 0
     }
     
     func timeString(_ time: Double) -> String {

@@ -40,7 +40,8 @@ struct PoseOverlayView: View {
                 if let pose = pose {
                     // Pose data - apply rotation only to pose elements
                     ZStack {
-                        ForEach(pose.keypoints) { keypoint in
+                        // By name: interpolated poses get new keypoint ids on every redraw.
+                        ForEach(pose.keypoints, id: \.name) { keypoint in
                             let highlightSeverity = BodyJoint(rawValue: keypoint.name).flatMap { highlightedJoints[$0] }
                             KeypointView(
                                 keypoint: keypoint,
