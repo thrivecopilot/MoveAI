@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Form review</title>
+<meta name="claude:search" content="A form checker for exercise and martial arts videos: squat, deadlift, bench press, jab, cross, round kick and running. A person picks or records a video, and the page tracks the body, counts reps or strikes, marks faults on the video and gives a cue and drills for each one. The video plays full screen like a social reel, with a details sheet to pull up. It has a timeline to scrub, a target pose or motion path overlay, a film check, a progress view and an optional review by Claude. Also called a form analysis or video coach app.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head><body>
+<div id="app" data-view="review">
+  <claude-header class="top"><button id="menu" aria-haspopup="dialog"><b id="ttl">Squat</b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button><span id="sub">Sample clip</span></claude-header>
+
+  <main id="review" data-sheet="0">
+    <section id="stage" aria-label="Video">
+      <video id="vid" muted loop playsinline preload="auto"></video>
+      <canvas id="over"></canvas>
+      <button id="big" aria-label="Play"><svg viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></svg></button>
+      <div id="toast" role="status"></div>
+      <div id="rail">
+        <button id="score"></button>
+        <button id="layer"><svg viewBox="0 0 24 24"><circle cx="12" cy="4.5" r="2"/><path d="M12 8v6M6 10l6-1.5L18 10M12 14l-4 7M12 14l4 7"/></svg></button>
+        <button id="zoom" aria-label="Show the full picture"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+        <button id="rate" aria-label="Playback speed">1×</button>
+      </div>
+      <button id="more" aria-expanded="false" aria-controls="panel"><span id="now"></span><b><i id="cd"></i><span id="ct"></span></b><span id="cc"></span></button>
+      <button id="back" aria-label="Back one frame"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><button id="fwd" aria-label="Forward one frame"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+      <div id="deck">
+        <button id="play" aria-label="Play"></button>
+        <div id="line" role="slider" tabindex="0" aria-label="Set timeline" aria-valuemin="0"><canvas></canvas></div>
+      </div>
+    </section>
+    <section id="panel" aria-label="Details"><button id="grip" aria-label="Change the size of the details"><i></i></button><button id="shut" aria-label="Close details"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button><div id="find"></div></section>
+  </main>
+
+  <main id="progress" hidden></main>
+
+  <nav aria-label="Main">
+    <button data-go="review" aria-current="page" aria-label="Review"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M10 8.5v7l5.5-3.5z"/></svg></button>
+    <button id="add" aria-label="New video"><i><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></i></button>
+    <button data-go="progress" aria-label="Progress"><svg viewBox="0 0 24 24"><path d="M4 19h16M5 15l5-5 4 3 6-8"/></svg></button>
+  </nav>
+</div>
+
+<dialog id="sheet" aria-labelledby="sh"><div id="sheetIn"></div></dialog>
+<input id="pick" type="file" accept="video/*" hidden><input id="shoot" type="file" accept="video/*" capture="environment" hidden>
+<script type="module" src="app.js"></script>
+</body></html>
