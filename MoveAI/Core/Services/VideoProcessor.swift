@@ -28,7 +28,7 @@ class VideoProcessor: ObservableObject {
         case complete
     }
 
-    private static let targetFPS: Double = 30.0
+    private static let targetFPS: Double = PoseTrack.importedSampleRate
 
     // MARK: - Main Processing Method
 
