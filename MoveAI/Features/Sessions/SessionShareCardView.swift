@@ -6,6 +6,7 @@
 //  ImageRenderer for 1-tap sharing to iMessage, WhatsApp, X, Instagram, etc.
 //
 
+import LinkPresentation
 import SwiftUI
 import UIKit
 
@@ -292,20 +293,78 @@ enum SessionSharePayloadBuilder {
     @MainActor
     static func activityItems(session: Session, includeVideo: Bool = false) -> [Any] {
         var items: [Any] = []
-        if let result = session.analysisResult {
-            if let image = renderCardImage(session: session, analysisResult: result) {
-                items.append(image)
-            }
-            items.append(shareCaption(for: session))
-        } else {
-            items.append(shareCaption(for: session))
+        if let result = session.analysisResult,
+           let image = renderCardImage(session: session, analysisResult: result) {
+            items.append(image)
         }
+        items.append(shareCaption(for: session))
 
         if includeVideo, FileManager.default.fileExists(atPath: session.videoURL.path) {
             items.append(session.videoURL)
         }
 
-        return items
+        return withPreview(items, for: session)
+    }
+
+    @MainActor
+    static func highlightItems(session: Session, exportedURL: URL) -> [Any] {
+        withPreview([exportedURL, shareCaption(for: session)], for: session)
+    }
+
+    /// Gives the share sheet header a title and score thumbnail. Without it, iOS previews
+    /// the caption and shows a generic text icon.
+    @MainActor
+    private static func withPreview(_ items: [Any], for session: Session) -> [Any] {
+        guard let result = session.analysisResult,
+              let thumbnail = renderThumbnail(score: result.score) else {
+            return items
+        }
+        let title = "\(session.displayName) · \(Int(result.score.rounded()))/100"
+        return items.map { SharePreviewItem(item: $0, title: title, thumbnail: thumbnail) }
+    }
+
+    /// Square score ring: the full card is unreadable at the share sheet's icon size.
+    @MainActor
+    static func renderThumbnail(score: Double) -> UIImage? {
+        let ring = CoachScoreRing(score: score, size: 88, lineWidth: 9)
+            .frame(width: 120, height: 120)
+            .background(Color(red: 0.04, green: 0.047, blue: 0.063))
+            .environment(\.colorScheme, .dark)
+        let renderer = ImageRenderer(content: ring)
+        renderer.scale = 3.0
+        return renderer.uiImage
+    }
+}
+
+/// Shares `item` unchanged and supplies the share sheet's header preview.
+final class SharePreviewItem: NSObject, UIActivityItemSource {
+    let item: Any
+    let title: String
+    let thumbnail: UIImage
+
+    init(item: Any, title: String, thumbnail: UIImage) {
+        self.item = item
+        self.title = title
+        self.thumbnail = thumbnail
+    }
+
+    func activityViewControllerPlaceholderItem(_ activityViewController: UIActivityViewController) -> Any {
+        item
+    }
+
+    func activityViewController(
+        _ activityViewController: UIActivityViewController,
+        itemForActivityType activityType: UIActivity.ActivityType?
+    ) -> Any? {
+        item
+    }
+
+    func activityViewControllerLinkMetadata(_ activityViewController: UIActivityViewController) -> LPLinkMetadata? {
+        let metadata = LPLinkMetadata()
+        metadata.title = title
+        metadata.iconProvider = NSItemProvider(object: thumbnail)
+        metadata.imageProvider = NSItemProvider(object: thumbnail)
+        return metadata
     }
 }
 

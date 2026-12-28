@@ -444,7 +444,6 @@ struct VideoReviewLayoutView: View {
 
         // Hydrate sidecar pose data so the exported highlight renders the synchronized skeleton.
         let hydrated = sessionManager.currentSession(for: session)
-        let caption = SessionSharePayloadBuilder.shareCaption(for: hydrated)
 
         isExportingHighlight = true
         highlightExportError = nil
@@ -457,7 +456,7 @@ struct VideoReviewLayoutView: View {
                     isExportingHighlight = false
                     highlightExportTask = nil
                     CoachHaptics.success()
-                    shareItems = [exportedURL, caption]
+                    shareItems = SessionSharePayloadBuilder.highlightItems(session: hydrated, exportedURL: exportedURL)
                     showingShareSheet = true
                 }
             } catch ShareVideoExportError.cancelled {
