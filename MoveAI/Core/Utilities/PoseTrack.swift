@@ -28,11 +28,18 @@ struct PoseTrack {
     /// `joints[name][sample]`, nil where the joint was not detected.
     private let joints: [[Joint?]]
 
-    /// - Parameter duration: Length of the video in seconds, or 0 if not known yet.
-    init(poses: [PoseDetectionResult], isRecordedLive: Bool, duration: Double) {
+    /// - Parameters:
+    ///   - duration: Length of the video in seconds, or 0 if not known yet.
+    ///   - frameTimes: Times of the video's frames. Used for imported videos.
+    init(
+        poses: [PoseDetectionResult],
+        isRecordedLive: Bool,
+        duration: Double,
+        frameTimes: VideoFrameTimes = VideoFrameTimes()
+    ) {
         let times = isRecordedLive
             ? Self.recordedTimes(poses, duration: duration)
-            : Self.importedTimes(poses)
+            : Self.importedTimes(poses, frameTimes: frameTimes)
 
         var names: [String] = []
         var indexByName: [String: Int] = [:]
@@ -101,22 +108,17 @@ struct PoseTrack {
         )
     }
 
-    /// Start of the video frame shown at `time`. A frame stays on screen until the next
-    /// one, so at slow speed a pose for the exact time would run ahead of the picture.
-    static func frameStart(at time: Double, frameRate: Double) -> Double {
-        guard frameRate > 0 else { return time }
-        // The small offset keeps a time that is just under a frame start in that frame.
-        return ((time + 0.001) * frameRate).rounded(.down) / frameRate
-    }
-
     // MARK: - Sample times
 
-    /// Import extraction samples an even grid, so the frame number gives the exact time.
-    /// The stored timestamp does not: older builds saved it in whole seconds.
-    private static func importedTimes(_ poses: [PoseDetectionResult]) -> [Double] {
+    /// Import extraction takes the video frame nearest to each point of an even grid, so
+    /// the frame number gives the grid time and `frameTimes` the frame it came from.
+    /// The stored timestamp is not used: older builds saved it in whole seconds.
+    private static func importedTimes(_ poses: [PoseDetectionResult], frameTimes: VideoFrameTimes) -> [Double] {
         let isIncreasing = zip(poses, poses.dropFirst()).allSatisfy { $0.frameIndex < $1.frameIndex }
         return poses.enumerated().map { index, pose in
-            Double(isIncreasing ? pose.frameIndex : index) / importedSampleRate
+            frameTimes.sampledFrameStart(
+                for: Double(isIncreasing ? pose.frameIndex : index) / importedSampleRate
+            )
         }
     }
 

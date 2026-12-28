@@ -409,6 +409,7 @@ final class PlaybackController: ObservableObject {
     @Published var duration: Double = 0
     @Published var playerStatus: AVPlayerItem.Status = .unknown
     @Published var nominalFrameRate: Double = 30.0
+    @Published private(set) var frameTimes = VideoFrameTimes()
     /// Display size of the video (naturalSize with preferredTransform applied). Used for aspect-fit layout; nil until loaded.
     @Published var videoDisplaySize: CGSize?
 
@@ -466,10 +467,12 @@ final class PlaybackController: ObservableObject {
             forInterval: CMTime(seconds: 0.1, preferredTimescale: 600),
             queue: .main
         ) { [weak self] time in
-            guard let self else { return }
-            let seconds = CMTimeGetSeconds(time)
-            if seconds.isFinite, self.isPlaying, !self.seekQueue.isSeeking {
-                self.currentTime = seconds
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let seconds = CMTimeGetSeconds(time)
+                if seconds.isFinite, self.isPlaying, !self.seekQueue.isSeeking {
+                    self.currentTime = seconds
+                }
             }
         }
         
@@ -496,6 +499,7 @@ final class PlaybackController: ObservableObject {
                     if let frameRate, frameRate > 0 {
                         await MainActor.run {
                             self.nominalFrameRate = Double(frameRate)
+                            self.frameTimes.averageFrameRate = Double(frameRate)
                         }
                     }
                     // Display size for aspect-fit layout (orientation from preferredTransform).
@@ -505,6 +509,13 @@ final class PlaybackController: ObservableObject {
                         await MainActor.run {
                             self.videoDisplaySize = displaySize
                         }
+                    }
+                    let starts = await Task.detached(priority: .userInitiated) {
+                        try? VideoFrameReader.frameStartTimes(asset: asset, videoTrack: videoTrack)
+                    }.value
+                    if let starts, !starts.isEmpty {
+                        self.frameTimes.starts = starts
+                        self.overlayClock.refresh()
                     }
                 }
             }
@@ -620,7 +631,7 @@ final class PlaybackController: ObservableObject {
     private var displayedFrameTime: Double {
         guard let player else { return 0 }
         let time = seekQueue.isSeeking ? timeShownDuringSeek : seconds(of: player)
-        return PoseTrack.frameStart(at: time, frameRate: nominalFrameRate)
+        return frameTimes.frameStart(at: time)
     }
 
     private func seconds(of player: AVPlayer) -> Double {

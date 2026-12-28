@@ -76,6 +76,7 @@ struct SyncedPoseOverlayView: View {
         let firstTimestamp: Date?
         let lastTimestamp: Date?
         let duration: Double
+        let frameCount: Int
     }
 
     private var trackKey: TrackKey {
@@ -84,7 +85,9 @@ struct SyncedPoseOverlayView: View {
             firstTimestamp: poses.first?.timestamp,
             lastTimestamp: poses.last?.timestamp,
             // Only recordings are timed from the end of the video.
-            duration: isRecordedLive ? playback.duration : 0
+            duration: isRecordedLive ? playback.duration : 0,
+            // Only imported videos are timed from the frames.
+            frameCount: isRecordedLive ? 0 : playback.frameTimes.starts.count
         )
     }
 
@@ -99,7 +102,12 @@ struct SyncedPoseOverlayView: View {
             highlightedJoints: highlightedJoints
         )
         .task(id: trackKey) {
-            track = PoseTrack(poses: poses, isRecordedLive: isRecordedLive, duration: trackKey.duration)
+            track = PoseTrack(
+                poses: poses,
+                isRecordedLive: isRecordedLive,
+                duration: playback.duration,
+                frameTimes: playback.frameTimes
+            )
         }
     }
 }

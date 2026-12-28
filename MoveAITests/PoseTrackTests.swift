@@ -117,6 +117,20 @@ final class PoseTrackTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(x(track, at: 1.9)), 0.57, accuracy: 1e-6)
     }
 
+    func testImportedPoseIsDrawnOnTheFrameItCameFrom() throws {
+        // The second frame starts early, as in right_round_kick.mov. x is the frame's own start time.
+        let starts = [0, 0.008] + (1..<60).map { 0.008 + Double($0) / 30 }
+        let frameTimes = VideoFrameTimes(starts: starts, averageFrameRate: 30)
+        let poses = (0..<59).map { index -> PoseDetectionResult in
+            pose(index, x: frameTimes.sampledFrameStart(for: Double(index) / 30))
+        }
+        let track = PoseTrack(poses: poses, isRecordedLive: false, duration: 2, frameTimes: frameTimes)
+        for start in starts[5..<50] {
+            let shown = frameTimes.frameStart(at: start + 0.02)
+            XCTAssertEqual(try XCTUnwrap(x(track, at: shown)), start, accuracy: 0.001)
+        }
+    }
+
     // MARK: - Camera recording timing
 
     func testRecordedPosesFollowUnevenTimestamps() throws {
@@ -156,15 +170,5 @@ final class PoseTrackTests: XCTestCase {
         for time in stride(from: 0.5, through: 4.5, by: 0.1) {
             XCTAssertEqual(try XCTUnwrap(x(track, at: time)), time, accuracy: 0.1)
         }
-    }
-
-    // MARK: - Frame on screen
-
-    func testFrameStartHoldsUntilTheNextFrame() {
-        XCTAssertEqual(PoseTrack.frameStart(at: 0.110, frameRate: 30), 0.1, accuracy: 1e-9)
-        XCTAssertEqual(PoseTrack.frameStart(at: 0.132, frameRate: 30), 0.1, accuracy: 1e-9)
-        XCTAssertEqual(PoseTrack.frameStart(at: 0.134, frameRate: 30), 4.0 / 30, accuracy: 1e-9)
-        XCTAssertEqual(PoseTrack.frameStart(at: 0.1 - 1e-7, frameRate: 30), 0.1, accuracy: 1e-9)
-        XCTAssertEqual(PoseTrack.frameStart(at: 0.2, frameRate: 0), 0.2)
     }
 }

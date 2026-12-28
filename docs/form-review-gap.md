@@ -60,7 +60,7 @@ Paths: `VideoPlayerView.swift`, `PlaybackControlsBar.swift`, `VideoTimelineView.
 
 Fix: `PoseTrack` works out the time of each sample.
 
-- Imported: `frameIndex / 30`.
+- Imported: the start of the video frame nearest to `frameIndex / 30`, which is the frame that extraction used. Phone videos have uneven frame times, so `frameIndex / 30` alone can be one frame off.
 - Recorded in the app: clock time relative to the end of the recording. When saved timestamps repeat, samples are spread evenly inside each second. This is an estimate, and can be off by a fraction of a second.
 
 Exact times for recordings need video time stored at capture. That changes saved data and possibly scores, so it is not in Phase 1.

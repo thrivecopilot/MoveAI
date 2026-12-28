@@ -22,6 +22,15 @@ final class PlaybackControllerTests: XCTestCase {
         XCTFail("Timed out waiting until \(what)")
     }
 
+    func testLoadsRealFrameTimes() async throws {
+        let playback = try await makeReadyController()
+        try await waitUntil("frame times are loaded") { !playback.frameTimes.starts.isEmpty }
+        let starts = playback.frameTimes.starts
+        XCTAssertEqual(starts.count, 190)
+        XCTAssertEqual(try XCTUnwrap(starts.first), 0, accuracy: 0.001)
+        XCTAssertLessThan(try XCTUnwrap(starts.last), playback.duration)
+    }
+
     func testFastDragShowsNewFramesAndEndsExactly() async throws {
         let playback = try await makeReadyController()
         var shown: Set<Double> = []
