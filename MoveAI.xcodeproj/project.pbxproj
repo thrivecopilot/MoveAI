@@ -404,6 +404,7 @@
 				INFOPLIST_KEY_NSCameraUsageDescription = "MoveAI needs camera access to record videos of your movements for form analysis and coaching.";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "MoveAI needs access to your health data to automatically import your height, weight, and age for personalized movement analysis.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "MoveAI needs microphone access to record audio commentary with your movement videos.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "MoveAI saves score cards and highlight videos you share to your photo library.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "MoveAI needs access to your photo library to import existing videos for movement analysis.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -437,6 +438,7 @@
 				INFOPLIST_KEY_NSCameraUsageDescription = "MoveAI needs camera access to record videos of your movements for form analysis and coaching.";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "MoveAI needs access to your health data to automatically import your height, weight, and age for personalized movement analysis.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "MoveAI needs microphone access to record audio commentary with your movement videos.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "MoveAI saves score cards and highlight videos you share to your photo library.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "MoveAI needs access to your photo library to import existing videos for movement analysis.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
