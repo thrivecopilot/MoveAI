@@ -103,7 +103,7 @@ With smoothing, Vision is steady enough on these clips to fix the overlay withou
 
 - **There is no speed control.** Nothing in the app sets the playback rate, so 0.25x cannot be reached today. The speed button is a Phase 2 item. Phase 1 can add the rate to `PlaybackController` and test the overlay at 0.25x without adding a button.
 - **At the end of a video the skeleton stays on the last pose while the video returns to the first frame.** `VideoPlayerView.swift:546-547` seeks to zero without updating `currentTime`. Small, and in the same code, so Phase 1 should fix it.
-- **PR #2's highlight export probably has the timestamp problem too.** `ShareVideoExporter.swift:291-306` on `ui-modernization` places poses by saved timestamp. From a reopened session, the exported skeleton would move about once a second. Found by reading, not by exporting. Not in Phase 1.
+- **PR #2 now changes how pose times are saved.** Commit 809c37d on `ui-modernization` (2026-12-28, not yet built or tested) saves fractions of a second and fixes the highlight export for sessions saved earlier in whole seconds. If it stays, new recordings keep exact clock times. Sessions already saved still have whole seconds, so `PoseTrack` handles both and does not depend on that commit.
 
 ## Phase 1 plan
 
