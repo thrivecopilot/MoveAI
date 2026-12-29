@@ -1973,14 +1973,11 @@ struct SquatAnalyzer {
                 repScore -= 10 // Missing depth data
             }
             
-            // Knee angle scoring (30% weight)
+            // Knee flexion alone is not a fault; deduct only for valgus here.
             // Optional analysis - don't penalize if missing (ankles may not be detected)
             if let knee = repWorstKnee {
                 if knee.hasValgus || valgusReps.contains(rep.repNumber) {
                     repScore -= 20 // Knee valgus is dangerous
-                }
-                if knee.minAngle < 60 {
-                    repScore -= 10 // Very deep, but check if controlled
                 }
             } else if valgusReps.contains(rep.repNumber) {
                 repScore -= 20 // Knee valgus flagged in feedback
