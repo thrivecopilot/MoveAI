@@ -91,13 +91,8 @@ struct VideoReviewLayoutView: View {
     var body: some View {
         ZStack {
             video
-            if !showingDetails {
-                shade
-                controls
-            } else {
-                topBar
-                    .frame(maxHeight: .infinity, alignment: .top)
-            }
+            shade
+            controls
         }
         .background(Color.black.ignoresSafeArea())
         // The video is dark whatever the phone is set to, so what sits on it is always in dark mode.
@@ -191,18 +186,16 @@ struct VideoReviewLayoutView: View {
 
     private var video: some View {
         GeometryReader { geometry in
-            // Half-height details cover the bottom of the screen, so the video moves to the top.
-            let height = showingDetails ? geometry.size.height * 0.5 : geometry.size.height
             VideoPlayerView(
                 poseData: poses,
                 isRecordedLive: current.isRecordedLive,
                 playback: playback,
                 showsFigure: showsFigure,
-                showsWholePicture: showsWholePicture || showingDetails,
+                showsWholePicture: showsWholePicture,
                 nearSide: nearSide,
                 mark: mark
             )
-            .frame(width: geometry.size.width, height: height)
+            .frame(width: geometry.size.width, height: geometry.size.height)
             .contentShape(Rectangle())
             .onTapGesture {
                 playback.togglePlayPause()
@@ -264,6 +257,9 @@ struct VideoReviewLayoutView: View {
                 detailsButton
             }
             .padding(.horizontal, 20)
+            // Under the details. Large text would reach above them.
+            .opacity(showingDetails ? 0 : 1)
+            .accessibilityHidden(showingDetails)
         }
         // Past this size the words would cover the body they are about. Details has no limit.
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
@@ -281,16 +277,13 @@ struct VideoReviewLayoutView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity)
-                // The smaller video puts the athlete's head where the title is.
-                .opacity(showingDetails ? 0 : 1)
-                .accessibilityHidden(showingDetails)
                 .accessibilityIdentifier(AccessibilityID.VideoReview.sessionTitle)
 
-            if showingDetails {
-                Color.clear.frame(width: 44, height: 44)
-            } else {
-                shareMenu
-            }
+            // The share screen can't open while the details are open.
+            shareMenu
+                .opacity(showingDetails ? 0 : 1)
+                .disabled(showingDetails)
+                .accessibilityHidden(showingDetails)
         }
         .padding(.horizontal, 14)
         .padding(.top, 4)
@@ -537,6 +530,7 @@ struct VideoReviewLayoutView: View {
             faults: faults,
             comparison: AthleteMemoryEngine.compareSession(current, against: sessionManager.sessions),
             opensNotes: opensNotes,
+            openFault: fault?.id,
             onWatch: watch,
             onSaveNotes: saveNotes,
             onChangeTechnique: session.movementType == .muayThai
@@ -561,10 +555,11 @@ struct VideoReviewLayoutView: View {
         if leavesAfterDetails { leave() }
     }
 
-    /// Plays into the fault in slow motion and holds there.
+    /// Closes the details, because they cover the legs, then plays into the fault in slow motion
+    /// and holds there.
     private func watch(_ fault: FormFault, _ moment: FormFeedback) {
         selectedFaultId = fault.id
-        detailsDetent = .medium
+        showingDetails = false
         let time = timeline.time(of: moment)
         playback.playReplay(from: max(0, time - 1.2), to: time, rate: 0.25)
     }

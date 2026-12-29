@@ -14,7 +14,7 @@ What is on the video
 
 Details
 1. Swipe up, tap the score, or tap Details.
-2. At half height the video moves up and stays playable. "Watch rep 2" plays into the fault at quarter speed and holds.
+2. The card slides over the video, which keeps its size and place. "Watch rep 2" closes the card, plays into the fault at quarter speed and holds.
 3. Close leaves the review from either state.
 
 Files

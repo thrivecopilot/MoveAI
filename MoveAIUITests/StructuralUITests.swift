@@ -298,16 +298,30 @@ final class StructuralUITests: XCTestCase {
 
         assertExists(AID.ReviewDetails.root, timeout: 5, "Details must be open")
         assertVideoFillsWidth()
-        XCTAssertLessThan(
-            element(AID.VideoReview.videoSurface).frame.midY,
-            app.windows.firstMatch.frame.midY,
-            "The video must move up to stay visible above the details"
+        XCTAssertEqual(
+            Double(element(AID.VideoReview.videoSurface).frame.height),
+            Double(app.windows.firstMatch.frame.height),
+            accuracy: 2,
+            "The details must slide over the video without shrinking it"
         )
         assertExists(AID.ReviewDetails.reps, "Rep summary must be visible")
         XCTAssertTrue(app.buttons["Watch rep 2"].exists, "The open fault must offer its rep")
 
         // The close button works while details are open.
         XCTAssertTrue(element(AID.VideoReview.closeButton).isHittable)
+    }
+
+    func testWatchRep_closesTheDetails() throws {
+        app = launchScenario("VideoReview_overview_medium")
+
+        let watch = app.buttons["Watch rep 2"]
+        XCTAssertTrue(watch.waitForExistence(timeout: 5), "The open fault must offer its rep")
+        watch.tap()
+        XCTAssertTrue(
+            element(AID.ReviewDetails.root).waitForNonExistence(timeout: 5),
+            "The details must close so that the whole rep can be seen"
+        )
+        XCTAssertTrue(element(AID.VideoReview.detailsButton).isHittable, "The details must be able to open again")
     }
 
     func testVideoReviewMedium_a11yAudit() throws {
