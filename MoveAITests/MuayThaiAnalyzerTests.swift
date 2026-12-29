@@ -393,6 +393,42 @@ final class MuayThaiAnalyzerTests: XCTestCase {
         XCTAssertEqual(MuayThaiAnalyzer.steadyVisibility([10, 11, 18, 19]), 0.4, accuracy: 0.0001)
     }
 
+    func testFarAwayClipCountsTheSamePunchesOrGetsNoScore() async throws {
+        let near = repeatedRightHandJabPoses(frameCount: 120, strikeCenters: [10, 30, 50, 70, 90, 110], leftGuardDropped: false, hipRotationScale: 0)
+        XCTAssertEqual(MuayThaiAnalyzer.enlargedIfFarAway(near), near, "Clips at a normal distance must not change")
+
+        // The made-up person's torso is 0.22 of the picture's height.
+        func result(torso: Double) async throws -> AnalysisResult {
+            let size = torso / 0.22
+            let poses = near.map { pose in
+                PoseDetectionResult(
+                    keypoints: pose.keypoints.map {
+                        PoseKeypoint(
+                            name: $0.name,
+                            position: CGPoint(x: 0.5 + ($0.position.x - 0.5) * size, y: 0.5 + ($0.position.y - 0.5) * size),
+                            confidence: $0.confidence,
+                            timestamp: $0.timestamp
+                        )
+                    },
+                    frameIndex: pose.frameIndex,
+                    timestamp: pose.timestamp
+                )
+            }
+            let recording = MovementRecording(movementType: .muayThai, technique: .jab, fightStance: .orthodox, videoURL: URL(fileURLWithPath: "/tmp/test.mov"), duration: 4, poseData: poses)
+            return try await PoseBasedAnalysisService().analyzeMovement(recording)
+        }
+        let expected = try await result(torso: 0.22).analysisSummary?.totalUnits
+        XCTAssertGreaterThan(expected ?? 0, 1)
+        for torso in [0.115, 0.09, 0.07] {
+            let found = try await result(torso: torso)
+            XCTAssertEqual(found.analysisSummary?.totalUnits, expected, "torso \(torso)")
+            XCTAssertNotNil(found.reliableScore, "torso \(torso)")
+        }
+        let tooFar = try await result(torso: 0.055)
+        XCTAssertNil(tooFar.reliableScore)
+        XCTAssertTrue(tooFar.feedback.contains { $0.message.contains(MuayThaiAnalyzer.tooFarAwayReason) })
+    }
+
     private func stableMovementPoses(frameCount: Int) -> [PoseDetectionResult] {
         (0..<frameCount).map { frame in
             makePose(

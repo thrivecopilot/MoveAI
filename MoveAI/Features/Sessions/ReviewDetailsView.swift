@@ -104,7 +104,9 @@ struct ReviewDetailsView: View {
                     Text("No score")
                         .font(.headline)
                         .foregroundColor(CoachTheme.Palette.ink)
-                    Text("Not enough visible to judge form. Film again in good light with your whole body in frame.")
+                    Text(FormFault.wasTooFarAway(result)
+                         ? "You were too far away to judge form. Move closer and film again."
+                         : "Not enough visible to judge form. Film again in good light with your whole body in frame.")
                         .font(.subheadline)
                         .foregroundColor(CoachTheme.Palette.muted)
                 }

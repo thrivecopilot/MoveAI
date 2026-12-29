@@ -20,6 +20,60 @@ enum MuayThaiAnalyzer {
         var shouldSuppressFormWarnings: Bool { status == .failed }
     }
 
+    /// Shoulders-to-hips distance, as a share of the picture's height, in the clips the
+    /// strike checks were tuned on.
+    static let typicalTorso = 0.115
+    private static let smallTorso = 0.10
+    /// Below this, body tracking itself is too shaky: left and right swap and strikes are
+    /// missed or invented. Measured on nine punch clips, shrunk in steps: counts hold at 60%
+    /// size (torso 0.066 or more) and drift at 50% (0.062 or less).
+    private static let minTorso = 0.064
+    static let tooFarAwayReason = "the person was too far from the camera"
+
+    /// The strike checks measure distances as a share of the picture, so someone filmed
+    /// from far away barely seems to move and punches go missing. This scales such a
+    /// person up to the usual size. Clips at a normal distance come back unchanged, and so do
+    /// those too far away to read, which get no score. The result is for
+    /// analysis only: draw the body lines from the original poses.
+    static func enlargedIfFarAway(_ poses: [PoseDetectionResult]) -> [PoseDetectionResult] {
+        guard let torso = medianTorso(poses), torso >= minTorso, torso < smallTorso else { return poses }
+
+        let scale = CGFloat(typicalTorso / torso)
+        return poses.map { pose in
+            PoseDetectionResult(
+                keypoints: pose.keypoints.map { keypoint in
+                    PoseKeypoint(
+                        name: keypoint.name,
+                        position: CGPoint(
+                            x: 0.5 + (keypoint.position.x - 0.5) * scale,
+                            y: 0.5 + (keypoint.position.y - 0.5) * scale
+                        ),
+                        confidence: keypoint.confidence,
+                        timestamp: keypoint.timestamp
+                    )
+                },
+                frameIndex: pose.frameIndex,
+                timestamp: pose.timestamp
+            )
+        }
+    }
+
+    private static func medianTorso(_ poses: [PoseDetectionResult]) -> Double? {
+        let torsos = poses.compactMap { pose -> Double? in
+            func confident(_ joint: BodyJoint) -> CGPoint? {
+                guard let found = keypoint(joint, in: pose), found.confidence >= 0.2 else { return nil }
+                return found.position
+            }
+            guard let leftShoulder = confident(.leftShoulder), let rightShoulder = confident(.rightShoulder),
+                  let leftHip = confident(.leftHip), let rightHip = confident(.rightHip) else { return nil }
+            return PoseAnalysisHelpers.distance(
+                from: PoseAnalysisHelpers.midpoint(leftShoulder, rightShoulder),
+                to: PoseAnalysisHelpers.midpoint(leftHip, rightHip)
+            )
+        }.sorted()
+        return torsos.isEmpty ? nil : torsos[torsos.count / 2]
+    }
+
     static func analyze(
         poses: [PoseDetectionResult],
         technique: MuayThaiTechnique,
@@ -348,6 +402,10 @@ enum MuayThaiAnalyzer {
             failedReasons.append("the body was lost in too many frames")
         } else if visibilityRatio < 0.45 {
             limitedReasons.append("full-body visibility was inconsistent")
+        }
+
+        if let torso = medianTorso(poses), torso < minTorso {
+            failedReasons.append(tooFarAwayReason)
         }
 
         if averageConfidence < 0.20 {

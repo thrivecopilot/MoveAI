@@ -119,10 +119,13 @@ func variants(_ clip: Clip, aspect: Double, box: Box) -> [Variant] {
     list.append(Variant(name: "blurred", edit: { i, _ in i.clampedToExtent().applyingFilter("CIGaussianBlur", parameters: ["inputRadius": Double(i.extent.width) / 90]).cropped(to: i.extent) }))
     list.append(Variant(name: "heavy compression", edit: { i, _ in jpeg(i, 0.02) }))
     list.append(Variant(name: "tiny (160 px wide)", edit: { i, _ in tiny(i, width: 160) }))
-    list.append(Variant(name: "person 40% size", edit: { i, _ in
-        let small = i.transformed(by: CGAffineTransform(scaleX: 0.4, y: 0.4)).transformed(by: CGAffineTransform(translationX: i.extent.width * 0.3, y: i.extent.height * 0.3))
-        return small.composited(over: CIImage(color: CIColor(red: 0.35, green: 0.35, blue: 0.35)).cropped(to: i.extent)).cropped(to: i.extent)
-    }, back: { CGPoint(x: ($0.x - 0.3) / 0.4, y: ($0.y - 0.3) / 0.4) }))
+    for size in [0.8, 0.7, 0.6, 0.5, 0.4, 0.3] {
+        let margin = (1 - size) / 2
+        list.append(Variant(name: "person \(Int(size * 100))% size", edit: { i, _ in
+            let small = i.transformed(by: CGAffineTransform(scaleX: size, y: size)).transformed(by: CGAffineTransform(translationX: i.extent.width * margin, y: i.extent.height * margin))
+            return small.composited(over: CIImage(color: CIColor(red: 0.35, green: 0.35, blue: 0.35)).cropped(to: i.extent)).cropped(to: i.extent)
+        }, back: { CGPoint(x: ($0.x - margin) / size, y: ($0.y - margin) / size) }))
+    }
     func crop(_ name: String, _ r: CGRect) -> Variant {
         Variant(name: name, edit: { i, _ in
             let w = i.extent.width, h = i.extent.height
@@ -295,7 +298,19 @@ func coverage(_ poses: [PoseDetectionResult], aspect: Double) -> [String] {
         let visible = poses.indices.filter { i in
             names.filter { (PoseAnalysisHelpers.extractKeypoint($0, from: poses[i])?.confidence ?? 0) >= 0.2 }.count >= 6
         }
-        return ["    body visible: clip \(Int(100 * Double(visible.count) / Double(max(1, poses.count)))), first to last \(Int(100 * MuayThaiAnalyzer.steadyVisibility(visible)))"]
+        let torsos = poses.compactMap { pose -> Double? in
+            func at(_ name: String) -> CGPoint? { PoseAnalysisHelpers.extractKeypoint(name, from: pose).flatMap { $0.confidence >= 0.2 ? $0.position : nil } }
+            guard let ls = at("leftShoulder"), let rs = at("rightShoulder"), let lh = at("leftHip"), let rh = at("rightHip") else { return nil }
+            return hypot(Double(ls.x + rs.x - lh.x - rh.x) / 2, Double(ls.y + rs.y - lh.y - rh.y) / 2)
+        }.sorted()
+        var out = ["    body visible: clip \(Int(100 * Double(visible.count) / Double(max(1, poses.count)))), first to last \(Int(100 * MuayThaiAnalyzer.steadyVisibility(visible)))"]
+        out.append("    torso \(torsos.isEmpty ? "-" : String(format: "%.3f", torsos[torsos.count / 2]))")
+        if let technique = clip.technique {
+            // The analyzer alone, without the step that enlarges people filmed from far away.
+            let r = MuayThaiAnalyzer.analyze(poses: poses, technique: technique, fightStance: .orthodox)
+            out.append("    not enlarged: \(r.analysisSummary?.totalUnits ?? -1) strikes, score \(Int(r.score.rounded())), \(r.feedback.compactMap { $0.issueKind?.rawValue }.joined(separator: ", "))")
+        }
+        return out
     }
     guard case .success(let r) = SquatAnalyzer.analyzeFullSequence(poses, videoAspect: aspect) else { return [] }
     func has(_ pose: PoseDetectionResult, _ name: String) -> Bool { (PoseAnalysisHelpers.extractKeypoint(name, from: pose)?.confidence ?? 0) >= 0.3 }
