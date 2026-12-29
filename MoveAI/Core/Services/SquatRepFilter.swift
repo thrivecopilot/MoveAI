@@ -28,6 +28,10 @@ enum SquatRepFilter {
     /// Degrees; 180 is a straight leg.
     static let maxKneeAngle: Double = 130
     static let minReturnFraction: Double = 0.8
+    /// Seconds after a rep's end in which standing up can still finish.
+    static let maxFinishTime: Double = 1.0
+    /// Share of the drop the hips may dip while still standing up. More is a new descent.
+    static let maxFinishDip: Double = 0.1
 
     static func keepSquatReps(_ reps: [SquatRep], poses: [PoseDetectionResult], smoothedHeights: [Double], cameraAngle: CameraAngle = .side) -> [SquatRep] {
         guard !smoothedHeights.isEmpty else { return [] }
@@ -37,7 +41,6 @@ enum SquatRepFilter {
                   rep.bottomFrame >= 0, rep.bottomFrame < smoothedHeights.count else { continue }
             let top = smoothedHeights[rep.startFrame]
             let bottom = smoothedHeights[rep.bottomFrame]
-            let end = smoothedHeights[min(max(rep.endFrame, 0), smoothedHeights.count - 1)]
             let drop = top - bottom
             if drop / PoseNormalizer.shinRef < minHipDrop { continue }
             // An edge candidate lacks a standing peak. A large stance-width change
@@ -46,6 +49,7 @@ enum SquatRepFilter {
                change > 0.2 * PoseNormalizer.shinRef { continue }
             if minKneeAngle(in: poses, rep: rep) > maxKneeAngle,
                !(cameraAngle == .front && hasFrontBend(in: poses, rep: rep)) { continue }
+            let end = highestPoint(after: rep, drop: drop, poses: poses, smoothedHeights: smoothedHeights)
             let returnedToStart = end - bottom >= minReturnFraction * drop
             kept.append(SquatRep(
                 repNumber: kept.count + 1,
@@ -61,6 +65,21 @@ enum SquatRepFilter {
             ))
         }
         return kept
+    }
+
+    /// A small dip on the way up can end a rep just before the lifter is standing, so follow
+    /// the hips a little further, until they go down again.
+    private static func highestPoint(after rep: SquatRep, drop: Double, poses: [PoseDetectionResult], smoothedHeights: [Double]) -> Double {
+        let last = smoothedHeights.count - 1
+        var index = min(max(rep.endFrame, 0), last)
+        var highest = smoothedHeights[index]
+        while index < last, index + 1 < poses.count,
+              poses[index + 1].timestamp.timeIntervalSince1970 - rep.endTime <= maxFinishTime {
+            index += 1
+            if smoothedHeights[index] < highest - maxFinishDip * drop { break }
+            highest = max(highest, smoothedHeights[index])
+        }
+        return highest
     }
 
     // Flexion into the image plane can leave the projected knee almost straight.

@@ -292,6 +292,27 @@ final class SquatCameraNormalizationTests: XCTestCase {
         }
     }
 
+    func testSmallDipOnTheWayUpDoesNotCutARepShort() {
+        // The rep ends in a small dip, 75% of the way up. What the hips do next decides.
+        func standsUp(_ after: [Double]) -> Bool? {
+            let heights = ([2, 1.5, 1, 1.4, 1.75] + after).map { $0 * PoseNormalizer.shinRef }
+            let time = { (frame: Int) in Date(timeIntervalSince1970: Double(frame) / 10) }
+            let bentLeg = ["leftHip": CGPoint(x: 0, y: 1), "leftKnee": CGPoint(x: 1, y: 1), "leftAnkle": CGPoint(x: 1, y: 0)]
+            let poses = heights.indices.map { frame in
+                PoseDetectionResult(keypoints: bentLeg.map { PoseKeypoint(name: $0.key, position: $0.value, confidence: 1, timestamp: time(frame)) },
+                                    frameIndex: frame, timestamp: time(frame))
+            }
+            let rep = SquatRep(repNumber: 1, startFrame: 0, endFrame: 4, startTime: 0, endTime: 0.4, isFullRep: false,
+                               bottomFrame: 2, bottomTime: 0.2, reachedDepth: true, returnedToStart: false)
+            return SquatRepFilter.keepSquatReps([rep], poses: poses, smoothedHeights: heights).first?.isFullRep
+        }
+
+        XCTAssertEqual(standsUp([1.72, 1.8, 1.9]), true, "keeps rising after a small dip")
+        XCTAssertEqual(standsUp([1.72, 1.7, 1.7]), false, "stays at 75%")
+        XCTAssertEqual(standsUp([1.6, 1.2, 1.5, 1.95]), false, "goes down again first")
+        XCTAssertEqual(standsUp(Array(repeating: 1.75, count: 10) + [1.95]), false, "stands up only later")
+    }
+
     func testFrontBendFallbackRejectsStepping() {
         if case .success(let result) = SquatAnalyzer.analyzeFullSequence(frontalSet(stepping: true), videoAspect: 1) {
             XCTFail("Moving feet were counted as \(result.reps.count) squats")
