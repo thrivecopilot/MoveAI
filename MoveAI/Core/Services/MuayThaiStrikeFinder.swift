@@ -28,6 +28,11 @@ enum MuayThaiStrikeFinder {
         var isEmpty: Bool { punches.isEmpty && kicks.isEmpty }
     }
 
+    /// Frames to judge before and after a strike. The hips turn well before a kick lands,
+    /// so the shorter window made good kicks look as if the hips never turned.
+    static let punchWindow = 6
+    static let kickWindow = 12
+
     // Measured on 19 side-view clips at 30 frames a second. A straight arm reaches about 1.0
     // torso lengths. The guard hand moving while the other hand punches reaches 0.68 at most.
     private static let minPunchReach = 0.70
@@ -43,7 +48,7 @@ enum MuayThaiStrikeFinder {
     private static let kneeStrikeShinDrop = 0.60
     /// The arms swing out for balance around a kick.
     private static let kickSwingFrames = 15
-    private static let kickWindupFrames = 22
+    private static let kickWindupFrames = 24
     private static let fullReach = 0.98
 
     /// `aspect` is the video's width divided by its height. Joint positions are shares of

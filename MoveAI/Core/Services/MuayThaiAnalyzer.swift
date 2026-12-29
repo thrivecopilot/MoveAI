@@ -93,8 +93,8 @@ enum MuayThaiAnalyzer {
             if !kicks.isEmpty {
                 attempts = kicks.map { kick in
                     TechniqueAttempt(
-                        startFrame: max(0, kick.frame - 6),
-                        endFrame: min(poses.count - 1, kick.frame + 6),
+                        startFrame: max(0, kick.frame - MuayThaiStrikeFinder.kickWindow),
+                        endFrame: min(poses.count - 1, kick.frame + MuayThaiStrikeFinder.kickWindow),
                         peakFrame: kick.frame,
                         peakTimestamp: poses[kick.frame].timestamp.timeIntervalSince1970
                     )

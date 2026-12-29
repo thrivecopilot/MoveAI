@@ -121,10 +121,10 @@ enum MuayThaiComboDetector {
             ? (stance.stance == .orthodox ? .left : .right)
             : strikes.leadSide
 
-        func attempt(_ frame: Int) -> TechniqueAttempt {
+        func attempt(_ frame: Int, window: Int) -> TechniqueAttempt {
             TechniqueAttempt(
-                startFrame: max(0, frame - 6),
-                endFrame: min(poses.count - 1, frame + 6),
+                startFrame: max(0, frame - window),
+                endFrame: min(poses.count - 1, frame + window),
                 peakFrame: frame,
                 peakTimestamp: poses[frame].timestamp.timeIntervalSince1970
             )
@@ -143,13 +143,13 @@ enum MuayThaiComboDetector {
         }
 
         let punches = strikes.punches.map { punch -> MuayThaiClassifiedAttempt in
-            guard let leadSide else { return classify(attempt(punch.frame), among: [.jab, .cross], otherwise: .jab) }
-            return MuayThaiClassifiedAttempt(attempt: attempt(punch.frame), technique: punch.side == leadSide ? .jab : .cross, confidence: 0.8)
+            guard let leadSide else { return classify(attempt(punch.frame, window: MuayThaiStrikeFinder.punchWindow), among: [.jab, .cross], otherwise: .jab) }
+            return MuayThaiClassifiedAttempt(attempt: attempt(punch.frame, window: MuayThaiStrikeFinder.punchWindow), technique: punch.side == leadSide ? .jab : .cross, confidence: 0.8)
         }
         let kicks = strikes.kicks.map { kick in
             kick.isKnee
-                ? MuayThaiClassifiedAttempt(attempt: attempt(kick.frame), technique: .straightKnee, confidence: 0.8)
-                : classify(attempt(kick.frame), among: [.roundhouseKick, .teep], otherwise: .roundhouseKick)
+                ? MuayThaiClassifiedAttempt(attempt: attempt(kick.frame, window: MuayThaiStrikeFinder.kickWindow), technique: .straightKnee, confidence: 0.8)
+                : classify(attempt(kick.frame, window: MuayThaiStrikeFinder.kickWindow), among: [.roundhouseKick, .teep], otherwise: .roundhouseKick)
         }
         return MuayThaiComboDetection(
             attempts: (punches + kicks).sorted { $0.attempt.peakFrame < $1.attempt.peakFrame },
