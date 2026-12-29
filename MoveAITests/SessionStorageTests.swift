@@ -175,6 +175,13 @@ final class SessionStorageTests: XCTestCase {
         )
     }
 
+    func testDeleteAllDataRemovesAppHighlightExports() throws {
+        let file = try HighlightExportFiles.shared.makeExport(for: .running)
+        try Data([1]).write(to: file.url)
+        SessionManager().deleteAllData()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.url.path))
+    }
+
     // MARK: - Pose data sidecars
 
     private func makePoseData(frames: Int = 3) -> [PoseDetectionResult] {

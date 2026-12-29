@@ -42,6 +42,27 @@ final class SessionShareCardTests: XCTestCase {
         XCTAssertNil(hud.scoreValue)
     }
 
+    func testHighlightShareCompletionAndCancellationRemoveOnlyExport() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let store = HighlightExportFiles(temporaryDirectory: root)
+        defer { try? FileManager.default.removeItem(at: root) }
+        for completed in [true, false] {
+            let file = try store.makeExport(for: .squat)
+            try Data([1]).write(to: file.url)
+            let payload = SharePayload(items: [file.url], highlight: file)
+            let controller = ActivityShareSheet(payload: payload).makeController()
+            XCTAssertTrue(FileManager.default.fileExists(atPath: file.url.path))
+            let callback = try XCTUnwrap(controller.completionWithItemsHandler)
+            callback(nil, completed, nil, nil)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: file.url.path))
+        }
+        let original = root.appendingPathComponent("original.mov")
+        try Data([7]).write(to: original)
+        let raw = ActivityShareSheet(payload: SharePayload(items: [original])).makeController()
+        raw.completionWithItemsHandler?(nil, false, nil, nil)
+        XCTAssertEqual(try Data(contentsOf: original), Data([7]))
+    }
+
     func testExactlyOneShareItemSuppliesThePreview() throws {
         let session = PreviewData.sessionWithAnalysis()
         let videoURL = URL(fileURLWithPath: "/tmp/highlight.mp4")

@@ -10,6 +10,7 @@ import SwiftUI
 @main
 struct MoveAIApp: App {
     init() {
+        HighlightExportFiles.shared.removeLeftovers()
         CrashReportManager.shared.start()
         CoachNavigationBarAppearance.install()
 

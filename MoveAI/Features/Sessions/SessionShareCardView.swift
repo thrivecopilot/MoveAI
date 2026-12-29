@@ -313,6 +313,7 @@ enum SessionSharePayloadBuilder {
 struct SharePayload: Identifiable {
     let id = UUID()
     let items: [Any]
+    var highlight: HighlightExportFile? = nil
 }
 
 /// Shares `item` unchanged and supplies the share sheet's header preview.
@@ -348,10 +349,17 @@ final class SharePreviewItem: NSObject, UIActivityItemSource {
 }
 
 struct ActivityShareSheet: UIViewControllerRepresentable {
-    let items: [Any]
+    let payload: SharePayload
 
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    func makeUIViewController(context: Context) -> UIActivityViewController { makeController() }
+
+    func makeController() -> UIActivityViewController {
+        let controller = UIActivityViewController(activityItems: payload.items, applicationActivities: nil)
+        if let file = payload.highlight {
+            // UIKit (not the review screen) owns the file until the activity finishes using it.
+            controller.completionWithItemsHandler = { _, _, _, _ in file.finish() }
+        }
+        return controller
     }
 
     func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}

@@ -3,6 +3,7 @@ AnalysisSummaryBuilderTests.swift
 AthleteMemoryEngineTests.swift
 CoachingTests.swift
 FormFeedbackCodableTests.swift
+HighlightExportFilesTests.swift
 MuayThaiAnalyzerTests.swift
 MuayThaiLabeledVideoRegressionTests.swift
 MuayThaiModelCompatibilityTests.swift
