@@ -265,11 +265,11 @@ enum MuayThaiAnalyzer {
         // to avoid suppressing all form analysis in otherwise usable clips.
         let minConfidence: Float = 0.2
         let minRequiredJointsPerFrame = 6
-        var visibleFrames = 0
+        var visibleFrames: [Int] = []
         var frameConfidenceAverages: [Double] = []
         var motionBounds: [BodyJoint: (minX: CGFloat, maxX: CGFloat, minY: CGFloat, maxY: CGFloat)] = [:]
 
-        for pose in poses {
+        for (index, pose) in poses.enumerated() {
             var presentCount = 0
             var confidences: [Double] = []
 
@@ -283,7 +283,7 @@ enum MuayThaiAnalyzer {
             }
 
             if presentCount >= minRequiredJointsPerFrame {
-                visibleFrames += 1
+                visibleFrames.append(index)
             }
 
             if !confidences.isEmpty {
@@ -306,7 +306,7 @@ enum MuayThaiAnalyzer {
         }
 
         let frameCount = Double(max(poses.count, 1))
-        let visibilityRatio = Double(visibleFrames) / frameCount
+        let visibilityRatio = Double(visibleFrames.count) / frameCount
         let averageConfidence = frameConfidenceAverages.isEmpty
             ? 0
             : frameConfidenceAverages.reduce(0, +) / Double(frameConfidenceAverages.count)
@@ -343,6 +343,9 @@ enum MuayThaiAnalyzer {
 
         if visibilityRatio < 0.18 {
             failedReasons.append("full-body visibility was too low")
+        } else if steadyVisibility(visibleFrames) < minSteadyVisibility {
+            // Strikes in the missing frames are not counted, so neither the count nor a score holds.
+            failedReasons.append("the body was lost in too many frames")
         } else if visibilityRatio < 0.45 {
             limitedReasons.append("full-body visibility was inconsistent")
         }
@@ -398,6 +401,15 @@ enum MuayThaiAnalyzer {
             confidenceStability: confidenceStability,
             motionRange: motionRange
         )
+    }
+
+    static let minSteadyVisibility = 0.7
+
+    /// Share of frames that show the body, from the first that does to the last. Walking into
+    /// or out of the picture doesn't count against a clip; losing the body in between does.
+    static func steadyVisibility(_ visibleFrames: [Int]) -> Double {
+        guard let first = visibleFrames.first, let last = visibleFrames.last else { return 0 }
+        return Double(visibleFrames.count) / Double(last - first + 1)
     }
 
     private static func qualityFeedback(for assessment: PreflightAssessment) -> FormFeedback? {

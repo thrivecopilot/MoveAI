@@ -16,6 +16,20 @@ let clips: [Clip] = [
     Clip(id: "squat_front", file: "front_squat/iphone/front_view.mov", expected: 3, movement: .squat, technique: nil),
     Clip(id: "squat_diagonal", file: "front_squat/iphone/diagonal_view.mov", expected: 3, movement: .squat, technique: nil),
     Clip(id: "jab_only", file: "jab_only.mov", expected: 7, movement: .muayThai, technique: .jab),
+    // Read once each to see how much of an ordinary clip shows the body.
+    Clip(id: "jab_clean", file: "jab_clean_orthodox.mov", expected: 8, movement: .muayThai, technique: .jab),
+    Clip(id: "jab_archer", file: "jab_archer_error.mov", expected: 4, movement: .muayThai, technique: .jab),
+    Clip(id: "jab_lead_drop", file: "jab_lead_hand_drop.mov", expected: 5, movement: .muayThai, technique: .jab),
+    Clip(id: "jab_rear_drop", file: "jab_rear_hand_drop.mov", expected: 9, movement: .muayThai, technique: .jab),
+    Clip(id: "jab_lean", file: "jab_lean_forward.mov", expected: 0, movement: .muayThai, technique: .jab),
+    Clip(id: "jab_push", file: "jab_pushing_punches.mov", expected: 0, movement: .muayThai, technique: .jab),
+    Clip(id: "cross_clean", file: "cross_clean_orthodox.mov", expected: 0, movement: .muayThai, technique: .cross),
+    Clip(id: "cross_arm", file: "cross_arm_only.mov", expected: 0, movement: .muayThai, technique: .cross),
+    Clip(id: "cross_reach", file: "cross_overreach.mov", expected: 0, movement: .muayThai, technique: .cross),
+    Clip(id: "round_right", file: "right_round_kick.mov", expected: 0, movement: .muayThai, technique: .roundhouseKick),
+    Clip(id: "round_clean", file: "roundhouse_clean.mov", expected: 0, movement: .muayThai, technique: .roundhouseKick),
+    Clip(id: "round_hip", file: "roundhouse_no_hip_turn.mov", expected: 0, movement: .muayThai, technique: .roundhouseKick),
+    Clip(id: "round_arm", file: "roundhouse_static_arm.mov", expected: 0, movement: .muayThai, technique: .roundhouseKick),
     Clip(id: "cross_only", file: "cross_only.mov", expected: 6, movement: .muayThai, technique: .cross),
 ]
 
@@ -275,6 +289,14 @@ var box = Box()
 var rows: [[String: Any]] = []
 /// COVERAGE=1: how much of the clip and of each rep shows the joints that a squat score needs, in percent of frames.
 func coverage(_ poses: [PoseDetectionResult], aspect: Double) -> [String] {
+    if clip.movement != .squat {
+        // The joints and limits that MuayThaiAnalyzer's check uses.
+        let names = ["nose"] + ["Shoulder", "Hip", "Knee", "Ankle"].flatMap { ["left" + $0, "right" + $0] }
+        let visible = poses.indices.filter { i in
+            names.filter { (PoseAnalysisHelpers.extractKeypoint($0, from: poses[i])?.confidence ?? 0) >= 0.2 }.count >= 6
+        }
+        return ["    body visible: clip \(Int(100 * Double(visible.count) / Double(max(1, poses.count)))), first to last \(Int(100 * MuayThaiAnalyzer.steadyVisibility(visible)))"]
+    }
     guard case .success(let r) = SquatAnalyzer.analyzeFullSequence(poses, videoAspect: aspect) else { return [] }
     func has(_ pose: PoseDetectionResult, _ name: String) -> Bool { (PoseAnalysisHelpers.extractKeypoint(name, from: pose)?.confidence ?? 0) >= 0.3 }
     func all(_ pose: PoseDetectionResult, _ side: String, _ parts: [String]) -> Bool { parts.allSatisfy { has(pose, side + $0) } }
@@ -345,7 +367,7 @@ for number in 0..<count {
     }
     func pc(_ key: String) -> String { (row[key] as? Double).map { "\(Int(($0 * 100).rounded()))" } ?? "-" }
     lines.append("\(v.name) | seen \(pc("seen")) legs \(pc("legs")) lost \(pc("lost")) err \(pc("medianError")) over10 \(pc("over10")) LRswap \(pc("swapped")) ppl \(String(format: "%.1f", people))\(shownWrong.map { " vsPlayer \(Int(($0 * 100).rounded()))" } ?? "") | \(short(row["result"]))")
-    if clip.movement == .squat, ProcessInfo.processInfo.environment["COVERAGE"] == "1" { lines += coverage(poses, aspect: shape) }
+    if ProcessInfo.processInfo.environment["COVERAGE"] == "1" { lines += coverage(poses, aspect: shape) }
     try lines.joined(separator: "\n").write(to: results.appendingPathComponent("\(clip.id).txt"), atomically: true, encoding: .utf8)
     try JSONSerialization.data(withJSONObject: rows, options: [.sortedKeys]).write(to: results.appendingPathComponent("\(clip.id).json"))
     FileHandle.standardError.write(Data("\(clip.id) \(number + 1)/\(count) \(v.name)\n".utf8))
