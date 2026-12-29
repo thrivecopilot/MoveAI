@@ -149,8 +149,12 @@ struct ScenarioHostView: View {
                     transaction.animation = nil
                 }
             }
-            .accessibilityIdentifier("ScenarioRoot_\(scenario.rawValue)")
-            .accessibilityElement(children: .contain)
+            // Beside the screen, not around it: a name around it replaces the name of the screen's own root.
+            .background {
+                Color.clear
+                    .accessibilityElement()
+                    .accessibilityIdentifier("ScenarioRoot_\(scenario.rawValue)")
+            }
     }
 }
 
