@@ -2,15 +2,15 @@
 //  ShareVideoExporter.swift
 //  MoveAI
 //
-//  Native on-device highlight clip exporter: renders an oriented MP4 with a
-//  WHOOP × Strava dark-athletic HUD watermark and time-synchronized cyan pose
-//  skeleton overlay via AVVideoCompositionCoreAnimationTool.
+//  Renders a clip to share: the video with the body drawn on it as in Review,
+//  plus the movement and score in the top corners.
 //
 
 import AVFoundation
 import CoreGraphics
 import Foundation
 import QuartzCore
+import SwiftUI
 import UIKit
 
 enum ShareVideoExportError: LocalizedError, Equatable {
@@ -47,49 +47,15 @@ struct ShareVideoHUDMetadata: Equatable {
     let summaryText: String
 }
 
-struct SkeletonBoneSegment: Equatable {
-    let startJoint: String
-    let endJoint: String
-    let startPoint: CGPoint
-    let endPoint: CGPoint
+/// The body as drawn from one moment of the exported clip until the next.
+struct ShareVideoPoseFrame {
+    /// 0...1 over the length of the clip.
+    let keyTime: Double
+    /// Empty when nobody is in the picture.
+    let limbs: [PoseLimb]
 }
 
 enum ShareVideoExporter {
-    /// Skeleton topology matching `PoseOverlayView` / `SkeletonView`.
-    static let skeletonConnections: [(String, String)] = [
-        // Head and neck
-        ("nose", "leftEye"),
-        ("nose", "rightEye"),
-        ("leftEye", "leftEar"),
-        ("rightEye", "rightEar"),
-        ("leftEar", "neck"),
-        ("rightEar", "neck"),
-
-        // Torso
-        ("neck", "leftShoulder"),
-        ("neck", "rightShoulder"),
-        ("leftShoulder", "leftElbow"),
-        ("rightShoulder", "rightElbow"),
-        ("leftElbow", "leftWrist"),
-        ("rightElbow", "rightWrist"),
-
-        // Core
-        ("leftShoulder", "leftHip"),
-        ("rightShoulder", "rightHip"),
-        ("leftHip", "rightHip"),
-
-        // Legs
-        ("leftHip", "leftKnee"),
-        ("rightHip", "rightKnee"),
-        ("leftKnee", "leftAnkle"),
-        ("rightKnee", "rightAnkle"),
-        ("leftAnkle", "leftHeel"),
-        ("rightAnkle", "rightHeel"),
-        ("leftHeel", "leftFootIndex"),
-        ("rightHeel", "rightFootIndex")
-    ]
-
-    // Palette constants matching CoachTheme (WHOOP × Strava dark athletic)
     private static let obsidianColor = UIColor(red: 0.04, green: 0.047, blue: 0.063, alpha: 0.86)   // #0A0C10
     private static let markColor = UIColor.white
     private static let borderWhite = UIColor(white: 1.0, alpha: 0.16)
@@ -126,104 +92,6 @@ enum ShareVideoExporter {
         return preferredTransform.concatenating(translation)
     }
 
-    /// Maps a Vision-normalized keypoint `(0...1, bottom-left origin)` into Core Animation
-    /// video overlay coordinates `(0...renderSize, bottom-left origin)`, matching `VideoPlayerView`
-    /// and `PoseOverlayView` orientation rules for both uploaded and live-recorded clips.
-    static func mappedPosePoint(
-        for visionPoint: CGPoint,
-        renderSize: CGSize,
-        isRecordedLive: Bool,
-        flipXAxis: Bool = true
-    ) -> CGPoint {
-        let flippedY = 1.0 - visionPoint.y
-
-        let swiftUINormX: CGFloat
-        let swiftUINormY: CGFloat
-
-        if !isRecordedLive {
-            // Uploaded video: Vision frames are already oriented with appliesPreferredTrackTransform.
-            swiftUINormX = visionPoint.x
-            swiftUINormY = flippedY
-        } else {
-            // Live camera recording: matches PoseOverlayView's 90-degree rotation + playback X-flip.
-            let rotatedX = flippedY
-            let rotatedY = visionPoint.x
-            swiftUINormX = flipXAxis ? (1.0 - rotatedX) : rotatedX
-            swiftUINormY = rotatedY
-        }
-
-        // Convert SwiftUI top-left normalized Y back to Core Animation bottom-left Y.
-        let caNormY = 1.0 - swiftUINormY
-        return CGPoint(
-            x: swiftUINormX * renderSize.width,
-            y: caNormY * renderSize.height
-        )
-    }
-
-    /// Builds Core Animation coordinate bone segments for a single pose frame.
-    static func skeletonBoneSegments(
-        for pose: PoseDetectionResult,
-        renderSize: CGSize,
-        isRecordedLive: Bool = false,
-        minimumConfidence: Float = 0.3
-    ) -> [SkeletonBoneSegment] {
-        guard renderSize.width > 0, renderSize.height > 0 else { return [] }
-
-        var byName: [String: PoseKeypoint] = [:]
-        byName.reserveCapacity(pose.keypoints.count)
-        for kp in pose.keypoints where kp.confidence > minimumConfidence {
-            byName[kp.name] = kp
-        }
-
-        var segments: [SkeletonBoneSegment] = []
-        segments.reserveCapacity(skeletonConnections.count)
-
-        for (startJoint, endJoint) in skeletonConnections {
-            guard let startKP = byName[startJoint], let endKP = byName[endJoint] else {
-                continue
-            }
-            let startPt = mappedPosePoint(
-                for: startKP.position,
-                renderSize: renderSize,
-                isRecordedLive: isRecordedLive
-            )
-            let endPt = mappedPosePoint(
-                for: endKP.position,
-                renderSize: renderSize,
-                isRecordedLive: isRecordedLive
-            )
-            segments.append(
-                SkeletonBoneSegment(
-                    startJoint: startJoint,
-                    endJoint: endJoint,
-                    startPoint: startPt,
-                    endPoint: endPt
-                )
-            )
-        }
-
-        return segments
-    }
-
-    /// Builds Core Animation coordinate joint centers for a single pose frame.
-    static func skeletonJointPoints(
-        for pose: PoseDetectionResult,
-        renderSize: CGSize,
-        isRecordedLive: Bool = false,
-        minimumConfidence: Float = 0.3
-    ) -> [CGPoint] {
-        guard renderSize.width > 0, renderSize.height > 0 else { return [] }
-        return pose.keypoints
-            .filter { $0.confidence > minimumConfidence }
-            .map {
-                mappedPosePoint(
-                    for: $0.position,
-                    renderSize: renderSize,
-                    isRecordedLive: isRecordedLive
-                )
-            }
-    }
-
     /// Builds deterministic HUD copy & telemetry badge metadata for a session.
     static func hudBadgeMetadata(for session: Session) -> ShareVideoHUDMetadata {
         let movementTitle: String = {
@@ -247,23 +115,8 @@ enum ShareVideoExporter {
         }
 
         let roundedScore = Int(result.score.rounded())
-        let summaryText: String = {
-            if let summary = AnalysisSummaryBuilder.buildLegacy(from: result), summary.totalUnits > 0 {
-                switch summary.unitKind {
-                case .rep:
-                    return "\(summary.goodUnits)/\(summary.totalUnits) GOOD"
-                case .strike:
-                    return "\(summary.totalUnits) \(summary.totalUnits == 1 ? "STRIKE" : "STRIKES")"
-                case .attempt:
-                    return "\(summary.goodUnits)/\(summary.totalUnits) CLEAN"
-                }
-            }
-
-            if result.score >= 85 { return "ELITE FORM" }
-            if result.score >= 75 { return "SOLID FORM" }
-            if result.score >= 60 { return "BUILDING" }
-            return "FOCUS AREA"
-        }()
+        let summaryText = ShareWording.count(AnalysisSummaryBuilder.buildLegacy(from: result))
+            ?? ShareWording.grade(result.score)
 
         return ShareVideoHUDMetadata(
             eyebrow: "MOVEAI",
@@ -274,60 +127,49 @@ enum ShareVideoExporter {
         )
     }
 
-    /// Computes normalized keyTimes (`0.0 ... 1.0`) for synchronizing pose frames with video duration.
-    static func normalizedPoseKeyTimes(
+    /// What to draw on every frame of the exported clip: the same poses, at the same times and in the
+    /// same lines, as over the video in Review.
+    static func poseFrames(
         for poses: [PoseDetectionResult],
-        videoDuration: TimeInterval
-    ) -> [Double] {
-        guard !poses.isEmpty else { return [] }
-        guard poses.count > 1, videoDuration > 0 else { return [0.0] }
+        isRecordedLive: Bool,
+        renderSize: CGSize,
+        duration: TimeInterval,
+        frameRate: Double,
+        frameTimes: VideoFrameTimes
+    ) -> [ShareVideoPoseFrame] {
+        guard !poses.isEmpty, duration > 0, frameRate > 0 else { return [] }
+        let track = PoseTrack(poses: poses, isRecordedLive: isRecordedLive, duration: duration, frameTimes: frameTimes)
+        let projection = PoseProjection(size: renderSize, isRecordedLive: isRecordedLive)
+        let nearSide = BodySide.facingCamera(
+            in: poses,
+            isRecordedLive: isRecordedLive,
+            aspectRatio: Double(renderSize.width / renderSize.height)
+        )
 
-        let rawTimes = poses.map { $0.timestamp.timeIntervalSince1970 }
-        let firstTs = rawTimes.first ?? 0
-        let lastTs = rawTimes.last ?? 0
-        let span = lastTs - firstTs
-
-        // Pose files saved by older builds rounded timestamps to whole seconds, which
-        // would step the skeleton once per second. Fall back to even spacing for those.
-        let hasDistinctTimestamps = Set(rawTimes).count * 2 > poses.count
-        let useTimestamps = hasDistinctTimestamps && span > 0.05 && span <= videoDuration * 1.25
-        let isRelativeEpoch = firstTs >= 0 && firstTs < videoDuration
-
-        var result: [Double] = []
-        result.reserveCapacity(poses.count)
-        var previous: Double = -1.0
-
-        for (index, rawTs) in rawTimes.enumerated() {
-            let normalized: Double
-            if useTimestamps {
-                let elapsed = isRelativeEpoch ? rawTs : (rawTs - firstTs)
-                normalized = min(max(elapsed / videoDuration, 0.0), 1.0)
-            } else {
-                normalized = Double(index) / Double(poses.count)
-            }
-
-            let clamped = index == 0 ? 0.0 : max(previous, normalized)
-            result.append(clamped)
-            previous = clamped
+        // Every frame, or every second or third one when the clip is minutes long.
+        let step = (duration * frameRate / 3600).rounded(.up) / frameRate
+        let count = max(1, Int((duration / step - 0.01).rounded(.up)))
+        return (0..<count).map { index in
+            let time = Double(index) * step
+            let pose = track.pose(at: frameTimes.frameStart(at: time))
+            return ShareVideoPoseFrame(
+                // Half a frame early, so that rounding never shows a pose one frame late.
+                keyTime: max(0, (time - 0.5 / frameRate) / duration),
+                limbs: pose.map { PoseLimb.all(of: $0, nearSide: nearSide, in: projection) } ?? []
+            )
         }
-
-        return result
     }
 
     /// Key times for a `.discrete` keyframe animation. Core Animation requires one more
     /// key time than values, ending at `1.0`, and ignores the array otherwise.
-    static func discreteKeyTimes(
-        for poses: [PoseDetectionResult],
-        videoDuration: TimeInterval
-    ) -> [Double] {
-        let starts = normalizedPoseKeyTimes(for: poses, videoDuration: videoDuration)
-        return starts.isEmpty ? [] : starts + [1.0]
+    static func discreteKeyTimes(for frames: [ShareVideoPoseFrame]) -> [Double] {
+        frames.isEmpty ? [] : frames.map(\.keyTime) + [1.0]
     }
 
     // MARK: - Highlight Video Export
 
     /// Renders a share-ready `.mp4` highlight clip into `FileManager.default.temporaryDirectory`
-    /// with MoveAI HUD watermark and (when available) a synchronized cyan pose skeleton overlay.
+    /// with the movement and score on it, and the body drawn as in Review when there are poses.
     static func exportHighlightVideo(for session: Session) async throws -> URL {
         guard FileManager.default.fileExists(atPath: session.videoURL.path) else {
             throw ShareVideoExportError.missingVideoFile(session.videoURL)
@@ -400,10 +242,24 @@ enum ShareVideoExporter {
         instruction.layerInstructions = [layerInstruction]
         videoComposition.instructions = [instruction]
 
+        let poses = session.poseData ?? []
+        var frameTimes = VideoFrameTimes()
+        if nominalFPS > 0 { frameTimes.averageFrameRate = Double(nominalFPS) }
+        if !poses.isEmpty {
+            frameTimes.starts = (try? VideoFrameReader.frameStartTimes(asset: asset, videoTrack: sourceVideoTrack)) ?? []
+        }
         let parentLayer = buildCompositionLayerTree(
             renderSize: renderSize,
             duration: durationSeconds,
-            session: session
+            session: session,
+            poseFrames: poseFrames(
+                for: poses,
+                isRecordedLive: session.isRecordedLive,
+                renderSize: renderSize,
+                duration: durationSeconds,
+                frameRate: Double(clampedFPS),
+                frameTimes: frameTimes
+            )
         )
         let videoLayer = parentLayer.sublayers?.first ?? CALayer()
 
@@ -450,7 +306,8 @@ enum ShareVideoExporter {
     private static func buildCompositionLayerTree(
         renderSize: CGSize,
         duration: TimeInterval,
-        session: Session
+        session: Session,
+        poseFrames: [ShareVideoPoseFrame]
     ) -> CALayer {
         let bounds = CGRect(origin: .zero, size: renderSize)
 
@@ -465,15 +322,9 @@ enum ShareVideoExporter {
         let overlayLayer = CALayer()
         overlayLayer.frame = bounds
 
-        // 1. Synchronized pose skeleton overlay (if poseData is available)
-        if let poseData = session.poseData, !poseData.isEmpty {
-            let skeletonContainer = buildSkeletonOverlayLayer(
-                poseData: poseData,
-                renderSize: renderSize,
-                duration: duration,
-                isRecordedLive: session.isRecordedLive
-            )
-            overlayLayer.addSublayer(skeletonContainer)
+        // 1. The body
+        if !poseFrames.isEmpty {
+            overlayLayer.addSublayer(buildPoseLayer(poseFrames, renderSize: renderSize, duration: duration))
         }
 
         // 2. Top gradient scrim for HUD legibility
@@ -531,126 +382,68 @@ enum ShareVideoExporter {
         return parentLayer
     }
 
-    private static func buildSkeletonOverlayLayer(
-        poseData: [PoseDetectionResult],
+    static func buildPoseLayer(
+        _ frames: [ShareVideoPoseFrame],
         renderSize: CGSize,
-        duration: TimeInterval,
-        isRecordedLive: Bool
+        duration: TimeInterval
     ) -> CALayer {
         let container = CALayer()
         container.frame = CGRect(origin: .zero, size: renderSize)
 
-        // Cap animation keyframes for long clips to stay lightweight while staying smooth.
-        let maxKeyframes = 900
-        let sampledPoses: [PoseDetectionResult]
-        if poseData.count > maxKeyframes {
-            let step = Double(poseData.count) / Double(maxKeyframes)
-            sampledPoses = (0..<maxKeyframes).map { idx in
-                poseData[min(poseData.count - 1, Int(Double(idx) * step))]
+        // As wide as in Review, where the line is 4 points on a screen about 390 points wide.
+        let lineWidth = min(renderSize.width, renderSize.height) * 4 / 390
+        let radius = lineWidth * PoseLimb.dotScale
+        // Core Animation counts up from the bottom here, the screen down from the top.
+        let flip = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: renderSize.height)
+        let keyTimes = discreteKeyTimes(for: frames).map { NSNumber(value: $0) }
+
+        func addLayer(_ path: (ShareVideoPoseFrame) -> CGPath, style: (CAShapeLayer) -> Void) {
+            let layer = CAShapeLayer()
+            layer.frame = container.bounds
+            layer.lineCap = .round
+            layer.lineJoin = .round
+            style(layer)
+            let paths = frames.map(path)
+            layer.path = paths.first
+            if paths.count > 1 {
+                let animation = CAKeyframeAnimation(keyPath: "path")
+                animation.values = paths
+                animation.keyTimes = keyTimes
+                animation.calculationMode = .discrete
+                animation.beginTime = AVCoreAnimationBeginTimeAtZero
+                animation.duration = duration
+                animation.isRemovedOnCompletion = false
+                animation.fillMode = .forwards
+                layer.add(animation, forKey: "moveai.pose")
             }
-        } else {
-            sampledPoses = poseData
+            container.addSublayer(layer)
         }
 
-        let shortEdge = min(renderSize.width, renderSize.height)
-        let uiScale = max(0.6, min(2.0, shortEdge / 1080.0))
-        let boneWidth = max(2.5, 5.5 * uiScale)
-        let glowWidth = boneWidth * 2.4
-        let jointRadius = max(3.5, 6.5 * uiScale)
-
-        let keyTimes = discreteKeyTimes(for: sampledPoses, videoDuration: duration)
-            .map { NSNumber(value: $0) }
-
-        var bonePaths: [CGPath] = []
-        var jointPaths: [CGPath] = []
-        bonePaths.reserveCapacity(sampledPoses.count)
-        jointPaths.reserveCapacity(sampledPoses.count)
-
-        for pose in sampledPoses {
-            let bonePath = CGMutablePath()
-            for segment in skeletonBoneSegments(
-                for: pose,
-                renderSize: renderSize,
-                isRecordedLive: isRecordedLive
-            ) {
-                bonePath.move(to: segment.startPoint)
-                bonePath.addLine(to: segment.endPoint)
+        for isNear in [false, true] {
+            addLayer { frame in
+                let path = CGMutablePath()
+                // Core Animation drops the whole animation when one of its paths has an empty part.
+                for limb in frame.limbs where limb.isNear == isNear && !limb.path.isEmpty {
+                    path.addPath(limb.path.cgPath, transform: flip)
+                }
+                return path
+            } style: { layer in
+                let look = PoseLimb(path: Path(), dots: [], isNear: isNear)
+                layer.fillColor = nil
+                layer.strokeColor = markColor.withAlphaComponent(look.opacity).cgColor
+                layer.lineWidth = lineWidth * look.widthScale
             }
-            bonePaths.append(bonePath)
-
-            let jointPath = CGMutablePath()
-            for point in skeletonJointPoints(
-                for: pose,
-                renderSize: renderSize,
-                isRecordedLive: isRecordedLive
-            ) {
-                let dotRect = CGRect(
-                    x: point.x - jointRadius,
-                    y: point.y - jointRadius,
-                    width: jointRadius * 2,
-                    height: jointRadius * 2
-                )
-                jointPath.addEllipse(in: dotRect)
+        }
+        addLayer { frame in
+            let path = CGMutablePath()
+            for point in frame.limbs.flatMap(\.dots) {
+                let center = point.applying(flip)
+                path.addEllipse(in: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
             }
-            jointPaths.append(jointPath)
+            return path
+        } style: { layer in
+            layer.fillColor = markColor.cgColor
         }
-
-        // Soft electric cyan underglow
-        let glowLayer = CAShapeLayer()
-        glowLayer.frame = container.bounds
-        glowLayer.fillColor = nil
-        glowLayer.strokeColor = markColor.withAlphaComponent(0.28).cgColor
-        glowLayer.lineWidth = glowWidth
-        glowLayer.lineCap = .round
-        glowLayer.lineJoin = .round
-        glowLayer.path = bonePaths.first
-
-        // Crisp electric cyan bones
-        let bonesLayer = CAShapeLayer()
-        bonesLayer.frame = container.bounds
-        bonesLayer.fillColor = nil
-        bonesLayer.strokeColor = markColor.withAlphaComponent(0.95).cgColor
-        bonesLayer.lineWidth = boneWidth
-        bonesLayer.lineCap = .round
-        bonesLayer.lineJoin = .round
-        bonesLayer.path = bonePaths.first
-
-        // Crisp cyan joints with bright white rim
-        let jointsLayer = CAShapeLayer()
-        jointsLayer.frame = container.bounds
-        jointsLayer.fillColor = markColor.cgColor
-        jointsLayer.strokeColor = UIColor.white.withAlphaComponent(0.9).cgColor
-        jointsLayer.lineWidth = max(1.2, 2.0 * uiScale)
-        jointsLayer.path = jointPaths.first
-
-        if sampledPoses.count > 1 {
-            let boneAnimation = CAKeyframeAnimation(keyPath: "path")
-            boneAnimation.values = bonePaths
-            boneAnimation.keyTimes = keyTimes
-            boneAnimation.calculationMode = .discrete
-            boneAnimation.beginTime = AVCoreAnimationBeginTimeAtZero
-            boneAnimation.duration = duration
-            boneAnimation.isRemovedOnCompletion = false
-            boneAnimation.fillMode = .forwards
-
-            glowLayer.add(boneAnimation, forKey: "moveai.skeleton.glow")
-            bonesLayer.add(boneAnimation, forKey: "moveai.skeleton.bones")
-
-            let jointAnimation = CAKeyframeAnimation(keyPath: "path")
-            jointAnimation.values = jointPaths
-            jointAnimation.keyTimes = keyTimes
-            jointAnimation.calculationMode = .discrete
-            jointAnimation.beginTime = AVCoreAnimationBeginTimeAtZero
-            jointAnimation.duration = duration
-            jointAnimation.isRemovedOnCompletion = false
-            jointAnimation.fillMode = .forwards
-
-            jointsLayer.add(jointAnimation, forKey: "moveai.skeleton.joints")
-        }
-
-        container.addSublayer(glowLayer)
-        container.addSublayer(bonesLayer)
-        container.addSublayer(jointsLayer)
         return container
     }
 

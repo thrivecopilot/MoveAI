@@ -6,6 +6,7 @@
 //  Requirements: docs/screens/video-review.md
 //
 
+import AVFoundation
 import SwiftUI
 
 /// How far the details are pulled up over the video.
@@ -604,14 +605,15 @@ struct VideoReviewLayoutView: View {
             timeline = ReviewTimeline(result: current.analysisResult, firstPose: poses.first?.timestamp, offset: 0)
             return
         }
+        let videoURL = session.videoURL
         let prepared = await Task.detached(priority: .userInitiated) {
             () -> (offset: Double, wave: [Double], nearSide: BodySide?) in
             let track = PoseTrack(poses: poses, isRecordedLive: isRecordedLive, duration: duration)
-            let projection = PoseProjection(size: CGSize(width: 900, height: 1600), isRecordedLive: isRecordedLive)
+            let aspectRatio = await VideoProcessingHelpers.displayAspectRatio(of: AVURLAsset(url: videoURL))
             return (
                 track.sampleTimes.first ?? 0,
                 ClipMotion.wave(track: track, movement: movement, isRecordedLive: isRecordedLive, duration: duration),
-                BodySide.facingCamera(in: poses, projection: projection)
+                BodySide.facingCamera(in: poses, isRecordedLive: isRecordedLive, aspectRatio: aspectRatio)
             )
         }.value
         guard !Task.isCancelled else { return }

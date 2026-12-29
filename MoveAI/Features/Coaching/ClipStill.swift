@@ -43,8 +43,8 @@ enum ClipStillLoader {
             let time = moment.map { $0.timestamp + (track.sampleTimes.first ?? 0) }
                 ?? ClipMotion.keyMoment(track: track, movement: movement, isRecordedLive: isRecordedLive)
                 ?? length / 2
-            let projection = PoseProjection(size: CGSize(width: 900, height: 1600), isRecordedLive: isRecordedLive)
-            return (track, time, BodySide.facingCamera(in: poses, projection: projection))
+            let aspectRatio = await VideoProcessingHelpers.displayAspectRatio(of: asset)
+            return (track, time, BodySide.facingCamera(in: poses, isRecordedLive: isRecordedLive, aspectRatio: aspectRatio))
         }.value
 
         let generator = AVAssetImageGenerator(asset: asset)
