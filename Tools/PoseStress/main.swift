@@ -157,6 +157,8 @@ func variants(_ clip: Clip, aspect: Double, box: Box) -> [Variant] {
     return list
 }
 
+/// AUTO=1: no technique or stance picked, so the app has to tell the strikes apart.
+let automatic = ProcessInfo.processInfo.environment["AUTO"] == "1"
 func score(_ poses: [PoseDetectionResult], _ clip: Clip, aspect: Double, url: URL) async -> [String: Any] {
     if clip.movement == .squat {
         // The live crash with 5 to 9 usable poses would stop the run.
@@ -171,17 +173,21 @@ func score(_ poses: [PoseDetectionResult], _ clip: Clip, aspect: Double, url: UR
                     "bottoms": r.reps.map { $0.bottomTime - (poses.first?.timestamp.timeIntervalSince1970 ?? 0) }]
         }
     }
-    let recording = MovementRecording(movementType: clip.movement, technique: clip.technique, fightStance: .orthodox, videoURL: url, duration: Double(poses.count) / fps, poseData: poses)
+    let recording = MovementRecording(movementType: clip.movement, technique: automatic ? nil : clip.technique, fightStance: automatic ? nil : .orthodox, videoURL: url, duration: Double(poses.count) / fps, poseData: poses)
     do {
         let r = try await PoseBasedAnalysisService().analyzeMovement(recording)
-        return ["score": r.score, "count": r.analysisSummary?.totalUnits ?? -1, "issues": r.feedback.map { "\($0.issueKind?.rawValue ?? "-"):\($0.severity.rawValue)" }]
+        // Which strike the app thinks each one is, when it has to work that out.
+        let found = automatic ? MuayThaiComboDetector.detect(poses: MuayThaiAnalyzer.enlargedIfFarAway(poses), preferredStance: nil, aspect: aspect)?.attempts ?? [] : []
+        let kinds = Dictionary(grouping: found, by: \.technique.rawValue).map { "\($0.key) \($0.value.count)" }.sorted().joined(separator: ", ")
+        return ["score": r.reliableScore ?? -1, "count": r.analysisSummary?.totalUnits ?? -1, "view": kinds, "issues": r.feedback.map { "\($0.issueKind?.rawValue ?? "-"):\($0.severity.rawValue)" }]
     } catch { return ["error": "\(error)"] }
 }
 
 let arguments = CommandLine.arguments   // videos folder, results folder, clip id
 let folder = URL(fileURLWithPath: arguments[1]), results = URL(fileURLWithPath: arguments[2])
+// FILE=<path> reads another video than the clip's own, as the same kind of movement.
 let clip = clips.first { $0.id == arguments[3] }!
-let url = folder.appendingPathComponent(clip.file)
+let url = ProcessInfo.processInfo.environment["FILE"].map { URL(fileURLWithPath: $0) } ?? folder.appendingPathComponent(clip.file)
 let asset = AVURLAsset(url: url)
 let track = try await asset.loadTracks(withMediaType: .video).first!
 let duration = CMTimeGetSeconds(try await asset.load(.duration))

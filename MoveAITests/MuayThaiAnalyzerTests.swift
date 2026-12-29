@@ -291,7 +291,7 @@ final class MuayThaiAnalyzerTests: XCTestCase {
             movementType: .muayThai,
             videoURL: URL(fileURLWithPath: "/tmp/test.mov"),
             duration: 2.0,
-            poseData: jabLikePoses(frameCount: 24)
+            poseData: jabLikePoses(frameCount: 24, leftFootForward: true)
         )
 
         let result = try await service.analyzeMovement(recording)
@@ -565,7 +565,51 @@ final class MuayThaiAnalyzerTests: XCTestCase {
         }
     }
 
-    private func jabLikePoses(frameCount: Int) -> [PoseDetectionResult] {
+    func testEachPunchCountsOnceWhenNoTechniqueIsPicked() {
+        // Two slow jab-crosses: each punch is fast on the way out and again on the way back.
+        let poses = (jabCrossComboPoses(frameCount: 35) + jabCrossComboPoses(frameCount: 35)).enumerated().map { index, pose in
+            PoseDetectionResult(keypoints: pose.keypoints, frameIndex: index, timestamp: Date(timeIntervalSince1970: Double(index) / 30.0))
+        }
+
+        let detection = MuayThaiComboDetector.detect(poses: poses, preferredStance: .orthodox)
+
+        XCTAssertEqual(detection?.attempts.map(\.technique), [.jab, .cross, .jab, .cross])
+    }
+
+    func testHandHeldOutIsNotAPunch() {
+        XCTAssertTrue(MuayThaiStrikeFinder.find(in: stableMovementPoses(frameCount: 60), aspect: nil).isEmpty)
+    }
+
+    func testKicksWithEitherLegCountOnce() {
+        let poses = kickPoses()
+        let kicks = MuayThaiStrikeFinder.find(in: poses, aspect: nil).kicks
+
+        XCTAssertEqual(kicks.map(\.side), [.right, .left])
+        XCTAssertFalse(kicks.contains(where: \.isKnee))
+    }
+
+    /// A right kick at frame 20 and a left kick at frame 60, each with the leg swung up sideways.
+    private func kickPoses() -> [PoseDetectionResult] {
+        stableMovementPoses(frameCount: 80).enumerated().map { frame, pose in
+            let right = triangularPulse(frame: frame, center: 20, halfWidth: 10)
+            let left = triangularPulse(frame: frame, center: 60, halfWidth: 10)
+            let keypoints = pose.keypoints.map { point -> PoseKeypoint in
+                var position = point.position
+                switch point.name {
+                case "rightAnkle": position.x += 0.20 * right; position.y += 0.26 * right
+                case "rightKnee": position.x += 0.08 * right; position.y += 0.14 * right
+                case "leftAnkle": position.x -= 0.20 * left; position.y += 0.26 * left
+                case "leftKnee": position.x -= 0.08 * left; position.y += 0.14 * left
+                default: break
+                }
+                return PoseKeypoint(name: point.name, position: position, confidence: point.confidence, timestamp: point.timestamp)
+            }
+            return PoseDetectionResult(keypoints: keypoints, frameIndex: frame, timestamp: pose.timestamp)
+        }
+    }
+
+    /// The left hand punches to the right. With `leftFootForward` the left foot is on that side too.
+    private func jabLikePoses(frameCount: Int, leftFootForward: Bool = false) -> [PoseDetectionResult] {
         (0..<frameCount).map { frame in
             let progress = Double(frame) / Double(max(frameCount - 1, 1))
             let pulse = progress <= 0.5 ? (progress * 2.0) : ((1.0 - progress) * 2.0)
@@ -577,10 +621,10 @@ final class MuayThaiAnalyzerTests: XCTestCase {
 
             return makePose(
                 frame: frame,
-                leftAnkleX: 0.42,
-                rightAnkleX: 0.58,
-                leftKneeX: 0.44,
-                rightKneeX: 0.56,
+                leftAnkleX: leftFootForward ? 0.58 : 0.42,
+                rightAnkleX: leftFootForward ? 0.42 : 0.58,
+                leftKneeX: leftFootForward ? 0.56 : 0.44,
+                rightKneeX: leftFootForward ? 0.44 : 0.56,
                 leftWristX: leadWristX,
                 rightWristX: rearWristX,
                 leftElbowX: leadElbowX,

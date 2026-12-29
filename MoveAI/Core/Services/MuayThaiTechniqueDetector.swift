@@ -29,15 +29,17 @@ enum MuayThaiTechniqueDetector {
 
     static func detectBestEffort(
         poses: [PoseDetectionResult],
-        preferredStance: FightStance?
+        preferredStance: FightStance?,
+        among techniques: Set<MuayThaiTechnique> = Set(MuayThaiTechnique.allCases)
     ) -> MuayThaiTechniqueDetection? {
-        evaluate(poses: poses, preferredStance: preferredStance, requireMinimumConfidence: false)
+        evaluate(poses: poses, preferredStance: preferredStance, requireMinimumConfidence: false, among: techniques)
     }
 
     private static func evaluate(
         poses: [PoseDetectionResult],
         preferredStance: FightStance?,
-        requireMinimumConfidence: Bool
+        requireMinimumConfidence: Bool,
+        among techniques: Set<MuayThaiTechnique> = Set(MuayThaiTechnique.allCases)
     ) -> MuayThaiTechniqueDetection? {
         guard poses.count >= 6 else {
             MuayThaiDebug.log("TechniqueDetector: insufficient frames=\(poses.count)")
@@ -110,7 +112,7 @@ enum MuayThaiTechniqueDetector {
             }
             return ScoredHypothesis(
                 leadSide: leadSide,
-                scores: scores,
+                scores: scores.filter { techniques.contains($0.key) },
                 attemptCounts: attemptCounts
             )
         }

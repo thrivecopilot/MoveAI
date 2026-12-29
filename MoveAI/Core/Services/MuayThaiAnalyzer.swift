@@ -82,11 +82,25 @@ enum MuayThaiAnalyzer {
         detectionConfidence: Double? = nil
     ) -> AnalysisResult {
         let stanceResolution = FightStanceResolver.resolve(preferred: fightStance, from: poses)
-        let attempts = MuayThaiEventDetector.detectAttempts(
+        var attempts = MuayThaiEventDetector.detectAttempts(
             poses: poses,
             technique: technique,
             stance: stanceResolution.stance
         )
+        if [.roundhouseKick, .teep, .straightKnee].contains(technique) {
+            // The detector above follows only the lead leg, and people kick with either.
+            let kicks = MuayThaiStrikeFinder.find(in: poses, aspect: nil).kicks
+            if !kicks.isEmpty {
+                attempts = kicks.map { kick in
+                    TechniqueAttempt(
+                        startFrame: max(0, kick.frame - MuayThaiStrikeFinder.kickWindow),
+                        endFrame: min(poses.count - 1, kick.frame + MuayThaiStrikeFinder.kickWindow),
+                        peakFrame: kick.frame,
+                        peakTimestamp: poses[kick.frame].timestamp.timeIntervalSince1970
+                    )
+                }
+            }
+        }
 
         let techniques: Set<MuayThaiTechnique> = [technique]
         let preflight = preflightAssessment(

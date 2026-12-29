@@ -61,9 +61,16 @@ enum MuayThaiComboDetector {
 
     static func detect(
         poses: [PoseDetectionResult],
-        preferredStance: FightStance?
+        preferredStance: FightStance?,
+        aspect: Double? = nil
     ) -> MuayThaiComboDetection? {
         guard poses.count >= 6 else { return nil }
+
+        let strikes = MuayThaiStrikeFinder.find(in: poses, aspect: aspect)
+        if !strikes.isEmpty {
+            return detection(from: strikes, poses: poses, preferredStance: preferredStance)
+        }
+        // Hooks, elbows and footwork reach nowhere, so fall back to bursts of speed.
 
         let stanceResolution = FightStanceResolver.resolve(preferred: preferredStance, from: poses)
         let motionSpeeds = computeMotionSpeeds(poses: poses)
@@ -97,6 +104,56 @@ enum MuayThaiComboDetector {
         return MuayThaiComboDetection(
             attempts: classifiedAttempts,
             stanceResolution: stanceResolution
+        )
+    }
+
+    private static func detection(
+        from strikes: MuayThaiStrikeFinder.Strikes,
+        poses: [PoseDetectionResult],
+        preferredStance: FightStance?
+    ) -> MuayThaiComboDetection {
+        var stance = FightStanceResolver.resolve(preferred: preferredStance, from: poses)
+        if stance.source != .userSelected, let lead = strikes.leadSide {
+            stance = FightStanceResolution(stance: lead == .left ? .orthodox : .southpaw, confidence: 0.8, source: .autoInferred)
+        }
+        // Without a chosen or visible stance, let the movement decide between jab and cross.
+        let leadSide: MuayThaiStrikeFinder.Side? = stance.source == .userSelected
+            ? (stance.stance == .orthodox ? .left : .right)
+            : strikes.leadSide
+
+        func attempt(_ frame: Int, window: Int) -> TechniqueAttempt {
+            TechniqueAttempt(
+                startFrame: max(0, frame - window),
+                endFrame: min(poses.count - 1, frame + window),
+                peakFrame: frame,
+                peakTimestamp: poses[frame].timestamp.timeIntervalSince1970
+            )
+        }
+        func classify(_ strike: TechniqueAttempt, among techniques: Set<MuayThaiTechnique>, otherwise fallback: MuayThaiTechnique) -> MuayThaiClassifiedAttempt {
+            let match = MuayThaiTechniqueDetector.detectBestEffort(
+                poses: Array(poses[strike.startFrame...strike.endFrame]),
+                preferredStance: normalizedPreferredStance(preferredStance),
+                among: techniques
+            )
+            return MuayThaiClassifiedAttempt(
+                attempt: strike,
+                technique: match?.technique ?? fallback,
+                confidence: match?.confidence ?? minimumClassifiedConfidence
+            )
+        }
+
+        let punches = strikes.punches.map { punch -> MuayThaiClassifiedAttempt in
+            guard let leadSide else { return classify(attempt(punch.frame, window: MuayThaiStrikeFinder.punchWindow), among: [.jab, .cross], otherwise: .jab) }
+            return MuayThaiClassifiedAttempt(attempt: attempt(punch.frame, window: MuayThaiStrikeFinder.punchWindow), technique: punch.side == leadSide ? .jab : .cross, confidence: 0.8)
+        }
+        let kicks = strikes.kicks.map { kick in
+            kick.isKnee
+                ? MuayThaiClassifiedAttempt(attempt: attempt(kick.frame, window: MuayThaiStrikeFinder.kickWindow), technique: .straightKnee, confidence: 0.8)
+                : classify(attempt(kick.frame, window: MuayThaiStrikeFinder.kickWindow), among: [.roundhouseKick, .teep], otherwise: .roundhouseKick)
+        }
+        return MuayThaiComboDetection(
+            attempts: (punches + kicks).sorted { $0.attempt.peakFrame < $1.attempt.peakFrame },
+            stanceResolution: stance
         )
     }
 
