@@ -119,6 +119,13 @@ func variants(_ clip: Clip, aspect: Double, box: Box) -> [Variant] {
     list.append(crop("head cut off", CGRect(x: 0, y: 0, width: 1, height: box.shoulderTop)))
     list.append(crop("half the body cut off", CGRect(x: 0, y: 0, width: box.hipX, height: 1)))
 
+    // Changes nobody would notice. The result should not move.
+    for (x, y) in [(0.01, 0.0), (-0.01, 0.0), (0.0, 0.01), (0.0, -0.01)] {
+        list.append(Variant(name: "nudged \(x) \(y)", edit: { i, _ in
+            i.clampedToExtent().transformed(by: CGAffineTransform(translationX: i.extent.width * x, y: i.extent.height * y)).cropped(to: i.extent)
+        }, back: { CGPoint(x: $0.x - x, y: $0.y - y) }))
+    }
+    for ev in [-0.3, 0.3] { list.append(Variant(name: "nudged light \(ev)", edit: { i, _ in filter(i, "CIExposureAdjust", ["inputEV": ev]) })) }
     // The lines drawn while filming: full size, one frame at a time, from the sensor's sideways picture.
     list.append(Variant(name: "live lines, turned upright", edit: { i, _ in flat(i.oriented(.left)) }, told: .right, live: true, analysisAspect: aspect))
     list.append(Variant(name: "live lines, sideways (old)", edit: { i, _ in flat(i.oriented(.left)) }, live: true, analysisAspect: aspect, compare: false))
@@ -315,6 +322,7 @@ for number in 0..<count {
         row["lost"] = Double(lost) / Double(max(1, total)); row["medianError"] = percentile(errors, 0.5)
         row["over10"] = Double(errors.filter { $0 > 0.1 }.count) / Double(max(1, errors.count)); row["swapped"] = Double(swapped) / Double(max(1, pairs))
     }
+    print("##### \(v.name)")
     row["result"] = await score(poses, clip, aspect: shape, url: url)
     rows.append(row)
     func short(_ value: Any?) -> String {
