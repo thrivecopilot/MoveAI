@@ -18,6 +18,19 @@ struct PoseProjection {
     }
 }
 
+extension [PoseDetectionResult] {
+    /// Poses stored by an older version of the app, as the analyzers expect them: upright, and
+    /// numbered at 30 per second. They were numbered one by one although frames had been skipped.
+    var olderRecordingForScoring: [PoseDetectionResult] {
+        let times = PoseTrack(poses: self, isRecordedLive: true, duration: 0).sampleTimes
+        var last = -1
+        return zip(self, times).map { pose, time in
+            last = Swift.max(last + 1, Int((time * PoseTrack.importedSampleRate).rounded()))
+            return PoseDetectionResult(keypoints: pose.turnedUpright.keypoints, frameIndex: last, timestamp: pose.timestamp)
+        }
+    }
+}
+
 extension PoseDetectionResult {
     /// The same pose upright, for one that an older version of the app stored sideways.
     var turnedUpright: PoseDetectionResult {

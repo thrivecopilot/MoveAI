@@ -12,8 +12,8 @@ final class VideoOrientationMappingTests: XCTestCase {
             (CGAffineTransform(a: 0, b: -1, c: 1, d: 0, tx: 0, ty: 0), .left),
             (CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: 0, ty: 0), .upMirrored),
             (CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: 0), .downMirrored),
-            (CGAffineTransform(a: 0, b: 1, c: 1, d: 0, tx: 0, ty: 0), .rightMirrored),
-            (CGAffineTransform(a: 0, b: -1, c: -1, d: 0, tx: 0, ty: 0), .leftMirrored)
+            (CGAffineTransform(a: 0, b: 1, c: 1, d: 0, tx: 0, ty: 0), .leftMirrored),
+            (CGAffineTransform(a: 0, b: -1, c: -1, d: 0, tx: 0, ty: 0), .rightMirrored)
         ]
 
         for (transform, expected) in cases {

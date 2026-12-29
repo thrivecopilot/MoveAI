@@ -138,9 +138,9 @@ public enum VideoProcessingHelpers {
         case (1, 0, 0, -1):
             return .downMirrored
         case (0, 1, 1, 0):
-            return .rightMirrored
-        case (0, -1, -1, 0):
             return .leftMirrored
+        case (0, -1, -1, 0):
+            return .rightMirrored
         default:
             return .up
         }
