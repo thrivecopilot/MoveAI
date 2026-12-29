@@ -1,0 +1,26 @@
+# Tests that run on Linux, from MoveAITests/. A file missing here needs a Mac.
+AnalysisSummaryBuilderTests.swift
+AthleteMemoryEngineTests.swift
+CoachingTests.swift
+FormFeedbackCodableTests.swift
+MuayThaiAnalyzerTests.swift
+MuayThaiLabeledVideoRegressionTests.swift
+MuayThaiModelCompatibilityTests.swift
+MuayThaiSelectionTests.swift
+MultiSportBenchmarkTests.swift
+PoseOverlayHighlightingTests.swift
+PoseTrackTests.swift
+ProfileUnitsTests.swift
+RunningAnalysisTests.swift
+RunningLabeledVideoRegressionTests.swift
+SeekQueueTests.swift
+SessionStorageTests.swift
+SquatCameraNormalizationTests.swift
+SquatMechanicsSolverTests.swift
+SubjectTrackerTests.swift
+TrendsInsightsEngineTests.swift
+VideoFrameTimesTests.swift
+RecordingScoringTests.swift
+TestHelpers/MuayThaiLabeledFixtureRunner.swift
+TestHelpers/RunningLabeledFixtureRunner.swift
+TestHelpers/PoseCacheManager.swift
