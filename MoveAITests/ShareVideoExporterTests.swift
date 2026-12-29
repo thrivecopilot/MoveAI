@@ -3,10 +3,11 @@
 //  MoveAITests
 //
 //  Deterministic unit tests for ShareVideoExporter orientation math,
-//  pose skeleton coordinate mapping, HUD badge metadata, keyTime
-//  normalization, and missing-file error handling.
+//  the body drawn on the clip, HUD badge metadata, key times,
+//  and missing-file error handling.
 //
 
+import AVFoundation
 import CoreGraphics
 import XCTest
 @testable import MoveAI
@@ -69,72 +70,73 @@ final class ShareVideoExporterTests: XCTestCase {
         XCTAssertEqual(mappedRect.height, 1920, accuracy: 0.5)
     }
 
-    // MARK: - Pose Coordinate Mapping & Skeleton Segments
+    // MARK: - The Body
 
-    func testMappedPosePointUploadedVideoUsesBottomLeftOrigin() {
-        let renderSize = CGSize(width: 1080, height: 1920)
-        let point = ShareVideoExporter.mappedPosePoint(
-            for: CGPoint(x: 0.25, y: 0.75),
-            renderSize: renderSize,
-            isRecordedLive: false
-        )
-        XCTAssertEqual(point.x, 270, accuracy: 0.01)
-        XCTAssertEqual(point.y, 1440, accuracy: 0.01)
-    }
+    private let renderSize = CGSize(width: 1080, height: 1920)
+    private let sideJoints: [(String, CGPoint)] = [
+        ("leftShoulder", CGPoint(x: 0.4, y: 0.7)), ("leftHip", CGPoint(x: 0.45, y: 0.5)), ("leftKnee", CGPoint(x: 0.45, y: 0.3))
+    ]
 
-    func testMappedPosePointLiveRecordingRotatesAndFlips() {
-        let renderSize = CGSize(width: 1080, height: 1920)
-        let point = ShareVideoExporter.mappedPosePoint(
-            for: CGPoint(x: 0.2, y: 0.8),
-            renderSize: renderSize,
-            isRecordedLive: true,
-            flipXAxis: true
-        )
-        // flippedY = 0.2 -> rotatedX = 0.2 -> flipX -> 0.8 -> x = 864
-        // rotatedY = 0.2 (SwiftUI top-left) -> CA bottom-left = 1.0 - 0.2 = 0.8 -> y = 1536
-        XCTAssertEqual(point.x, 864, accuracy: 0.01)
-        XCTAssertEqual(point.y, 1536, accuracy: 0.01)
-    }
-
-    func testSkeletonBoneSegmentsFiltersLowConfidenceJoints() {
-        let renderSize = CGSize(width: 1000, height: 2000)
-        let pose = PoseDetectionResult(
-            keypoints: [
-                PoseKeypoint(name: "leftShoulder", position: CGPoint(x: 0.4, y: 0.7), confidence: 0.9),
-                PoseKeypoint(name: "leftHip", position: CGPoint(x: 0.45, y: 0.5), confidence: 0.85),
-                PoseKeypoint(name: "leftKnee", position: CGPoint(x: 0.45, y: 0.3), confidence: 0.8),
-                // Below default 0.3 threshold: should NOT create a leftKnee -> leftAnkle segment
-                PoseKeypoint(name: "leftAnkle", position: CGPoint(x: 0.45, y: 0.1), confidence: 0.2)
-            ],
-            frameIndex: 0
-        )
-
-        let segments = ShareVideoExporter.skeletonBoneSegments(
-            for: pose,
-            renderSize: renderSize,
-            isRecordedLive: false
-        )
-
-        XCTAssertEqual(segments.count, 2)
-        XCTAssertTrue(segments.contains { $0.startJoint == "leftShoulder" && $0.endJoint == "leftHip" })
-        XCTAssertTrue(segments.contains { $0.startJoint == "leftHip" && $0.endJoint == "leftKnee" })
-        XCTAssertFalse(segments.contains { $0.endJoint == "leftAnkle" })
-
-        if let torso = segments.first(where: { $0.startJoint == "leftShoulder" }) {
-            XCTAssertEqual(torso.startPoint.x, 400, accuracy: 0.01)
-            XCTAssertEqual(torso.startPoint.y, 1400, accuracy: 0.01)
-            XCTAssertEqual(torso.endPoint.x, 450, accuracy: 0.01)
-            XCTAssertEqual(torso.endPoint.y, 1000, accuracy: 0.01)
-        } else {
-            XCTFail("Expected leftShoulder -> leftHip segment")
+    /// A pose moved right by `x`, stored at `clock`.
+    private func pose(_ index: Int, clock: TimeInterval, x: Double = 0, sideways: Bool = false) -> PoseDetectionResult {
+        let keypoints = sideJoints.map { name, point -> PoseKeypoint in
+            let upright = CGPoint(x: point.x + x, y: point.y)
+            let position = sideways ? CGPoint(x: 1 - upright.y, y: upright.x) : upright
+            return PoseKeypoint(name: name, position: position, confidence: 0.9)
         }
+        // Below the confidence that is drawn.
+        let ankle = PoseKeypoint(name: "leftAnkle", position: CGPoint(x: 0.45, y: 0.1), confidence: 0.2)
+        return PoseDetectionResult(keypoints: keypoints + [ankle], frameIndex: index, timestamp: Date(timeIntervalSince1970: clock))
+    }
 
-        let joints = ShareVideoExporter.skeletonJointPoints(
-            for: pose,
-            renderSize: renderSize,
-            isRecordedLive: false
+    private func frames(
+        _ poses: [PoseDetectionResult], isRecordedLive: Bool = false, duration: TimeInterval, frameTimes: VideoFrameTimes = VideoFrameTimes()
+    ) -> [ShareVideoPoseFrame] {
+        ShareVideoExporter.poseFrames(
+            for: poses, isRecordedLive: isRecordedLive, renderSize: renderSize, duration: duration, frameRate: 30, frameTimes: frameTimes
         )
-        XCTAssertEqual(joints.count, 3)
+    }
+
+    func testBodyIsDrawnWhereItIsInTheVideo() throws {
+        let imported = try XCTUnwrap(frames((0..<30).map { pose($0, clock: Double($0) / 30) }, duration: 1).first)
+        let older = try XCTUnwrap(frames(
+            (0..<30).map { pose($0, clock: 1_735_689_600 + Double($0) / 30, sideways: true) }, isRecordedLive: true, duration: 1
+        ).first)
+        for frame in [imported, older] {
+            let dots = frame.limbs.flatMap(\.dots)
+            for (_, point) in sideJoints {
+                let x = point.x * 1080, y = (1 - point.y) * 1920
+                XCTAssertTrue(dots.contains { abs($0.x - x) < 0.5 && abs($0.y - y) < 0.5 }, "missing \(x), \(y) in \(dots)")
+            }
+            XCTAssertFalse(dots.contains { abs($0.y - 0.9 * 1920) < 1 }, "The ankle was not seen clearly")
+        }
+    }
+
+    func testClipShowsTheSamePosesAsReviewAtEveryMoment() {
+        // Phone videos have uneven frames, and an older recording's poses are timed from the video's end.
+        let starts = (0..<60).map { Double($0) / 30 + ($0 % 2 == 0 ? 0 : 0.006) }
+        let frameTimes = VideoFrameTimes(starts: starts, averageFrameRate: 30)
+        let imported = (0..<60).map { pose($0, clock: Double($0) / 30, x: Double($0) / 200) }
+        let older = (0..<45).map { pose($0, clock: 1_735_689_600 + Double($0) / 30, x: Double($0) / 200, sideways: true) }
+
+        // Not a whole number of frames, as in most videos.
+        for (poses, isRecordedLive) in [(imported, false), (older, true)] {
+            let track = PoseTrack(poses: poses, isRecordedLive: isRecordedLive, duration: 1.985, frameTimes: frameTimes)
+            let projection = PoseProjection(size: renderSize, isRecordedLive: isRecordedLive)
+            let result = frames(poses, isRecordedLive: isRecordedLive, duration: 1.985, frameTimes: frameTimes)
+            XCTAssertEqual(result.count, 60)
+            for (index, frame) in result.enumerated() {
+                let inReview = track.pose(at: frameTimes.frameStart(at: Double(index) / 30))?.point(.leftHip, in: projection)
+                let drawn = frame.limbs.flatMap(\.dots)
+                if let inReview {
+                    XCTAssertTrue(drawn.contains { hypot($0.x - inReview.x, $0.y - inReview.y) < 0.01 }, "frame \(index)")
+                } else {
+                    XCTAssertTrue(drawn.isEmpty, "frame \(index)")
+                }
+            }
+        }
+        // Poses cover the last 1.5 of 2 seconds, so nothing is drawn at the start.
+        XCTAssertTrue(frames(older, isRecordedLive: true, duration: 1.985).first?.limbs.isEmpty ?? false)
     }
 
     // MARK: - HUD Badge Metadata
@@ -207,58 +209,63 @@ final class ShareVideoExporterTests: XCTestCase {
         XCTAssertEqual(hud.summaryText, "FORM CLIP")
     }
 
-    // MARK: - Pose KeyTime Synchronization
+    // MARK: - Key Times
 
-    func testNormalizedPoseKeyTimesWithRelativeTimestamps() {
-        let poses = [
-            PoseDetectionResult(keypoints: [], frameIndex: 0, timestamp: Date(timeIntervalSince1970: 0.0)),
-            PoseDetectionResult(keypoints: [], frameIndex: 1, timestamp: Date(timeIntervalSince1970: 0.5)),
-            PoseDetectionResult(keypoints: [], frameIndex: 2, timestamp: Date(timeIntervalSince1970: 1.0))
-        ]
-        let keyTimes = ShareVideoExporter.normalizedPoseKeyTimes(for: poses, videoDuration: 2.0)
-        XCTAssertEqual(keyTimes.count, 3)
-        XCTAssertEqual(keyTimes[0], 0.0, accuracy: 0.001)
-        XCTAssertEqual(keyTimes[1], 0.25, accuracy: 0.001)
-        XCTAssertEqual(keyTimes[2], 0.50, accuracy: 0.001)
+    func testWholeSecondTimestampsStillMoveOnEveryFrame() {
+        // Pose files from older builds: 30 fps poses with fractional seconds dropped.
+        let poses = (0..<60).map { pose($0, clock: Double($0 / 30), x: Double($0) / 200) }
+        let hips = frames(poses, duration: 2).compactMap { $0.limbs.flatMap(\.dots).map(\.x).max() }
+        XCTAssertEqual(hips.count, 60)
+        XCTAssertGreaterThan(Set(hips).count, 55)
     }
 
-    func testNormalizedPoseKeyTimesWithWallClockTimestamps() {
-        let base: TimeInterval = 1_735_689_600
-        let poses = [
-            PoseDetectionResult(keypoints: [], frameIndex: 0, timestamp: Date(timeIntervalSince1970: base)),
-            PoseDetectionResult(keypoints: [], frameIndex: 1, timestamp: Date(timeIntervalSince1970: base + 1.0)),
-            PoseDetectionResult(keypoints: [], frameIndex: 2, timestamp: Date(timeIntervalSince1970: base + 2.0))
-        ]
-        let keyTimes = ShareVideoExporter.normalizedPoseKeyTimes(for: poses, videoDuration: 4.0)
-        XCTAssertEqual(keyTimes[0], 0.0, accuracy: 0.001)
-        XCTAssertEqual(keyTimes[1], 0.25, accuracy: 0.001)
-        XCTAssertEqual(keyTimes[2], 0.50, accuracy: 0.001)
-    }
-
-    func testNormalizedPoseKeyTimesFallsBackToUniformWhenTimestampsEqual() {
-        let fixed = Date(timeIntervalSince1970: 1_735_689_600)
-        let poses = (0..<4).map { PoseDetectionResult(keypoints: [], frameIndex: $0, timestamp: fixed) }
-        let keyTimes = ShareVideoExporter.normalizedPoseKeyTimes(for: poses, videoDuration: 2.0)
-        XCTAssertEqual(keyTimes, [0.0, 0.25, 0.5, 0.75])
-    }
-
-    func testNormalizedPoseKeyTimesFallsBackToUniformForWholeSecondTimestamps() {
-        // Sidecars from older builds: 30 fps poses with fractional seconds dropped.
-        let poses = (0..<60).map {
-            PoseDetectionResult(keypoints: [], frameIndex: $0, timestamp: Date(timeIntervalSince1970: Double($0 / 30)))
+    func testDiscreteKeyTimesHaveOneMoreEntryThanFramesAndEndAtOne() {
+        let result = frames((0..<60).map { pose($0, clock: Double($0) / 30) }, duration: 2)
+        let keyTimes = ShareVideoExporter.discreteKeyTimes(for: result)
+        XCTAssertEqual(keyTimes.count, result.count + 1)
+        XCTAssertEqual(keyTimes.first, 0)
+        XCTAssertEqual(keyTimes.last, 1)
+        XCTAssertEqual(keyTimes, keyTimes.sorted())
+        // A frame's pose is in place when that frame is shown, never one frame late.
+        for (index, keyTime) in keyTimes.dropLast().enumerated() {
+            XCTAssertLessThanOrEqual(keyTime * 2, Double(index) / 30)
         }
-        let keyTimes = ShareVideoExporter.normalizedPoseKeyTimes(for: poses, videoDuration: 2.0)
-        XCTAssertEqual(keyTimes[15], 0.25, accuracy: 0.001)
-        XCTAssertEqual(Set(keyTimes).count, 60)
+        XCTAssertTrue(ShareVideoExporter.discreteKeyTimes(for: []).isEmpty)
+        XCTAssertTrue(frames([], duration: 2).isEmpty)
     }
 
-    func testDiscreteKeyTimesHaveOneMoreEntryThanPosesAndEndAtOne() {
-        let poses = (0..<3).map {
-            PoseDetectionResult(keypoints: [], frameIndex: $0, timestamp: Date(timeIntervalSince1970: Double($0) * 0.5))
+    /// The simulator cannot run a whole export: it crashes when Core Animation draws the badges.
+    func testBodyIsTheRightWayUpInTheExportedLayers() throws {
+        let size = CGSize(width: 180, height: 320)
+        let result = ShareVideoExporter.poseFrames(
+            for: (0..<30).map { pose($0, clock: Double($0) / 30) },
+            isRecordedLive: false, renderSize: size, duration: 1, frameRate: 30, frameTimes: VideoFrameTimes()
+        )
+        let layer = ShareVideoExporter.buildPoseLayer(result, renderSize: size, duration: 1)
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: 180, height: 320, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        layer.render(in: context)
+        let picture = try XCTUnwrap(context.makeImage())
+        // White at the hip, the knee and on the line between them, black where they would be upside down.
+        for y in [0.5, 0.6, 0.7] {
+            XCTAssertGreaterThan(try TestVideo.brightness(of: picture, x: 0.45, y: y), 0.7, "y \(y)")
         }
-        let keyTimes = ShareVideoExporter.discreteKeyTimes(for: poses, videoDuration: 2.0)
-        XCTAssertEqual(keyTimes, [0.0, 0.25, 0.5, 1.0])
-        XCTAssertTrue(ShareVideoExporter.discreteKeyTimes(for: [], videoDuration: 2.0).isEmpty)
+        XCTAssertLessThan(try TestVideo.brightness(of: picture, x: 0.45, y: 0.35), 0.2)
+    }
+
+    func testNoFrameHasAnEmptyPart() throws {
+        // Core Animation draws no lines at all when one frame's path contains an empty one.
+        let nobody = PoseDetectionResult(keypoints: [], frameIndex: 0, timestamp: Date(timeIntervalSince1970: 0))
+        let result = frames([nobody] + (1..<30).map { pose($0, clock: Double($0) / 30) }, duration: 1)
+        let layer = ShareVideoExporter.buildPoseLayer(result, renderSize: renderSize, duration: 1)
+        for sublayer in try XCTUnwrap(layer.sublayers) {
+            let animation = try XCTUnwrap(sublayer.animation(forKey: "moveai.pose") as? CAKeyframeAnimation)
+            for path in try XCTUnwrap(animation.values as? [CGPath]) where path.boundingBox.isNull {
+                XCTAssertTrue(path.isEmpty)
+            }
+        }
     }
 
     // MARK: - Error Handling

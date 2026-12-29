@@ -5,11 +5,10 @@
 //  Created by Dave Mathew on 10/11/25.
 //
 
-import SwiftUI
 import HealthKit
+import SwiftUI
 
 struct HealthPermissionStepView: View {
-    @ObservedObject var healthManager: HealthManager
     let onPermissionGranted: () -> Void
 
     @AppStorage("userHeight") private var userHeight: Double = 0
@@ -53,11 +52,6 @@ struct HealthPermissionStepView: View {
                     .disabled(isRequesting)
             }
         }
-        .onAppear {
-            if healthManager.hasPermissions {
-                onPermissionGranted()
-            }
-        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AccessibilityID.Onboarding.health)
     }
@@ -84,50 +78,19 @@ struct HealthPermissionStepView: View {
         showPermissionDenied = false
 
         Task {
+            defer { isRequesting = false }
             do {
-                let granted = try await healthManager.requestPermissions()
-
-                await MainActor.run {
-                    isRequesting = false
-
-                    if granted {
-                        syncHealthData()
-                    } else {
-                        showPermissionDenied = true
-                    }
-                }
+                // Asks for access the first time.
+                let profile = try await HealthService().fetchProfile()
+                // Stored profile units are metric (see ProfileUnits).
+                if profile.heightFeet > 0 { userHeight = profile.heightInCm }
+                if profile.weightLbs > 0 { userWeight = profile.weightInKg }
+                if profile.age > 0 { userAge = profile.age }
+                hasSyncedData = true
+            } catch let error as HKError where error.code == .errorAuthorizationDenied {
+                showPermissionDenied = true
             } catch {
-                await MainActor.run {
-                    isRequesting = false
-                    errorMessage = "Failed to request Health permissions: \(error.localizedDescription)"
-                }
-            }
-        }
-    }
-
-    private func syncHealthData() {
-        Task {
-            let healthService = HealthService()
-            do {
-                let profile = try await healthService.fetchProfile()
-                await MainActor.run {
-                    // Stored profile units are metric (see ProfileUnits).
-                    if profile.heightFeet > 0 {
-                        userHeight = profile.heightInCm
-                    }
-                    if profile.weightLbs > 0 {
-                        userWeight = profile.weightInKg
-                    }
-                    if profile.age > 0 {
-                        userAge = profile.age
-                    }
-
-                    hasSyncedData = true
-                }
-            } catch {
-                await MainActor.run {
-                    hasSyncedData = true
-                }
+                errorMessage = "Apple Health didn't answer. Try again, or fill it in yourself on the next screen."
             }
         }
     }
@@ -135,7 +98,6 @@ struct HealthPermissionStepView: View {
 
 #Preview {
     HealthPermissionStepView(
-        healthManager: HealthManager(),
         onPermissionGranted: {}
     )
 }

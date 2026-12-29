@@ -190,7 +190,7 @@ private enum ScenarioViews {
         case .onboardingSignin:
             return AnyView(AppleSignInStepView(appleAuthManager: AppleAuthManager(), onSignInSuccess: {}))
         case .onboardingHealth:
-            return AnyView(HealthPermissionStepView(healthManager: HealthManager(), onPermissionGranted: {}))
+            return AnyView(HealthPermissionStepView(onPermissionGranted: {}))
         case .onboardingPersonalInfo:
             return AnyView(PersonalInfoStepView(onComplete: {}))
         case .videoReviewOverviewCollapsed:

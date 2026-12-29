@@ -22,18 +22,6 @@ struct CoachScreenBackground: View {
     }
 }
 
-/// Small label above a title.
-struct CoachEyebrow: View {
-    let text: String
-    var color: Color = CoachTheme.Palette.muted
-
-    var body: some View {
-        Text(text)
-            .font(CoachTheme.Typography.eyebrow)
-            .foregroundColor(color)
-    }
-}
-
 /// A score out of 100 in a ring. White when it sits on video.
 struct CoachScoreRing: View {
     let score: Double
@@ -59,64 +47,6 @@ struct CoachScoreRing: View {
         .frame(width: size, height: size)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Score \(Int(score.rounded())) out of 100")
-    }
-}
-
-struct CoachCard<Content: View>: View {
-    var elevated: Bool = false
-    var cornerRadius: CGFloat = CoachTheme.Corners.card
-    var padding: CGFloat = CoachTheme.Surfaces.cardPadding
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        content
-            .padding(padding)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(CoachTheme.Palette.tile)
-            )
-    }
-}
-
-struct CoachChip: View {
-    @Environment(\.colorScheme) private var colorScheme
-
-    let title: String
-    var tint: Color = CoachTheme.Palette.accent
-    var minWidth: CGFloat? = nil
-    var maxWidth: CGFloat? = nil
-    var height: CGFloat = 28
-
-    var body: some View {
-        Text(title)
-            .font(CoachTheme.Typography.chip)
-            .lineLimit(1)
-            .minimumScaleFactor(0.82)
-            .allowsTightening(true)
-            .padding(.horizontal, 11)
-            .frame(minWidth: minWidth, maxWidth: maxWidth)
-            .frame(height: height)
-            .foregroundColor(tint)
-            .background(CoachTheme.Palette.chipBackground(tint, for: colorScheme))
-            .clipShape(Capsule(style: .continuous))
-    }
-}
-
-struct CoachSectionHeader: View {
-    let icon: String
-    let title: String
-    var tint: Color = CoachTheme.Palette.accent
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: icon)
-                .font(.caption.weight(.bold))
-                .foregroundColor(tint)
-            Text(title)
-                .font(CoachTheme.Typography.title)
-            Spacer()
-        }
     }
 }
 

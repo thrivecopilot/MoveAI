@@ -22,12 +22,7 @@ struct SessionShareCardView: View {
         AnalysisSummaryBuilder.buildLegacy(from: analysisResult)
     }
 
-    private var scoreTier: String {
-        if analysisResult.score >= 85 { return "ELITE FORM" }
-        if analysisResult.score >= 75 { return "SOLID FORM" }
-        if analysisResult.score >= 60 { return "BUILDING" }
-        return "FOCUS AREA"
-    }
+    private var scoreTier: String { ShareWording.grade(analysisResult.score) }
 
     private var unitPluralLabel: String {
         guard let summary else { return "REPS" }
@@ -38,17 +33,7 @@ struct SessionShareCardView: View {
         }
     }
 
-    private var telemetryPillText: String? {
-        guard let summary, summary.totalUnits > 0 else { return nil }
-        switch summary.unitKind {
-        case .rep:
-            return "\(summary.goodUnits)/\(summary.totalUnits) GOOD"
-        case .strike:
-            return "\(summary.totalUnits) \(summary.totalUnits == 1 ? "STRIKE" : "STRIKES")"
-        case .attempt:
-            return "\(summary.goodUnits)/\(summary.totalUnits) CLEAN"
-        }
-    }
+    private var telemetryPillText: String? { ShareWording.count(summary) }
 
     /// The same words as in the app, one line for each fault.
     private var topFaults: [FormFault] {

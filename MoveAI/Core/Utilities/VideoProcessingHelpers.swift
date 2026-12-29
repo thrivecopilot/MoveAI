@@ -195,6 +195,7 @@ public enum VideoProcessingHelpers {
         
         // Extract frames
         for i in 0..<totalFrames {
+            try Task.checkCancellation()
             let time = CMTime(seconds: Double(i) * frameInterval, preferredTimescale: 600)
             
             do {

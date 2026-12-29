@@ -80,5 +80,8 @@ final class RecordingScoringTests: XCTestCase {
         let seconds = try XCTUnwrap(clip.poses.last).timestamp.timeIntervalSince(clip.poses[0].timestamp)
         XCTAssertEqual(Double(try XCTUnwrap(scored.last).frameIndex), seconds * 30, accuracy: 1)
         XCTAssertEqual(try reps(scored, aspect: clip.aspect), 3)
+        // Timed from the first pose, not by the time of day, or a fault would be placed years into the clip.
+        XCTAssertEqual(try XCTUnwrap(scored.first).timestamp.timeIntervalSince1970, 0, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(scored.last).timestamp.timeIntervalSince1970, seconds, accuracy: 0.1)
     }
 }

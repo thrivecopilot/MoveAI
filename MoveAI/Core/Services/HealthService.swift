@@ -69,12 +69,9 @@ class HealthService: HealthServiceProtocol {
                     return
                 }
                 
-                // Convert to inches
-                let heightInInches = sample.quantity.doubleValue(for: HKUnit.inch())
-                let feet = Int(heightInInches / 12)
-                let inches = Int(heightInInches.truncatingRemainder(dividingBy: 12))
-                
-                continuation.resume(returning: (feet: feet, inches: inches))
+                // Rounded, or 5'10" stored as 177.8 cm can come back as 5'9".
+                let inches = Int(sample.quantity.doubleValue(for: HKUnit.inch()).rounded())
+                continuation.resume(returning: (feet: inches / 12, inches: inches % 12))
             }
             
             healthStore.execute(query)
@@ -105,7 +102,7 @@ class HealthService: HealthServiceProtocol {
                 // Convert to pounds
                 let weightInPounds = sample.quantity.doubleValue(for: HKUnit.pound())
                 
-                continuation.resume(returning: Int(weightInPounds))
+                continuation.resume(returning: Int(weightInPounds.rounded()))
             }
             
             healthStore.execute(query)
@@ -117,14 +114,14 @@ class HealthService: HealthServiceProtocol {
             do {
                 let dateOfBirthComponents = try healthStore.dateOfBirthComponents()
                 
-                guard let birthYear = dateOfBirthComponents.year else {
+                let calendar = Calendar(identifier: .gregorian)
+                guard dateOfBirthComponents.year != nil, let birthday = calendar.date(from: dateOfBirthComponents) else {
                     // Not available: callers keep the stored value.
                     continuation.resume(returning: 0)
                     return
                 }
                 
-                let currentYear = Calendar.current.component(.year, from: Date())
-                let age = currentYear - birthYear
+                let age = calendar.dateComponents([.year], from: birthday, to: Date()).year ?? 0
                 
                 continuation.resume(returning: age)
             } catch {

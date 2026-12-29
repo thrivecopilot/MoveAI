@@ -152,4 +152,15 @@ final class CoachingTests: XCTestCase {
         let bottom = try XCTUnwrap(ClipMotion.keyMoment(track: track, movement: .squat, isRecordedLive: false))
         XCTAssertEqual(bottom, 1, accuracy: 0.05)
     }
+
+    func testAnalysisErrorsNameBodyPartsInPlainWords() {
+        XCTAssertEqual(
+            AnalysisError.missingKeypoints(missing: ["leftHip", "rightHip", "leftKnee", "rightAnkle"]).localizedDescription,
+            "Your hips, knees and feet can't be seen. Film your whole body, head to feet."
+        )
+        XCTAssertEqual(
+            AnalysisError.missingKeypoints(missing: []).localizedDescription,
+            "Part of your body can't be seen. Film your whole body, head to feet."
+        )
+    }
 }
