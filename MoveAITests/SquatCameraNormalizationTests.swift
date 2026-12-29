@@ -147,6 +147,40 @@ final class SquatCameraNormalizationTests: XCTestCase {
         XCTAssertEqual(result.reps.count, 4)
     }
 
+    // Hold the rep quality fixed and vary only how far the lifter descends.
+    func testDeeperControlledRepsDoNotLosePointsForKneeFlexion() {
+        let time = Date(timeIntervalSince1970: 0)
+        let rep = SquatRep(repNumber: 1, startFrame: 0, endFrame: 0, startTime: 0, endTime: 0,
+                           isFullRep: true, bottomFrame: 0, bottomTime: 0, reachedDepth: true, returnedToStart: true)
+        let pose = PoseDetectionResult(keypoints: [], frameIndex: 0, timestamp: time)
+        let cases: [(percentage: Double, atDepth: Bool, kneeAngle: Double, score: Double)] = [
+            (85, false, 70, 95), (92, false, 62, 95),
+            (100, true, 60, 100), (100, true, 55, 100), (100, true, 35, 100),
+        ]
+        for c in cases {
+            let depth = DepthAnalysis(hipHeight: c.atDepth ? 0.4 : 0.6, kneeHeight: 0.5, isAtDepth: c.atDepth,
+                                      depthPercentage: c.percentage, timestamp: time, repNumber: 1)
+            let knee = KneeAnalysis(leftAngle: c.kneeAngle, rightAngle: c.kneeAngle, minAngle: c.kneeAngle,
+                                    maxAngle: c.kneeAngle, averageAngle: c.kneeAngle, kneeValgus: 1,
+                                    hasValgus: false, timestamp: time, repNumber: 1)
+            let score = SquatAnalyzer.calculateOverallScore(reps: [rep], depthMetrics: [depth], kneeMetrics: [knee])
+            XCTAssertEqual(score, c.score, "knee angle: \(c.kneeAngle)")
+            let feedback = SquatAnalyzer.generateFeedback(
+                poses: [pose], smoothedHeights: [depth.hipHeight], phases: [], reps: [rep],
+                depthMetrics: [depth], kneeMetrics: [knee], worstDepth: depth, worstKnee: knee, startTime: time,
+                camera: (.side, 1, 0, 1), segmentLengths: nil
+            )
+            XCTAssertEqual(feedback.contains { $0.issueKind == .squatDepthTooShallow && $0.severity == .warning },
+                           !c.atDepth)
+            // The same flexion must not cost points from a view where depth isn't judged.
+            XCTAssertEqual(SquatAnalyzer.calculateOverallScore(reps: [rep], depthMetrics: [depth],
+                                                              kneeMetrics: [knee], judgeDepth: false), 100)
+            // A valgus finding still costs 20 points independently of flexion.
+            XCTAssertEqual(SquatAnalyzer.calculateOverallScore(reps: [rep], depthMetrics: [depth],
+                                                              kneeMetrics: [knee], valgusReps: [1]), c.score - 20)
+        }
+    }
+
     // MARK: - Normalizer
 
     func testNormalizerMakesAnglesTrueOnPortraitVideo() {
