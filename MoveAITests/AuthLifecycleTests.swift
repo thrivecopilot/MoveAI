@@ -21,11 +21,11 @@ final class AuthLifecycleTests: XCTestCase {
         try? FileManager.default.removeItem(at: documents.appendingPathComponent("Sessions", isDirectory: true))
         UserDefaults.standard.set(true, forKey: "sessions_migrated_to_files")
         // Ensure no auth state leaks between tests.
-        AppleAuthManager().signOut()
+        AppleAuthManager().deleteAccountData()
     }
 
     override func tearDown() async throws {
-        AppleAuthManager().signOut()
+        AppleAuthManager().deleteAccountData()
         try? FileManager.default.removeItem(at: documents.appendingPathComponent("Sessions", isDirectory: true))
         for url in createdFiles {
             try? FileManager.default.removeItem(at: url)
@@ -66,6 +66,8 @@ final class AuthLifecycleTests: XCTestCase {
         let keychain = KeychainHelper()
         keychain.save("test-value", forKey: "auth_test_key")
         XCTAssertEqual(keychain.load(forKey: "auth_test_key"), "test-value")
+        keychain.save("updated", forKey: "auth_test_key")
+        XCTAssertEqual(keychain.load(forKey: "auth_test_key"), "updated")
 
         keychain.delete(forKey: "auth_test_key")
         XCTAssertNil(keychain.load(forKey: "auth_test_key"))
@@ -94,6 +96,27 @@ final class AuthLifecycleTests: XCTestCase {
 
         let reloaded = AppleAuthManager()
         XCTAssertFalse(reloaded.isSignedIn, "Sign-out must clear the keychain, not just memory")
+    }
+
+    func testProfileNameAfterSignOutAndDeleteEverything() throws {
+        try skipIfKeychainUnavailable()
+        var name = PersonNameComponents()
+        name.givenName = "Example"
+        let manager = AppleAuthManager()
+        manager.saveUserData(userIdentifier: "fixture-a", email: nil, fullName: name)
+        manager.signOut()
+
+        let returning = AppleAuthManager()
+        XCTAssertFalse(returning.isSignedIn)
+        returning.saveUserData(userIdentifier: "fixture-a", email: nil, fullName: PersonNameComponents())
+        XCTAssertEqual(returning.currentUser?.displayName, "Example")
+        XCTAssertEqual(AppleAuthManager().currentUser?.displayName, "Example")
+
+        returning.deleteAccountData()
+        let deleted = AppleAuthManager()
+        XCTAssertFalse(deleted.isSignedIn)
+        deleted.saveUserData(userIdentifier: "fixture-a", email: nil, fullName: nil)
+        XCTAssertEqual(deleted.currentUser?.displayName, "User")
     }
 
     func testValidateCredentialStateNoOpsWithoutStoredCredential() async {

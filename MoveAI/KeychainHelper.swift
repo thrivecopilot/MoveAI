@@ -8,32 +8,36 @@
 import Foundation
 import Security
 
-class KeychainHelper {
-    private let service = "com.thrivecopilot.MoveAI"
+class KeychainHelper: AppleAccountKeyValueStore {
+    private let service: String
+
+    init(service: String = "com.thrivecopilot.MoveAI") {
+        self.service = service
+    }
     
     // MARK: - Public Methods
     
-    func save(_ data: String, forKey key: String) {
-        let data = data.data(using: .utf8)!
-        
+    @discardableResult
+    func save(_ data: String, forKey key: String) -> Bool {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: key,
-            kSecValueData as String: data
+            kSecAttrAccount as String: key
         ]
-        
-        // Delete existing item first
-        SecItemDelete(query as CFDictionary)
-        
-        // Add new item
-        let status = SecItemAdd(query as CFDictionary, nil)
-        
-        if status != errSecSuccess {
-            Log.auth.error("Keychain save failed for key \(key, privacy: .public), status: \(status)")
+        let values = [kSecValueData as String: Data(data.utf8)]
+        var status = SecItemUpdate(query as CFDictionary, values as CFDictionary)
+        if status == errSecItemNotFound {
+            var item = query
+            item[kSecValueData as String] = values[kSecValueData as String]
+            status = SecItemAdd(item as CFDictionary, nil)
         }
+        if status != errSecSuccess {
+            // Some account keys are Apple identifiers. Do not print them.
+            Log.auth.error("Keychain save failed, status: \(status)")
+        }
+        return status == errSecSuccess
     }
-    
+
     func load(forKey key: String) -> String? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -64,5 +68,13 @@ class KeychainHelper {
         
         SecItemDelete(query as CFDictionary)
     }
-}
 
+    /// Remove only the items in this service, not other Keychain items.
+    func deleteAll() {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service
+        ]
+        SecItemDelete(query as CFDictionary)
+    }
+}
