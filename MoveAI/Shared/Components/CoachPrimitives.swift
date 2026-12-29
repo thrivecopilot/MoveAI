@@ -165,6 +165,15 @@ extension View {
         modifier(CoachNavigationChromeModifier())
     }
 
+    /// Keeps scrolled content from showing through the clock on screens without a navigation bar.
+    func coachStatusBarCover() -> some View {
+        safeAreaInset(edge: .top, spacing: 0) {
+            Color.clear
+                .frame(height: 0)
+                .background(CoachTheme.Palette.background, ignoresSafeAreaEdges: .top)
+        }
+    }
+
     func coachScreenContainer() -> some View {
         self
             .frame(maxWidth: .infinity, maxHeight: .infinity)

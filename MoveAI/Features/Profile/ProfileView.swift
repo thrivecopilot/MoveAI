@@ -52,6 +52,7 @@ struct ProfileView: View {
                 .padding(.top, 12)
                 .padding(.bottom, 28)
             }
+            .coachStatusBarCover()
             .toolbar(.hidden, for: .navigationBar)
             .coachScreenContainer()
             .accessibilityElement(children: .contain)

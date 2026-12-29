@@ -38,6 +38,7 @@ struct TrendsView: View {
                 .padding(.top, 8)
                 .padding(.bottom, 28)
             }
+            .coachStatusBarCover()
             .toolbar(.hidden, for: .navigationBar)
             .coachScreenContainer()
             .accessibilityElement(children: .contain)

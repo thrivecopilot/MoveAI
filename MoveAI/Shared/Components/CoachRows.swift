@@ -10,6 +10,8 @@ struct CoachHeadline: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(text)
                 .coachDisplay(size)
+                // Already large. Any larger and single words no longer fit on a line.
+                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                 .foregroundColor(CoachTheme.Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
@@ -31,8 +33,15 @@ struct CoachRow<Trailing: View>: View {
     var color: Color = CoachTheme.Palette.ink
     @ViewBuilder var trailing: Trailing
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
-        HStack(spacing: 12) {
+        // Side by side, a large value would break the title in the middle of a word.
+        let isStacked = dynamicTypeSize.isAccessibilitySize && Trailing.self == CoachRowValue.self
+        let layout = isStacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3))
+            : AnyLayout(HStackLayout(spacing: 12))
+        layout {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
                     .font(.headline)
@@ -44,10 +53,10 @@ struct CoachRow<Trailing: View>: View {
                 }
             }
             .multilineTextAlignment(.leading)
-            Spacer(minLength: 8)
+            if !isStacked { Spacer(minLength: 8) }
             trailing
         }
-        .frame(minHeight: 28)
+        .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
         .padding(.vertical, 14)
         .overlay(alignment: .top) {
             Rectangle().fill(CoachTheme.Palette.line).frame(height: 1)

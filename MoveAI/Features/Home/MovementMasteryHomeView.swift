@@ -68,6 +68,7 @@ struct MovementMasteryHomeView: View {
                     ScrollView {
                         content(cardHeight: 560)
                     }
+                    .coachStatusBarCover()
                 } else {
                     content(cardHeight: nil)
                 }
