@@ -163,28 +163,6 @@ enum LogLevel: String, CaseIterable {
     }
 }
 
-// MARK: - Performance Monitoring
-
-@MainActor
-class PerformanceMonitor {
-    private var startTimes: [String: Date] = [:]
-    
-    func startTiming(_ operation: String) {
-        startTimes[operation] = Date()
-    }
-    
-    func endTiming(_ operation: String, category: String = "Performance") {
-        guard let startTime = startTimes[operation] else {
-            DebugManager.shared.log("No start time found for operation: \(operation)", level: .warning)
-            return
-        }
-        
-        let duration = Date().timeIntervalSince(startTime)
-        DebugManager.shared.logPerformance(operation, duration: duration, category: category)
-        startTimes.removeValue(forKey: operation)
-    }
-}
-
 // MARK: - View Modifiers for Easy Debugging
 
 extension View {

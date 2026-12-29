@@ -56,15 +56,6 @@ struct TestConfiguration {
         ]
     }
 
-    // MARK: - Performance Thresholds
-
-    struct PerformanceThresholds {
-        static let maxAppLaunchTime: TimeInterval = 3.0
-        static let maxTabSwitchTime: TimeInterval = 0.5
-        static let maxViewLoadTime: TimeInterval = 1.0
-        static let maxMemoryUsage: UInt64 = 100 * 1024 * 1024 // 100MB
-    }
-
     // MARK: - Test Utilities
 
     /// Clear persisted state that can leak across simulator test runs.
