@@ -203,23 +203,14 @@ func save(_ v: Variant, _ turn: CGAffineTransform) async throws -> URL {
     return out
 }
 
-/// Reads a saved file exactly as VideoProcessor does. `shownWrong` is how far joints read this way
+/// Reads a saved file with the app's own import code. `shownWrong` is how far joints read this way
 /// are from joints read from the picture a video player shows, in body sizes.
-func importFile(_ file: URL) async throws -> (poses: [PoseDetectionResult], aspect: Double, people: Double, shownWrong: Double) {
+func importFile(_ file: URL) async throws -> (poses: [PoseDetectionResult], aspect: Double, shownWrong: Double) {
     let asset = AVURLAsset(url: file), track = try await asset.loadTracks(withMediaType: .video).first!
     let transform = try await track.load(.preferredTransform), duration = CMTimeGetSeconds(try await asset.load(.duration))
-    let orientation = VideoProcessingHelpers.visionOrientation(forPreferredTransform: transform)
     let shape = VideoProcessingHelpers.displayAspectRatio(naturalSize: try await track.load(.naturalSize), preferredTransform: transform) ?? 1
-    let reader = try VideoFrameReader(asset: asset, videoTrack: track), extractor = PoseExtractor()
-    var frames: [[Person]] = []
-    try await reader.forEachUniformSample(durationSeconds: duration, targetFPS: fps) { _, buffer in
-        autoreleasepool {
-            guard let buffer else { frames.append([]); return }
-            frames.append(extractor.extractPeople(pixelBuffer: VideoProcessingHelpers.downscalePixelBuffer(buffer, maxWidth: 640, maxHeight: 480) ?? buffer, orientation: orientation))
-        }
-    }
-    let poses = SubjectTracker.mainSubject(in: frames, aspectRatio: shape, frameRate: fps).enumerated().map {
-        PoseDetectionResult(keypoints: $1, frameIndex: $0, timestamp: Date(timeIntervalSince1970: Double($0) / fps)) }
+    let poses = try await VideoPoseReader.poses(in: asset, duration: duration) { _ in }
+    let extractor = PoseExtractor()
     let generator = AVAssetImageGenerator(asset: asset)
     generator.appliesPreferredTrackTransform = true
     generator.requestedTimeToleranceBefore = .zero; generator.requestedTimeToleranceAfter = .zero
@@ -235,7 +226,7 @@ func importFile(_ file: URL) async throws -> (poses: [PoseDetectionResult], aspe
         }.filter { $0 >= 0 }
         if let nearest = options.min() { gaps.append(nearest) }
     }
-    return (poses, shape, Double(frames.map(\.count).reduce(0, +)) / Double(max(1, frames.count)), percentile(gaps, 0.5))
+    return (poses, shape, percentile(gaps, 0.5))
 }
 
 func extract(_ v: Variant) async throws -> (poses: [PoseDetectionResult], aspect: Double, people: Double) {
@@ -244,7 +235,7 @@ func extract(_ v: Variant) async throws -> (poses: [PoseDetectionResult], aspect
         defer { try? FileManager.default.removeItem(at: file) }
         let read = try await importFile(file)
         shownWrong = read.shownWrong
-        return (read.poses, read.aspect, read.people)
+        return (read.poses, read.aspect, 0)   // the import code doesn't say how many people it saw
     }
     shownWrong = nil
     let reader = try VideoFrameReader(asset: asset, videoTrack: track)
