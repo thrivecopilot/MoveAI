@@ -107,10 +107,10 @@ enum SubjectTracker {
 
     /// Both tracks in time order. Where both have the person, the larger and clearer piece is kept.
     private static func merged(_ main: Track, _ other: Track) -> Track {
-        Dictionary((main + other).map { ($0.frame, $0) }) { a, b in
+        let byFrame = Dictionary<Int, Entry>((main + other).map { ($0.frame, $0) }) { a, b in
             a.body.size * a.body.confidence >= b.body.size * b.body.confidence ? a : b
         }
-        .values.sorted { $0.frame < $1.frame }
+        return byFrame.values.sorted { $0.frame < $1.frame }
     }
 
     /// How well two tracks seen at the same time fit together as one person, or nil when they are
