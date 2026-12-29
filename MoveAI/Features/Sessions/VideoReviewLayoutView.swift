@@ -30,7 +30,6 @@ struct VideoReviewLayoutView: View {
 
     // What is drawn over the video
     @State private var poses: [PoseDetectionResult] = []
-    @State private var hasLoadedPoses = false
     @State private var nearSide: BodySide?
     @State private var wave: [Double] = []
     @State private var timeline = ReviewTimeline(result: nil, firstPose: nil, offset: 0)
@@ -50,6 +49,8 @@ struct VideoReviewLayoutView: View {
 
     // Analysis
     @State private var isAnalyzing = false
+    @State private var failedChange: ClipReader.Selection?
+    @State private var failedToReadPoses = false
     @State private var analysisErrorMessage: String?
     @State private var showingTechniquePicker = false
 
@@ -130,14 +131,12 @@ struct VideoReviewLayoutView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { playback.pause() }
         }
-        .task(id: current.analysisResult?.timestamp) {
+        .onChange(of: current.analysisResult?.timestamp, initial: true) { _, _ in
             faults = current.analysisResult.map { FormFault.all(in: $0) } ?? []
-            if !hasLoadedPoses {
-                poses = await sessionManager.loadPoseData(for: current)
-                hasLoadedPoses = true
-            }
-            // Its own task, so that leaving the screen does not stop the score from being saved.
-            await Task { await analyzeIfNeeded() }.value
+        }
+        .task(id: session.id) {
+            // Leaving the screen doesn't discard an in-flight read or score.
+            await Task { await prepareReview() }.value
         }
         .task(id: DrawingKey(duration: playback.duration, poseCount: poses.count, isRecordedLive: current.isRecordedLive, analyzed: current.analysisResult?.timestamp)) {
             await prepareDrawing()
@@ -425,6 +424,16 @@ struct VideoReviewLayoutView: View {
     }
 
     private var coachingContent: Coaching {
+        if let message = analysisErrorMessage {
+            let action = !failedToReadPoses && session.movementType == .muayThai
+                ? CoachingAction(title: "Choose the strike", identifier: AccessibilityID.VideoReview.chooseTechnique) {
+                    showingTechniquePicker = true
+                }
+                : CoachingAction(title: "Try again", identifier: AccessibilityID.VideoReview.tryAgain) {
+                    Task { await prepareReview(changingTo: failedChange) }
+                }
+            return Coaching(headline: "Couldn't read this clip", detail: message, action: action)
+        }
         if let result = current.analysisResult {
             let rep = timeline.rep(at: playback.currentTime)
             let label = rep.map { "Rep \($0.number) of \(timeline.reps.count)" }
@@ -438,20 +447,6 @@ struct VideoReviewLayoutView: View {
                 return Coaching(headline: problem.fault, detail: problem.cue)
             }
             return Coaching(label: label, headline: "That looked good", detail: "Nothing to fix in this clip.")
-        }
-        if let message = analysisErrorMessage {
-            // Trying the same poses again gives the same answer, so for Muay Thai offer the strike instead.
-            let action = session.movementType == .muayThai
-                ? CoachingAction(title: "Choose the strike", identifier: AccessibilityID.VideoReview.chooseTechnique) {
-                    showingTechniquePicker = true
-                }
-                : CoachingAction(title: "Try again", identifier: AccessibilityID.VideoReview.tryAgain) {
-                    Task { await analyzeIfNeeded(force: true) }
-                }
-            return Coaching(headline: "Couldn't read this clip", detail: message, action: action)
-        }
-        if hasLoadedPoses, poses.isEmpty, !ClipReader.needsReading(current, poses: poses) {
-            return Coaching(headline: "No body in this clip", detail: "Film again with your whole body in frame.")
         }
         if let percent = clipReader.percent[session.id] {
             return Coaching(headline: "Following your movement", detail: "\(percent)% done", isBusy: true)
@@ -551,7 +546,7 @@ struct VideoReviewLayoutView: View {
             openFault: fault?.id,
             onWatch: watch,
             onSaveNotes: saveNotes,
-            onChangeTechnique: session.movementType == .muayThai
+            onChangeTechnique: session.movementType == .muayThai && !isAnalyzing
                 ? { technique, stance in
                     showingDetails = false
                     applyTechniqueChange(technique: technique, stance: stance)
@@ -705,83 +700,43 @@ struct VideoReviewLayoutView: View {
     // MARK: - Saving and analysis
 
     private func saveNotes(_ notes: String) {
-        save(notes: .some(notes.isEmpty ? nil : notes))
+        let saved = current
+        sessionManager.updateSession(Session(
+            id: saved.id, movementType: saved.movementType, technique: saved.technique,
+            fightStance: saved.fightStance, videoURL: saved.videoURL, timestamp: saved.timestamp,
+            analysisResult: saved.analysisResult, poseData: saved.poseData,
+            notes: notes.isEmpty ? nil : notes, isRecordedLive: saved.isRecordedLive
+        ))
     }
 
-    /// Saves the session with the given parts replaced.
-    private func save(
-        technique: MuayThaiTechnique?? = nil,
-        stance: FightStance?? = nil,
-        result: AnalysisResult?? = nil,
-        notes: String?? = nil
-    ) {
-        let session = sessionManager.currentSession(for: session)
-        sessionManager.updateSession(
-            Session(
-                id: session.id,
-                movementType: session.movementType,
-                technique: technique ?? session.technique,
-                fightStance: stance ?? session.fightStance,
-                videoURL: session.videoURL,
-                timestamp: session.timestamp,
-                analysisResult: result ?? session.analysisResult,
-                poseData: session.poseData,
-                notes: notes ?? session.notes,
-                isRecordedLive: session.isRecordedLive
-            )
-        )
-    }
-
-    /// Analyzes the same poses again as the strike the person chose. Nothing has to be filmed again.
     private func applyTechniqueChange(technique: MuayThaiTechnique?, stance: FightStance?) {
-        analysisErrorMessage = nil
-        selectedFaultId = nil
-        // Set before the save, which restarts the task that would otherwise begin a second analysis.
-        isAnalyzing = true
-        save(technique: .some(technique), stance: .some(stance), result: .some(nil))
-        Task { await analyzeIfNeeded(force: true) }
+        Task { await prepareReview(changingTo: .init(technique: technique, stance: stance)) }
     }
 
-    private func analyzeIfNeeded(force: Bool = false) async {
-        guard current.analysisResult == nil, force || !isAnalyzing else { return }
-        let stored = await sessionManager.loadPoseData(for: current)
-        if ClipReader.needsReading(current, poses: stored) {
-            isAnalyzing = true
-            analysisErrorMessage = nil
-            do {
-                try await clipReader.readAndSave(current, in: sessionManager)
-            } catch {
-                analysisErrorMessage = error.localizedDescription
-                isAnalyzing = false
-                return
-            }
-            poses = await sessionManager.loadPoseData(for: current)
-        }
-        let session = current
-        let poses = await sessionManager.loadPoseData(for: session)
-        guard !poses.isEmpty else {
-            isAnalyzing = false
-            return
-        }
+    private func prepareReview(changingTo change: ClipReader.Selection? = nil) async {
+        guard !isAnalyzing else { return }
         isAnalyzing = true
+        defer { isAnalyzing = false }
         analysisErrorMessage = nil
+        failedToReadPoses = true
+        failedChange = change
         do {
-            let result = try await analysisService.analyzeMovement(
-                MovementRecording(
-                    movementType: session.movementType,
-                    technique: session.technique,
-                    fightStance: session.fightStance,
-                    videoURL: session.videoURL,
-                    duration: 0,
-                    // The stored poses stay as they are.
-                    poseData: session.isRecordedLive ? poses.olderRecordingForScoring : poses
-                )
-            )
-            save(result: .some(result))
+            poses = try await clipReader.posesForReview(current, in: sessionManager)
+            failedToReadPoses = false
+            try await clipReader.scoreForReview(current, poses: poses, changingTo: change,
+                                                in: sessionManager, using: analysisService)
+            if change != nil { selectedFaultId = nil }
+            failedChange = nil
+        } catch is CancellationError {
+            // The session was removed while the reader was working.
         } catch {
-            analysisErrorMessage = error.localizedDescription
+            // If opening an already-scored clip fails to restore the overlay (e.g. the
+            // video itself was deleted), its saved coaching is still valid to display.
+            if change != nil || !current.hasAnalysis {
+                let retained = current.hasAnalysis ? " Your previous result is still saved." : ""
+                analysisErrorMessage = error.localizedDescription + retained
+            }
         }
-        isAnalyzing = false
     }
 }
 

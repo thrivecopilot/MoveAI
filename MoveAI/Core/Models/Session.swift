@@ -286,14 +286,19 @@ class SessionManager: ObservableObject {
 
     /// The session's poses, read away from the main thread when they are not in memory yet.
     func loadPoseData(for session: Session) async -> [PoseDetectionResult] {
-        if let poseData = session.poseData, !poseData.isEmpty { return poseData }
+        await storedPoses(for: session) ?? []
+    }
+
+    /// nil means absent or unreadable; an empty array is a completed read with no poses.
+    func storedPoses(for session: Session) async -> [PoseDetectionResult]? {
+        if let poses = session.poseData { return poses }
         if let cached = poseDataCache[session.id] { return cached }
         let url = poseFileURL(for: session.id)
-        let loaded = await Task.detached(priority: .userInitiated) { () -> [PoseDetectionResult] in
-            guard let data = try? Data(contentsOf: url) else { return [] }
-            return (try? Self.makePoseDecoder().decode([PoseDetectionResult].self, from: data)) ?? []
+        let loaded = await Task.detached(priority: .userInitiated) { () -> [PoseDetectionResult]? in
+            guard let data = try? Data(contentsOf: url) else { return nil }
+            return try? Self.makePoseDecoder().decode([PoseDetectionResult].self, from: data)
         }.value
-        if !loaded.isEmpty {
+        if let loaded, sessions.contains(where: { $0.id == session.id }) {
             if poseDataCache.count > 4 { poseDataCache.removeAll() }
             poseDataCache[session.id] = loaded
         }
@@ -393,7 +398,7 @@ class SessionManager: ObservableObject {
             // to load eagerly at launch; sidecars are hydrated on demand.
             let data = try encoder.encode(sessionByReplacingPoseData(session, poseData: nil))
             try data.write(to: sessionFileURL(for: session.id), options: [.atomic])
-            if let poseData = session.poseData, !poseData.isEmpty {
+            if let poseData = session.poseData {
                 let poseBytes = try Self.makePoseEncoder().encode(poseData)
                 try poseBytes.write(to: poseFileURL(for: session.id), options: [.atomic])
                 poseDataCache[session.id] = poseData

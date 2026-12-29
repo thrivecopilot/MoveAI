@@ -1,6 +1,7 @@
 # Tests that run on Linux, from MoveAITests/. A file missing here needs a Mac.
 AnalysisSummaryBuilderTests.swift
 AthleteMemoryEngineTests.swift
+ClipReaderTests.swift
 CoachingTests.swift
 FormFeedbackCodableTests.swift
 MuayThaiAnalyzerTests.swift

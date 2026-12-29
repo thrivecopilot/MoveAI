@@ -15,7 +15,8 @@ struct Path {
 }
 
 class VideoProcessor {
-    func processVideo(_ url: URL, movementType: MovementType) async throws -> MovementRecording {
+    func processVideo(_ url: URL, movementType: MovementType, technique: MuayThaiTechnique? = nil,
+                      fightStance: FightStance? = nil, progressHandler: ((Double) -> Void)? = nil) async throws -> MovementRecording {
         throw CocoaError(.featureUnsupported)
     }
 }

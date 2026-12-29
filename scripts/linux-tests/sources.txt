@@ -6,6 +6,7 @@ Core/Services/AnalysisService.swift
 Core/Services/AnalysisSummaryBuilder.swift
 Core/Services/AnthropometryEstimator.swift
 Core/Services/AthleteMemoryEngine.swift
+Core/Services/ClipReader.swift
 Core/Services/FightStanceResolver.swift
 Core/Services/FormDeviationAnalyzer.swift
 Core/Services/IssueCoverage.swift
