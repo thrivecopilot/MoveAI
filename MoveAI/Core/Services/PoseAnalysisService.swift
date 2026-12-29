@@ -7,7 +7,6 @@ import UIKit
 class PoseAnalysisService: ObservableObject {
     @Published var isAnalyzing = false
     @Published var currentPose: PoseDetectionResult?
-    @Published var poseHistory: [PoseDetectionResult] = []
     
     private let visionQueue = DispatchQueue(label: "pose.analysis.queue", qos: .userInitiated)
     private var frameCount = 0
@@ -20,6 +19,10 @@ class PoseAnalysisService: ObservableObject {
     
     // MARK: - Pose Detection
     
+    /// The camera delivers its picture lying on its side. Vision finds far more of the body when it
+    /// is told so, and the points then come back upright, like those of an imported video.
+    nonisolated static let cameraOrientation: CGImagePropertyOrientation = .right
+
     func analyzeFrame(_ pixelBuffer: CVPixelBuffer) {
         guard !isAnalyzing else { return }
         
@@ -31,17 +34,17 @@ class PoseAnalysisService: ObservableObject {
         
         visionQueue.async { [weak self] in
             let request = VNDetectHumanBodyPoseRequest()
-            let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: .up)
+            let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: Self.cameraOrientation)
             do {
                 try handler.perform([request])
                 let people = (request.results ?? []).map(PoseExtractor.keypoints(from:))
-                let aspectRatio = Double(CVPixelBufferGetWidth(pixelBuffer)) / Double(CVPixelBufferGetHeight(pixelBuffer))
+                let aspectRatio = Double(CVPixelBufferGetHeight(pixelBuffer)) / Double(CVPixelBufferGetWidth(pixelBuffer))
                 let index = subject.tracker.pick(from: people, aspectRatio: aspectRatio, at: time)
                 let keypoints = index.map { people[$0] } ?? []
                 Task { @MainActor [weak self] in
                     guard let self else { return }
                     self.isAnalyzing = false
-                    self.recordPose(keypoints: keypoints, frameIndex: currentFrameCount)
+                    self.currentPose = PoseDetectionResult(keypoints: keypoints, frameIndex: currentFrameCount)
                 }
             } catch {
                 Log.analysis.error("PoseAnalysisService failed to perform pose detection for frame \(currentFrameCount): \(error.localizedDescription, privacy: .public)")
@@ -52,17 +55,6 @@ class PoseAnalysisService: ObservableObject {
         }
     }
 
-    private func recordPose(keypoints: [PoseKeypoint], frameIndex: Int) {
-        let poseResult = PoseDetectionResult(keypoints: keypoints, frameIndex: frameIndex)
-        currentPose = poseResult
-        poseHistory.append(poseResult)
-
-        // Keep only last 1000 frames to prevent memory issues (~33s at 30fps)
-        if poseHistory.count > 1000 {
-            poseHistory.removeFirst(poseHistory.count - 1000)
-        }
-    }
-    
     // MARK: - Powerlifting-Specific Analysis
     
     func analyzeSquatForm() -> SquatAnalysis? {
@@ -197,7 +189,6 @@ class PoseAnalysisService: ObservableObject {
     
     func reset() {
         currentPose = nil
-        poseHistory.removeAll()
         frameCount = 0
         visionQueue.async { [subject] in
             subject.tracker = LiveSubjectTracker()

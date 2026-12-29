@@ -17,7 +17,9 @@ struct Session: Identifiable, Codable {
     let analysisResult: AnalysisResult?
     let poseData: [PoseDetectionResult]?
     let notes: String?
-    let isRecordedLive: Bool  // true for camera recordings, false for uploaded videos
+    /// True for a recording with poses from an older version of the app, which are stored sideways,
+    /// and for a new recording until `ClipReader` has read its video. False means upright poses.
+    let isRecordedLive: Bool
     
     init(
         id: UUID = UUID(),

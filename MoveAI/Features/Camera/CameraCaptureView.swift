@@ -19,6 +19,9 @@ struct CameraCaptureView: View {
     let onSessionCreated: (Session) -> Void
 
     @State private var previewLayer: AVCaptureVideoPreviewLayer?
+    /// The recording has stopped and its file is being completed.
+    @State private var isFinishing = false
+    @State private var showingRecordingError = false
     @Environment(\.dismiss) private var dismiss
 
     init(
@@ -87,6 +90,12 @@ struct CameraCaptureView: View {
                     setupPreviewLayer()
                 }
             }
+        }
+        .disabled(isFinishing)
+        .alert("Couldn't save that recording", isPresented: $showingRecordingError) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Check that your phone has free space, then film it again.")
         }
         .onDisappear {
             cameraService.cancelRecording()
@@ -275,7 +284,7 @@ struct CameraCaptureView: View {
 
     private func toggleRecording() {
         if cameraService.isRecording {
-            stopRecording()
+            Task { await stopRecording() }
         } else {
             startRecording()
         }
@@ -294,25 +303,31 @@ struct CameraCaptureView: View {
         cameraService.startRecording(for: movementType)
     }
 
-    private func stopRecording() {
-        guard let videoURL = cameraService.stopRecording() else { return }
+    private func stopRecording() async {
+        guard !isFinishing else { return }
+        isFinishing = true
+        defer { isFinishing = false }
+        let duration = cameraService.recordingDuration
+        guard let videoURL = await cameraService.finishRecording() else {
+            showingRecordingError = true
+            return
+        }
 
         let recording = MovementRecording(
             movementType: movementType,
             technique: technique,
             fightStance: fightStance,
             videoURL: videoURL,
-            duration: cameraService.recordingDuration,
-            poseData: cameraService.poseAnalysisService.poseHistory
+            duration: duration
         )
 
+        // No poses yet: `ClipReader` reads them from the video when the clip opens.
         let session = Session(
             movementType: recording.movementType,
             technique: recording.technique,
             fightStance: recording.fightStance,
             videoURL: recording.videoURL,
             timestamp: recording.timestamp,
-            poseData: recording.poseData,
             isRecordedLive: true
         )
 
@@ -347,7 +362,7 @@ private struct LiveFigure: View {
             let picture = CGSize(width: 9 * scale, height: 16 * scale)
             PoseFigure(
                 pose: poses.currentPose,
-                projection: PoseProjection(size: picture, isRecordedLive: true, isMirrored: isMirrored),
+                projection: PoseProjection(size: picture, isRecordedLive: false, isMirrored: isMirrored),
                 nearSide: nil
             )
             .frame(width: picture.width, height: picture.height)

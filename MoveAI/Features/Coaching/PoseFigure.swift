@@ -2,7 +2,8 @@ import SwiftUI
 
 /// Maps stored pose coordinates onto a picture of the given size.
 ///
-/// Vision counts up from the bottom. Camera recordings also store the pose turned by 90 degrees.
+/// Vision counts up from the bottom. Recordings scored by older versions of the app also store the
+/// pose turned by 90 degrees.
 struct PoseProjection {
     let size: CGSize
     let isRecordedLive: Bool
@@ -18,6 +19,21 @@ struct PoseProjection {
 }
 
 extension PoseDetectionResult {
+    /// The same pose upright, for one that an older version of the app stored sideways.
+    var turnedUpright: PoseDetectionResult {
+        PoseDetectionResult(
+            keypoints: keypoints.map {
+                PoseKeypoint(
+                    name: $0.name,
+                    position: CGPoint(x: $0.position.y, y: 1 - $0.position.x),
+                    confidence: $0.confidence
+                )
+            },
+            frameIndex: frameIndex,
+            timestamp: timestamp
+        )
+    }
+
     /// Position of a joint on the picture, or nil when it was not seen clearly.
     func point(_ joint: BodyJoint, in projection: PoseProjection) -> CGPoint? {
         guard let keypoint = keypoints.first(where: { $0.name == joint.rawValue }),
