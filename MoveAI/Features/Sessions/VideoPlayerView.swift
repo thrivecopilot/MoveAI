@@ -44,14 +44,14 @@ struct VideoPlayerView: View {
                         .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
                     }
                 } else if playback.playerStatus == .failed {
-                    // Above the middle and clear of the side buttons, so large text doesn't reach the words below.
+                    // Near the top and clear of the side buttons, so large text doesn't reach the words below, even on a small iPhone.
                     Text("This video won't play")
                         .font(.headline)
                         .multilineTextAlignment(.center)
                         .foregroundColor(.white)
                         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                         .padding(.horizontal, 76)
-                        .padding(.top, geometry.size.height * 0.25)
+                        .padding(.top, geometry.size.height * 0.15)
                         .frame(maxHeight: .infinity, alignment: .top)
                 } else {
                     ProgressView().tint(.white)
