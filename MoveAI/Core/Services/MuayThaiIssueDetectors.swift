@@ -20,7 +20,8 @@ enum MuayThaiIssueDetectors {
         attempts: [TechniqueAttempt],
         technique: MuayThaiTechnique,
         stance: FightStance,
-        stanceSource: FightStanceResolution.Source = .autoInferred
+        stanceSource: FightStanceResolution.Source = .autoInferred,
+        aspect: Double? = nil
     ) -> MuayThaiDetectionOutcome {
         let classifiedAttempts = attempts.map {
             MuayThaiClassifiedAttempt(attempt: $0, technique: technique, confidence: 1.0)
@@ -30,7 +31,8 @@ enum MuayThaiIssueDetectors {
             poses: poses,
             classifiedAttempts: classifiedAttempts,
             stance: stance,
-            stanceSource: stanceSource
+            stanceSource: stanceSource,
+            aspect: aspect
         )
     }
 
@@ -38,7 +40,8 @@ enum MuayThaiIssueDetectors {
         poses: [PoseDetectionResult],
         classifiedAttempts: [MuayThaiClassifiedAttempt],
         stance: FightStance,
-        stanceSource: FightStanceResolution.Source = .autoInferred
+        stanceSource: FightStanceResolution.Source = .autoInferred,
+        aspect: Double? = nil
     ) -> MuayThaiDetectionOutcome {
         guard !poses.isEmpty, !classifiedAttempts.isEmpty else {
             return MuayThaiDetectionOutcome(feedback: [], blockedEntries: [], attemptsWithIssues: 0)
@@ -53,6 +56,7 @@ enum MuayThaiIssueDetectors {
         var attemptsWithIssues = 0
         var partlyCheckedTimestamps: Set<Int> = []
         var tallies: [MovementIssueKind: CheckTally] = [:]
+        let habits = MuayThaiPunchHabits.find(poses: poses, attempts: classifiedAttempts, stance: stance, aspect: aspect)
 
         for (attemptIndex, classifiedAttempt) in classifiedAttempts.enumerated() {
             let entries = MuayThaiIssueCatalog.entries(for: classifiedAttempt.technique)
@@ -90,10 +94,26 @@ enum MuayThaiIssueDetectors {
             }
             for entry in activeEntries {
                 tallies[entry.issueKind, default: CheckTally()].strikes += 1
-                if runsIntoNextStrike, [.muayThaiJabRearHandDropping, .muayThaiJabPoorRetraction].contains(entry.issueKind) { continue }
-                let result: Detection?
-                do { result = try detect(entry: entry, context: context) } catch { continue }
+                let habit = habits.finding(entry.issueKind, attempt: attemptIndex)
+                var result: Detection?
+                var isJudged = habit != .notMeasured
+                // The guard's height and the return can't be judged on these jabs. A rear hand
+                // pulled back can: it is already there when the jab lands.
+                let isSkipped = runsIntoNextStrike && [.muayThaiJabRearHandDropping, .muayThaiJabPoorRetraction].contains(entry.issueKind)
+                if isSkipped {
+                    isJudged = false
+                } else {
+                    do { result = try detect(entry: entry, context: context) } catch { isJudged = false }
+                }
+                if result == nil, habit == .fault {
+                    result = habitDetection(entry: entry, context: context)
+                }
+                guard isJudged || result != nil else { continue }
                 tallies[entry.issueKind]?.judged += 1
+                if result == nil, habit == .nowAndThen {
+                    tallies[entry.issueKind]?.triggered += 1
+                    continue
+                }
                 guard let detection = result else {
                     // The guard check is less strict when the stance is a guess. If the strict
                     // version would find a fault, the guard is unclear, not fine.
@@ -273,11 +293,10 @@ enum MuayThaiIssueDetectors {
     }
 
     /// Checks that tell good strikes from bad ones on the labelled clips. The others may still
-    /// find a fault, but finding none doesn't show that the form was good. The hip check on the
-    /// cross is left out: it measures tilt, so it misses hips that stop short of a full turn.
+    /// find a fault, but finding none doesn't show that the form was good.
     private static let checksThatCanPass: Set<MovementIssueKind> = [
         .muayThaiJabRearHandDropping, .muayThaiJabPoorRetraction,
-        .muayThaiPostureForwardOverBase,
+        .muayThaiPostureForwardOverBase, .muayThaiCrossNoHipRotation,
     ]
 
     private static func formChecks(
@@ -601,6 +620,24 @@ enum MuayThaiIssueDetectors {
         }
     }
 
+    /// A fault that `MuayThaiPunchHabits` found on this punch and on most others in the clip.
+    private static func habitDetection(entry: MuayThaiIssueCatalogEntry, context: AttemptContext) -> Detection {
+        if entry.issueKind == .muayThaiJabRearHandDropping {
+            return Detection(
+                severity: entry.severity, category: .safety, message: rearHandPulledBackMessage,
+                affectedJoints: [context.joints.rearWrist, context.joints.rearShoulder, .nose], metrics: []
+            )
+        }
+        return Detection(
+            severity: entry.severity, category: .posture,
+            message: "your hips stopped short of a full turn on the cross. turn your back hip through until it faces the target",
+            affectedJoints: [.leftHip, .rightHip], metrics: []
+        )
+    }
+
+    private static let rearHandPulledBackMessage =
+        "your rear hand pulled back like drawing a bow during the jab. keep it on your cheek and return the jab straight back to guard"
+
     private static func detect(entry: MuayThaiIssueCatalogEntry, context: AttemptContext) throws -> Detection? {
         switch entry.issueKind {
         case .muayThaiJabRearHandDropping:
@@ -859,7 +896,7 @@ enum MuayThaiIssueDetectors {
 
         let message: String
         if archerLikeDetected {
-            message = "your rear hand pulled back like drawing a bow during the jab. keep it on your cheek and return the jab straight back to guard"
+            message = rearHandPulledBackMessage
         } else if leadReturnOnlyDetected {
             message = "your jab hand returned wide and left your chin exposed. retract it straight back to your guard line"
         } else {

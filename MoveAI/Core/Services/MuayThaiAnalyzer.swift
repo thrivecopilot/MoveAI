@@ -79,7 +79,8 @@ enum MuayThaiAnalyzer {
         technique: MuayThaiTechnique,
         fightStance: FightStance?,
         detectedTechnique: MuayThaiTechnique? = nil,
-        detectionConfidence: Double? = nil
+        detectionConfidence: Double? = nil,
+        aspect: Double? = nil
     ) -> AnalysisResult {
         let strikes = MuayThaiStrikeFinder.find(in: poses, aspect: nil)
         var stanceResolution = FightStanceResolver.resolve(preferred: fightStance, from: poses)
@@ -121,7 +122,8 @@ enum MuayThaiAnalyzer {
                 attempts: attempts,
                 technique: technique,
                 stance: stanceResolution.stance,
-                stanceSource: stanceResolution.source
+                stanceSource: stanceResolution.source,
+                aspect: aspect
             )
         } else {
             outcome = MuayThaiDetectionOutcome(
@@ -144,7 +146,8 @@ enum MuayThaiAnalyzer {
 
     static func analyzeCombo(
         poses: [PoseDetectionResult],
-        comboDetection: MuayThaiComboDetection
+        comboDetection: MuayThaiComboDetection,
+        aspect: Double? = nil
     ) -> AnalysisResult {
         let stanceResolution = comboDetection.stanceResolution
         let classifiedAttempts = comboDetection.attempts
@@ -162,7 +165,8 @@ enum MuayThaiAnalyzer {
                 poses: poses,
                 classifiedAttempts: classifiedAttempts,
                 stance: stanceResolution.stance,
-                stanceSource: stanceResolution.source
+                stanceSource: stanceResolution.source,
+                aspect: aspect
             )
         } else {
             outcome = MuayThaiDetectionOutcome(

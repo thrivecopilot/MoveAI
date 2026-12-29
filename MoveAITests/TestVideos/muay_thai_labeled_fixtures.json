@@ -8,7 +8,9 @@
       "selectedFightStance": "orthodox",
       "expectedDetectedTechnique": null,
       "requiredIssueKinds": [],
-      "forbiddenIssueKinds": [],
+      "forbiddenIssueKinds": [
+        "muay_thai.jab.rear_hand_dropping"
+      ],
       "expectedStrikeCount": 7
     },
     {
@@ -19,7 +21,9 @@
       "selectedFightStance": "orthodox",
       "expectedDetectedTechnique": null,
       "requiredIssueKinds": [],
-      "forbiddenIssueKinds": [],
+      "forbiddenIssueKinds": [
+        "muay_thai.cross.no_hip_rotation"
+      ],
       "expectedStrikeCount": 6
     },
     {
@@ -78,7 +82,9 @@
       "selectedFightStance": "orthodox",
       "expectedDetectedTechnique": null,
       "requiredIssueKinds": [],
-      "forbiddenIssueKinds": [],
+      "forbiddenIssueKinds": [
+        "muay_thai.jab.rear_hand_dropping"
+      ],
       "expectedStrikeCount": 8
     },
     {
@@ -166,7 +172,9 @@
       "selectedFightStance": "orthodox",
       "expectedDetectedTechnique": null,
       "requiredIssueKinds": [],
-      "forbiddenIssueKinds": [],
+      "forbiddenIssueKinds": [
+        "muay_thai.cross.no_hip_rotation"
+      ],
       "expectedStrikeCount": 9
     },
     {
@@ -238,8 +246,13 @@
       "selectedTechnique": null,
       "selectedFightStance": "orthodox",
       "expectedDetectedTechnique": null,
-      "requiredIssueKinds": [],
-      "forbiddenIssueKinds": [],
+      "requiredIssueKinds": [
+        "muay_thai.jab.rear_hand_dropping",
+        "muay_thai.cross.no_hip_rotation"
+      ],
+      "forbiddenIssueKinds": [
+        "muay_thai.posture.forward_over_base"
+      ],
       "expectedStrikeCount": 20
     },
     {

@@ -63,13 +63,13 @@ struct CoachLines: Equatable {
 
         // Muay Thai
         .muayThaiJabRearHandDropping: .init(
-            fault: "Rear hand drops", cue: "Keep your rear hand on your cheek", action: "Keep your guard up"),
+            fault: "Rear hand leaves your face", cue: "Keep your rear hand on your cheek", action: "Keep your guard up"),
         .muayThaiPostureForwardOverBase: .init(
             fault: "Leaning over your front foot", cue: "Keep your head over your hips", action: "Stay over your base"),
         .muayThaiJabPoorRetraction: .init(
             fault: "Jab comes back slow", cue: "Snap it straight back to your guard", action: "Snap the jab back"),
         .muayThaiCrossNoHipRotation: .init(
-            fault: "Hips don't turn", cue: "Turn your hip through the punch", action: "Turn your hips"),
+            fault: "Hips stop short", cue: "Turn your hip through the punch", action: "Turn your hips"),
         .muayThaiCrossRearHeelNotPivoting: .init(
             fault: "Back foot stays flat", cue: "Turn your back heel out as you punch", action: "Pivot your back foot"),
         .muayThaiLeadHookArmOnly: .init(
