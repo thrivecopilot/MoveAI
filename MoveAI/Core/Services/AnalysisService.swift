@@ -51,32 +51,27 @@ enum AnalysisError: DetailedError {
     var primaryMessage: String {
         switch self {
         case .notImplemented:
-            return "Analysis not yet implemented for this movement type"
+            return "This movement can't be checked yet."
         case .muayThaiAnalysisDisabled:
-            return "Muay Thai analysis is currently unavailable in this build"
+            return "Muay Thai can't be checked in this version of the app."
         case .muayThaiTechniqueRequired:
-            return "Select a Muay Thai movement (jab, cross, etc.) before analysis"
-        case .muayThaiTechniqueAutoDetectionFailed(let confidence):
-            if let confidence {
-                let pct = Int((confidence * 100.0).rounded())
-                return "Couldn't confidently detect the Muay Thai movement from this clip (confidence: \(pct)%)"
-            }
-            return "Couldn't confidently detect the Muay Thai movement from this clip"
+            return "Choose the strike first."
+        case .muayThaiTechniqueAutoDetectionFailed:
+            return "It isn't clear which strike this is."
         case .noPoseData:
-            return "No pose detection data available"
-        case .insufficientFrames(let actual, let required):
-            return "Not enough valid frames detected (\(actual) of \(required) required)"
+            return "There is no body to follow in this clip."
+        case .insufficientFrames:
+            return "Your body is in view for too short a time. Film the whole set, head to feet."
         case .missingKeypoints(let missing):
-            let joints = missing.joined(separator: ", ")
-            return "Required body joints not detected: \(joints)"
-        case .lowConfidence(let avg, let threshold):
-            return "Pose detection confidence too low (average: \(String(format: "%.1f", avg * 100))%, need: \(String(format: "%.1f", threshold * 100))%)"
+            return "\(Self.bodyParts(missing)) can't be seen. Film your whole body, head to feet."
+        case .lowConfidence:
+            return "Your body is hard to make out. Try more light and a plain background."
         case .noMovementDetected:
-            return "No movement pattern detected in the recording"
+            return "No reps found. Film the whole movement, start to finish."
         case .cameraAngleIssue:
-            return "Camera angle not suitable for analysis"
-        case .analysisFailed(let reason):
-            return "Analysis failed: \(reason)"
+            return "This angle doesn't show enough. Film from the side."
+        case .analysisFailed:
+            return "Your movement couldn't be followed all the way. Film the whole set again."
         case .invalidVideo:
             return "Invalid video file for analysis"
         case .videoProcessingFailed(let reason):
@@ -90,6 +85,18 @@ enum AnalysisError: DetailedError {
         }
     }
     
+    /// "Your hips and knees", from joint names such as "leftHip".
+    private static func bodyParts(_ joints: [String]) -> String {
+        let names = ["Shoulder": "shoulders", "Elbow": "elbows", "Wrist": "hands", "Hip": "hips", "Knee": "knees", "Ankle": "feet"]
+        var parts: [String] = []
+        for joint in joints {
+            guard let part = names.first(where: { joint.hasSuffix($0.key) })?.value, !parts.contains(part) else { continue }
+            parts.append(part)
+        }
+        guard let last = parts.popLast() else { return "Part of your body" }
+        return "Your " + (parts.isEmpty ? last : parts.joined(separator: ", ") + " and " + last)
+    }
+
     var diagnosticInfo: String? {
         switch self {
         case .insufficientFrames(let actual, let required):
