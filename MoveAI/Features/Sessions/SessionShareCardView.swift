@@ -256,7 +256,7 @@ struct SessionShareCardView: View {
             RoundedRectangle(cornerRadius: 24, style: .continuous)
                 .stroke(Color.white.opacity(0.10), lineWidth: 1)
         )
-        .preferredColorScheme(.dark)
+        .environment(\.colorScheme, .dark)
     }
 
     private func statColumn(value: String, label: String, accent: Color = .white) -> some View {
