@@ -45,6 +45,19 @@ final class RecordingScoringTests: XCTestCase {
         try SquatAnalyzer.analyzeFullSequence(poses, videoAspect: aspect).get().reps.count
     }
 
+    /// As older versions stored it: lying on its side, numbered one by one, with the time of day.
+    private func asStoredByOlderVersion(_ poses: [PoseDetectionResult]) -> [PoseDetectionResult] {
+        poses.enumerated().map { index, pose in
+            PoseDetectionResult(
+                keypoints: pose.keypoints.map {
+                    PoseKeypoint(name: $0.name, position: CGPoint(x: 1 - $0.position.y, y: $0.position.x), confidence: $0.confidence)
+                },
+                frameIndex: index + 1,
+                timestamp: pose.timestamp.addingTimeInterval(1_760_000_000)
+            )
+        }
+    }
+
     func testEveryRepOfALongSetIsCounted() throws {
         let set = try load("pose_stress_fixtures/squat_10reps_44s")
         XCTAssertGreaterThan(set.poses.count, 1000)
@@ -58,5 +71,14 @@ final class RecordingScoringTests: XCTestCase {
             let start = Array(try load("pose_stress_fixtures/squat_10reps_44s").poses.prefix(count))
             _ = SquatAnalyzer.analyzeFullSequence(start, videoAspect: clip.aspect)
         }
+    }
+
+    func testAnOlderRecordingWithSkippedFramesIsNumberedByTime() throws {
+        let clip = try load("web_pose_fixtures/front_squat_side", timeScale: 0.001)
+        let scored = asStoredByOlderVersion(clip.poses).olderRecordingForScoring
+        XCTAssertTrue(zip(scored, scored.dropFirst()).allSatisfy { $0.frameIndex < $1.frameIndex })
+        let seconds = try XCTUnwrap(clip.poses.last).timestamp.timeIntervalSince(clip.poses[0].timestamp)
+        XCTAssertEqual(Double(try XCTUnwrap(scored.last).frameIndex), seconds * 30, accuracy: 1)
+        XCTAssertEqual(try reps(scored, aspect: clip.aspect), 3)
     }
 }

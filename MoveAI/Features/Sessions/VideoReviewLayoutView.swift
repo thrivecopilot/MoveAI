@@ -748,7 +748,7 @@ struct VideoReviewLayoutView: View {
                     videoURL: session.videoURL,
                     duration: 0,
                     // The stored poses stay as they are.
-                    poseData: session.isRecordedLive ? poses.map(\.turnedUpright) : poses
+                    poseData: session.isRecordedLive ? poses.olderRecordingForScoring : poses
                 )
             )
             save(result: .some(result))
