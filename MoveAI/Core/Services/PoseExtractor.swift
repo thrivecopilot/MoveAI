@@ -11,7 +11,7 @@ final class PoseExtractor {
     private let fallbackRequest: VNDetectHumanBodyPoseRequest
     private var shouldUseFallbackRequest = false
 
-    private let jointNames: [VNHumanBodyPoseObservation.JointName] = [
+    private static let jointNames: [VNHumanBodyPoseObservation.JointName] = [
         .nose, .leftEye, .rightEye, .leftEar, .rightEar,
         .neck, .leftShoulder, .rightShoulder, .leftElbow, .rightElbow,
         .leftWrist, .rightWrist, .leftHip, .rightHip, .root,
@@ -36,61 +36,51 @@ final class PoseExtractor {
         self.fallbackRequest = fallback
     }
 
-    func extract(
+    /// Everyone Vision finds in the picture, in no particular order.
+    /// `SubjectTracker` works out which of them is being filmed.
+    func extractPeople(
         pixelBuffer: CVPixelBuffer,
-        orientation: CGImagePropertyOrientation,
-        frameIndex: Int,
-        timestampSeconds: Double
-    ) -> PoseDetectionResult {
-        var keypoints: [PoseKeypoint] = []
-
+        orientation: CGImagePropertyOrientation
+    ) -> [[PoseKeypoint]] {
         let handler = VNImageRequestHandler(
             cvPixelBuffer: pixelBuffer,
             orientation: orientation,
             options: [:]
         )
 
-        if !runPoseRequest(shouldUseFallbackRequest ? fallbackRequest : request, with: handler, into: &keypoints) {
-            // If the primary revision fails due model-loading/runtime issues, permanently
-            // fall back to the default revision for this extractor instance.
-            if !shouldUseFallbackRequest {
-                shouldUseFallbackRequest = true
-                _ = runPoseRequest(fallbackRequest, with: handler, into: &keypoints)
-            }
+        if let people = people(shouldUseFallbackRequest ? fallbackRequest : request, with: handler) {
+            return people
         }
-
-        let ts = Date(timeIntervalSince1970: timestampSeconds)
-        return PoseDetectionResult(keypoints: keypoints, frameIndex: frameIndex, timestamp: ts)
+        // If the primary revision fails due model-loading/runtime issues, permanently
+        // fall back to the default revision for this extractor instance.
+        guard !shouldUseFallbackRequest else { return [] }
+        shouldUseFallbackRequest = true
+        return people(fallbackRequest, with: handler) ?? []
     }
 
-    @discardableResult
-    private func runPoseRequest(
+    /// nil when the request failed.
+    private func people(
         _ poseRequest: VNDetectHumanBodyPoseRequest,
-        with handler: VNImageRequestHandler,
-        into keypoints: inout [PoseKeypoint]
-    ) -> Bool {
+        with handler: VNImageRequestHandler
+    ) -> [[PoseKeypoint]]? {
         do {
             try handler.perform([poseRequest])
-
-            if let observation = poseRequest.results?.first {
-                for jointName in jointNames {
-                    guard let point = try? observation.recognizedPoint(jointName) else { continue }
-                    guard point.confidence > 0.1 else { continue }
-
-                    let keypointName = PoseAnalysisHelpers.jointNameToString(jointName)
-                    keypoints.append(
-                        PoseKeypoint(
-                            name: keypointName,
-                            position: CGPoint(x: point.location.x, y: point.location.y),
-                            confidence: point.confidence
-                        )
-                    )
-                }
-            }
-
-            return true
+            return (poseRequest.results ?? []).map(Self.keypoints(from:))
         } catch {
-            return false
+            return nil
+        }
+    }
+
+    static func keypoints(from observation: VNHumanBodyPoseObservation) -> [PoseKeypoint] {
+        jointNames.compactMap { jointName in
+            guard let point = try? observation.recognizedPoint(jointName), point.confidence > 0.1 else {
+                return nil
+            }
+            return PoseKeypoint(
+                name: PoseAnalysisHelpers.jointNameToString(jointName),
+                position: CGPoint(x: point.location.x, y: point.location.y),
+                confidence: point.confidence
+            )
         }
     }
 }

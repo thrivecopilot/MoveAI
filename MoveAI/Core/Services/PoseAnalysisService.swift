@@ -11,6 +11,12 @@ class PoseAnalysisService: ObservableObject {
     
     private let visionQueue = DispatchQueue(label: "pose.analysis.queue", qos: .userInitiated)
     private var frameCount = 0
+
+    /// Keeps the live tracker's state on `visionQueue`.
+    private final class SubjectState: @unchecked Sendable {
+        var tracker = LiveSubjectTracker()
+    }
+    private let subject = SubjectState()
     
     // MARK: - Pose Detection
     
@@ -20,14 +26,18 @@ class PoseAnalysisService: ObservableObject {
         isAnalyzing = true
         frameCount += 1
         let currentFrameCount = frameCount
+        let time = ProcessInfo.processInfo.systemUptime
+        let subject = subject
         
         visionQueue.async { [weak self] in
             let request = VNDetectHumanBodyPoseRequest()
             let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: .up)
             do {
                 try handler.perform([request])
-                let observation = (request.results as? [VNHumanBodyPoseObservation])?.first
-                let keypoints = Self.extractKeypoints(from: observation)
+                let people = (request.results ?? []).map(PoseExtractor.keypoints(from:))
+                let aspectRatio = Double(CVPixelBufferGetWidth(pixelBuffer)) / Double(CVPixelBufferGetHeight(pixelBuffer))
+                let index = subject.tracker.pick(from: people, aspectRatio: aspectRatio, at: time)
+                let keypoints = index.map { people[$0] } ?? []
                 Task { @MainActor [weak self] in
                     guard let self else { return }
                     self.isAnalyzing = false
@@ -40,34 +50,6 @@ class PoseAnalysisService: ObservableObject {
                 }
             }
         }
-    }
-
-    nonisolated private static func extractKeypoints(from observation: VNHumanBodyPoseObservation?) -> [PoseKeypoint] {
-        guard let observation else { return [] }
-
-        let jointNames: [VNHumanBodyPoseObservation.JointName] = [
-            .nose, .leftEye, .rightEye, .leftEar, .rightEar,
-            .neck, .leftShoulder, .rightShoulder, .leftElbow, .rightElbow,
-            .leftWrist, .rightWrist, .leftHip, .rightHip, .root,
-            .leftKnee, .rightKnee, .leftAnkle, .rightAnkle
-        ]
-
-        var keypoints: [PoseKeypoint] = []
-        keypoints.reserveCapacity(jointNames.count)
-        for jointName in jointNames {
-            guard let point = try? observation.recognizedPoint(jointName),
-                  point.confidence > 0.1 else {
-                continue
-            }
-            keypoints.append(
-                PoseKeypoint(
-                    name: PoseAnalysisHelpers.jointNameToString(jointName),
-                    position: CGPoint(x: point.location.x, y: point.location.y),
-                    confidence: point.confidence
-                )
-            )
-        }
-        return keypoints
     }
 
     private func recordPose(keypoints: [PoseKeypoint], frameIndex: Int) {
@@ -217,6 +199,9 @@ class PoseAnalysisService: ObservableObject {
         currentPose = nil
         poseHistory.removeAll()
         frameCount = 0
+        visionQueue.async { [subject] in
+            subject.tracker = LiveSubjectTracker()
+        }
     }
 }
 

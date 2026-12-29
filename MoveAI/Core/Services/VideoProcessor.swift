@@ -28,7 +28,7 @@ class VideoProcessor: ObservableObject {
         case complete
     }
 
-    private static let targetFPS: Double = PoseTrack.importedSampleRate
+    nonisolated private static let targetFPS: Double = PoseTrack.importedSampleRate
 
     // MARK: - Main Processing Method
 
@@ -142,6 +142,10 @@ class VideoProcessor: ObservableObject {
 
         let preferredTransform = try await videoTrack.load(.preferredTransform)
         let orientation = VideoProcessingHelpers.visionOrientation(forPreferredTransform: preferredTransform)
+        let aspectRatio = VideoProcessingHelpers.displayAspectRatio(
+            naturalSize: try await videoTrack.load(.naturalSize),
+            preferredTransform: preferredTransform
+        ) ?? 1
 
         let progressUpdate: @Sendable (Int) async -> Void = { [weak self] sampleIndex in
             guard let self else { return }
@@ -166,19 +170,16 @@ class VideoProcessor: ObservableObject {
             let reader = try VideoFrameReader(asset: asset, videoTrack: videoTrack)
             let extractor = PoseExtractor()
 
-            var results: [PoseDetectionResult] = []
-            results.reserveCapacity(max(0, totalFrames))
+            var people: [[[PoseKeypoint]]] = []
+            people.reserveCapacity(max(0, totalFrames))
 
             let start = CFAbsoluteTimeGetCurrent()
             var emptyFrameCount = 0
 
             try await reader.forEachUniformSample(durationSeconds: duration, targetFPS: Self.targetFPS) { sampleIndex, pixelBuffer in
-                let timestampSeconds = min(Double(sampleIndex) / Self.targetFPS, duration)
-
                 guard let pixelBuffer else {
                     emptyFrameCount += 1
-                    let ts = Date(timeIntervalSince1970: timestampSeconds)
-                    results.append(PoseDetectionResult(keypoints: [], frameIndex: sampleIndex, timestamp: ts))
+                    people.append([])
                     await progressUpdate(sampleIndex)
                     return
                 }
@@ -189,18 +190,12 @@ class VideoProcessor: ObservableObject {
                     maxHeight: 480
                 ) ?? pixelBuffer
 
-                let pose = extractor.extract(
-                    pixelBuffer: downscaled,
-                    orientation: orientation,
-                    frameIndex: sampleIndex,
-                    timestampSeconds: timestampSeconds
-                )
-
-                if pose.keypoints.isEmpty {
+                let found = extractor.extractPeople(pixelBuffer: downscaled, orientation: orientation)
+                if found.isEmpty {
                     emptyFrameCount += 1
                 }
 
-                results.append(pose)
+                people.append(found)
                 await progressUpdate(sampleIndex)
             }
 
@@ -214,8 +209,26 @@ class VideoProcessor: ObservableObject {
             }
 #endif
 
-            return results
+            return Self.subjectPoses(people, aspectRatio: aspectRatio, duration: duration)
         }.value
+    }
+
+    /// Keeps only the person being filmed. One pose per frame, timed on the sampling grid.
+    nonisolated private static func subjectPoses(
+        _ people: [[[PoseKeypoint]]],
+        aspectRatio: Double,
+        duration: TimeInterval
+    ) -> [PoseDetectionResult] {
+        SubjectTracker.mainSubject(in: people, aspectRatio: aspectRatio, frameRate: targetFPS)
+            .enumerated()
+            .map { index, keypoints in
+                let videoTime = min(Double(index) / targetFPS, duration)
+                return PoseDetectionResult(
+                    keypoints: keypoints,
+                    frameIndex: index,
+                    timestamp: Date(timeIntervalSince1970: videoTime)
+                )
+            }
     }
 
     // MARK: - Legacy Extraction (AVAssetImageGenerator)
@@ -226,7 +239,9 @@ class VideoProcessor: ObservableObject {
         totalFrames: Int,
         progressHandler: ((Double) -> Void)?
     ) async throws -> [PoseDetectionResult] {
-        var poseResults: [PoseDetectionResult] = []
+        // Frames that can't be read are skipped, so keep each frame's own number.
+        var peopleByFrame: [Int: [[PoseKeypoint]]] = [:]
+        let extractor = PoseExtractor()
 
         try await VideoProcessingHelpers.extractFrames(
             from: asset,
@@ -240,10 +255,11 @@ class VideoProcessor: ObservableObject {
                     maxHeight: 480
                 ) ?? pixelBuffer
 
-                let result = await self.processSingleFrame(downscaledBuffer, index: frameIndex)
+                // The image generator has already turned the picture upright.
+                let found = extractor.extractPeople(pixelBuffer: downscaledBuffer, orientation: .up)
 
                 await MainActor.run {
-                    poseResults.append(result)
+                    peopleByFrame[frameIndex] = found
 
                     let extractionProgress = Double(frameIndex + 1) / Double(max(1, totalFrames))
                     let overallProgress = 0.2 + (extractionProgress * 0.75)
@@ -254,107 +270,14 @@ class VideoProcessor: ObservableObject {
             progressHandler: nil
         )
 
-        guard !poseResults.isEmpty else {
+        guard let lastFrame = peopleByFrame.keys.max() else {
             return []
         }
 
-        // Reassign pose timestamps to align with video time (extraction uses 30fps)
-        // Frame index i = video time i/30 seconds; clamp to duration for edge cases
-        return poseResults.map { pose in
-            let videoTime = min(Double(pose.frameIndex) / Self.targetFPS, duration)
-            let timestamp = Date(timeIntervalSince1970: videoTime)
-            return PoseDetectionResult(keypoints: pose.keypoints, frameIndex: pose.frameIndex, timestamp: timestamp)
-        }
-    }
-
-    // MARK: - Pose Detection Processing (Legacy)
-
-    /// Process a single frame and wait for pose detection result
-    /// Uses autoreleasepool to release intermediate objects promptly
-    private func processSingleFrame(_ pixelBuffer: CVPixelBuffer, index: Int) async -> PoseDetectionResult {
-        return await withCheckedContinuation { continuation in
-            let request = VNDetectHumanBodyPoseRequest { request, error in
-                var keypoints: [PoseKeypoint] = []
-
-                if let error = error {
-                    Log.video.warning("VideoProcessor: Pose detection failed for frame \(index) - \(error.localizedDescription)")
-                } else if let observations = request.results as? [VNHumanBodyPoseObservation],
-                          let observation = observations.first {
-                    // Extract keypoints
-                    let jointNames: [VNHumanBodyPoseObservation.JointName] = [
-                        .nose, .leftEye, .rightEye, .leftEar, .rightEar,
-                        .neck, .leftShoulder, .rightShoulder, .leftElbow, .rightElbow,
-                        .leftWrist, .rightWrist, .leftHip, .rightHip, .root,
-                        .leftKnee, .rightKnee, .leftAnkle, .rightAnkle
-                    ]
-
-                    for jointName in jointNames {
-                        do {
-                            let point = try observation.recognizedPoint(jointName)
-                            if point.confidence > 0.1 {
-                                // Use consistent keypoint name mapping to ensure reliable matching
-                                let keypointName = PoseAnalysisHelpers.jointNameToString(jointName)
-                                let keypoint = PoseKeypoint(
-                                    name: keypointName,
-                                    position: CGPoint(x: point.location.x, y: point.location.y),
-                                    confidence: point.confidence
-                                )
-
-                                // #region agent log
-                                if index == 0 && keypoints.isEmpty && jointName == .nose {
-                                    let logData: [String: Any] = [
-                                        "hypothesisId": "H1,H3,H4",
-                                        "keypointName": keypointName,
-                                        "normalizedX": point.location.x,
-                                        "normalizedY": point.location.y,
-                                        "source": "uploaded_video"
-                                    ]
-                                    VideoProcessingHelpers.writeDebugLog("First keypoint coordinates from video", data: logData, location: "VideoProcessor.swift:180")
-                                }
-                                // #endregion
-
-                                keypoints.append(keypoint)
-                            }
-                        } catch {
-                            continue
-                        }
-                    }
-                }
-
-                let poseResult = PoseDetectionResult(keypoints: keypoints, frameIndex: index)
-                continuation.resume(returning: poseResult)
-            }
-
-            if let maxRevision = type(of: request).supportedRevisions.max() {
-                request.revision = maxRevision
-            }
-
-            // Process within autoreleasepool to release memory promptly
-            autoreleasepool {
-                let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: .up)
-                do {
-                    // #region agent log
-                    if index == 0 {
-                        let width = CVPixelBufferGetWidth(pixelBuffer)
-                        let height = CVPixelBufferGetHeight(pixelBuffer)
-                        let logData: [String: Any] = [
-                            "hypothesisId": "H1,H3",
-                            "pixelBufferWidth": width,
-                            "pixelBufferHeight": height,
-                            "visionOrientation": "up"
-                        ]
-                        VideoProcessingHelpers.writeDebugLog("Pose detection input dimensions", data: logData, location: "VideoProcessor.swift:192")
-                    }
-                    // #endregion
-
-                    try handler.perform([request])
-                } catch {
-                    Log.video.error("VideoProcessor: Failed to perform pose detection: \(error.localizedDescription)")
-                    let emptyResult = PoseDetectionResult(keypoints: [], frameIndex: index)
-                    continuation.resume(returning: emptyResult)
-                }
-            }
-        }
+        let aspectRatio = await VideoProcessingHelpers.displayAspectRatio(of: asset) ?? 1
+        let people = (0...lastFrame).map { peopleByFrame[$0] ?? [] }
+        return Self.subjectPoses(people, aspectRatio: aspectRatio, duration: duration)
+            .filter { peopleByFrame[$0.frameIndex] != nil }
     }
 
     // MARK: - Cancellation
