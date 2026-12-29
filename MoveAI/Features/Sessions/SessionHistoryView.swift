@@ -279,7 +279,7 @@ struct SessionCard: View {
             if let score = session.score {
                 VStack(spacing: 2) {
                     Text("\(Int(score.rounded()))")
-                        .font(.system(size: 20, weight: .bold, design: .rounded))
+                        .font(CoachTheme.Typography.display(26))
                         .monospacedDigit()
                         .foregroundColor(CoachTheme.Palette.scoreColor(score))
 

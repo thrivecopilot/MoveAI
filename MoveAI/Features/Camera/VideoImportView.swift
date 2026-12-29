@@ -180,7 +180,7 @@ struct VideoImportView: View {
                 ) {
                     Label("Choose Video from Library", systemImage: "photo.on.rectangle.angled")
                         .font(CoachTheme.Typography.subtitle)
-                        .foregroundColor(Color(red: 0.04, green: 0.05, blue: 0.07))
+                        .foregroundColor(CoachTheme.Palette.inverse)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 15)
                         .background(CoachTheme.Palette.accent)
@@ -198,7 +198,7 @@ struct VideoImportView: View {
         VStack(spacing: 24) {
             Spacer()
 
-            CoachScoreRing(score: displayedProgress * 100.0, size: 120, lineWidth: 8, showPercent: true)
+            CoachScoreRing(score: displayedProgress * 100.0, size: 120, lineWidth: 8)
 
             VStack(spacing: 8) {
                 CoachEyebrow(text: subtitleContext, color: CoachTheme.Palette.accentForeground(for: colorScheme))

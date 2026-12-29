@@ -23,7 +23,7 @@ struct OnboardingFlowView: View {
                 HStack(spacing: 6) {
                     ForEach(0..<steps.count, id: \.self) { index in
                         Capsule()
-                            .fill(index <= currentStep ? CoachTheme.Palette.accent : Color.white.opacity(0.14))
+                            .fill(index <= currentStep ? CoachTheme.Palette.accent : CoachTheme.Palette.line)
                             .frame(height: 4)
                             .animation(CoachTheme.Motion.standard, value: currentStep)
                     }

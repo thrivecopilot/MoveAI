@@ -69,7 +69,8 @@ struct SyncedPoseOverlayView: View {
     let poses: [PoseDetectionResult]
     let previewSize: CGSize
     let isRecordedLive: Bool
-    let highlightedJoints: [BodyJoint: FeedbackSeverity]
+    let nearSide: BodySide?
+    let mark: FaultMark?
 
     @State private var track: PoseTrack?
 
@@ -95,14 +96,11 @@ struct SyncedPoseOverlayView: View {
     }
 
     var body: some View {
-        PoseOverlayView(
-            // An empty pose draws nothing. A nil pose would show the camera's "Position yourself" hint.
-            pose: track?.pose(at: clock.time) ?? PoseDetectionResult(keypoints: [], frameIndex: 0),
-            previewSize: previewSize,
-            flipXAxis: true,
-            isUploadedVideo: !isRecordedLive,
-            style: .telemetry,
-            highlightedJoints: highlightedJoints
+        PoseFigure(
+            pose: track?.pose(at: clock.time),
+            projection: PoseProjection(size: previewSize, isRecordedLive: isRecordedLive),
+            nearSide: nearSide,
+            mark: mark
         )
         .task(id: trackKey) {
             track = PoseTrack(
@@ -131,7 +129,8 @@ struct SyncedPoseOverlayView: View {
         ],
         previewSize: CGSize(width: 390, height: 693),
         isRecordedLive: false,
-        highlightedJoints: [:]
+        nearSide: .left,
+        mark: nil
     )
     .background(Color.black)
 }

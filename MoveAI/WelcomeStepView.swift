@@ -17,7 +17,7 @@ struct WelcomeStepView: View {
 
             CoachCard(elevated: true) {
                 VStack(alignment: .leading, spacing: 14) {
-                    CoachEyebrow(text: "AI Movement Telemetry", color: CoachTheme.Palette.accentForeground(for: colorScheme))
+                    CoachEyebrow(text: "Form coaching", color: CoachTheme.Palette.accentForeground(for: colorScheme))
 
                     Text("Welcome to MoveAI")
                         .font(CoachTheme.Typography.screenTitle)

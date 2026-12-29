@@ -11,6 +11,7 @@ import SwiftUI
 struct MoveAIApp: App {
     init() {
         CrashReportManager.shared.start()
+        CoachNavigationBarAppearance.install()
 
         // Ensure deterministic UI tests by clearing onboarding-related defaults on launch.
         // Some Xcode test runners reuse the same simulator instance (no fresh clone),
@@ -33,12 +34,10 @@ struct MoveAIApp: App {
             } else {
                 ContentView()
                     .tint(CoachTheme.Palette.accent)
-                    .preferredColorScheme(.dark)
             }
             #else
             ContentView()
                 .tint(CoachTheme.Palette.accent)
-                .preferredColorScheme(.dark)
             #endif
         }
     }

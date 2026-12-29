@@ -1,0 +1,123 @@
+import Foundation
+
+/// What changed for one movement: first clip against latest clip, and each fault's status.
+struct ProgressStory {
+    struct FaultRow: Identifiable, Equatable {
+        enum Status: Equatable {
+            case active
+            /// How many clips in a row it has been gone, newest first.
+            case fixed(cleanSessions: Int)
+        }
+
+        let kind: MovementIssueKind
+        let lines: CoachLines
+        let status: Status
+        /// "2 of 3 reps"
+        let count: String
+
+        var id: String { kind.rawValue }
+        var isActive: Bool { status == .active }
+
+        var detail: String {
+            switch status {
+            case .active: return lines.cue
+            case .fixed(cleanSessions: 1): return "Gone last time"
+            case .fixed(cleanSessions: let sessions): return "Fixed. Clean for \(sessions) sessions"
+            }
+        }
+    }
+
+    /// The oldest clip that can be compared with the latest one. Nil when there is only one.
+    let first: Session?
+    let latest: Session?
+    /// Scores that can be compared with each other, oldest first.
+    let scores: [Double]
+    let faults: [FaultRow]
+
+    /// Score change from the first clip to the latest.
+    var change: Int? {
+        guard let from = first?.score, let to = latest?.score else { return nil }
+        return Int(to.rounded()) - Int(from.rounded())
+    }
+
+    func headline(calendar: Calendar = .current) -> String {
+        guard latest != nil else { return "Nothing to compare yet" }
+        guard let first, let change else { return "First clip is in" }
+        let since = calendar.isDateInToday(first.timestamp)
+            ? "today"
+            : first.timestamp.formatted(.dateTime.month(.abbreviated).day())
+        switch change {
+        case 2...: return "Up \(change) since \(since)"
+        case ...(-2): return "Down \(-change) since \(since)"
+        default: return "Steady since \(since)"
+        }
+    }
+
+    /// - Parameter lookback: How many of the newest clips are searched for faults.
+    static func build(sessions: [Session], movement: MovementType, lookback: Int = 10) -> ProgressStory {
+        let analyzed = sessions
+            .filter { $0.movementType == movement && $0.analysisResult != nil }
+            .sorted { $0.timestamp > $1.timestamp }
+        let latest = analyzed.first
+
+        // A front view leaves depth out of the score, so only compare clips that judged the same things.
+        let judgesDepth = latest.map { sessionJudgesDepth($0) } ?? true
+        let comparable = analyzed.filter { sessionJudgesDepth($0) == judgesDepth }
+
+        return ProgressStory(
+            first: comparable.count > 1 ? comparable.last : nil,
+            latest: latest,
+            scores: comparable.reversed().compactMap(\.score),
+            faults: faultRows(in: Array(analyzed.prefix(lookback)))
+        )
+    }
+
+    private static func sessionJudgesDepth(_ session: Session) -> Bool {
+        session.analysisResult.map { IssueCoverage.judgesDepth($0, movement: session.movementType) } ?? true
+    }
+
+    private static func faultRows(in recent: [Session]) -> [FaultRow] {
+        // Newest first, so a fault from the latest clip comes before an older one.
+        var kinds: [MovementIssueKind] = []
+        for session in recent {
+            for fault in session.analysisResult.map({ FormFault.all(in: $0) }) ?? [] {
+                if let kind = fault.kind, !kinds.contains(kind) { kinds.append(kind) }
+            }
+        }
+
+        let rows = kinds.compactMap { kind -> FaultRow? in
+            guard let lines = CoachLines.lines(for: kind) else { return nil }
+            // A clip from the wrong angle says nothing about this fault.
+            let observed = IssueCoverage.observableSessions(for: kind, in: recent)
+            guard let newest = observed.first else { return nil }
+            let clean = observed.prefix { IssueCoverage.burden(of: kind, in: $0) == 0 }.count
+            return FaultRow(
+                kind: kind,
+                lines: lines,
+                status: clean == 0 ? .active : .fixed(cleanSessions: clean),
+                count: countText(for: kind, in: newest)
+            )
+        }
+        return Array(rows.filter(\.isActive).prefix(3)) + Array(rows.filter { !$0.isActive }.prefix(2))
+    }
+
+    private static func countText(for kind: MovementIssueKind, in session: Session) -> String {
+        guard let result = session.analysisResult else { return "" }
+        let fault = FormFault.all(in: result).first { $0.kind == kind }
+        let summary = AnalysisSummaryBuilder.buildLegacy(from: result)
+
+        if summary?.unitKind == .rep, let total = summary?.totalUnits, total > 0 {
+            // A fault without a rep number is about the whole set.
+            let reps = fault?.repNumbers.count ?? 0
+            if fault == nil || reps > 0 {
+                return "\(min(reps, total)) of \(total) \(total == 1 ? "rep" : "reps")"
+            }
+            return "Whole set"
+        }
+        switch fault?.moments.count ?? 0 {
+        case 0: return "Not seen"
+        case 1: return "Once"
+        case let times: return "\(times) times"
+        }
+    }
+}

@@ -282,6 +282,22 @@ class SessionManager: ObservableObject {
         return sessionByReplacingPoseData(session, poseData: poseData)
     }
 
+    /// The session's poses, read away from the main thread when they are not in memory yet.
+    func loadPoseData(for session: Session) async -> [PoseDetectionResult] {
+        if let poseData = session.poseData, !poseData.isEmpty { return poseData }
+        if let cached = poseDataCache[session.id] { return cached }
+        let url = poseFileURL(for: session.id)
+        let loaded = await Task.detached(priority: .userInitiated) { () -> [PoseDetectionResult] in
+            guard let data = try? Data(contentsOf: url) else { return [] }
+            return (try? Self.makePoseDecoder().decode([PoseDetectionResult].self, from: data)) ?? []
+        }.value
+        if !loaded.isEmpty {
+            if poseDataCache.count > 4 { poseDataCache.removeAll() }
+            poseDataCache[session.id] = loaded
+        }
+        return loaded
+    }
+
     /// Live copy of the session (by id) with pose data attached.
     func currentSession(for session: Session) -> Session {
         hydratedSession(sessions.first { $0.id == session.id } ?? session)
@@ -348,7 +364,7 @@ class SessionManager: ObservableObject {
     }
 
     /// Reads current sidecars and the ISO 8601 ones written by older builds.
-    private static func makePoseDecoder() -> JSONDecoder {
+    private nonisolated static func makePoseDecoder() -> JSONDecoder {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .custom { decoder in
             let container = try decoder.singleValueContainer()

@@ -1,0 +1,97 @@
+import Foundation
+
+/// One thing to fix in a clip, with every moment it happened.
+struct FormFault: Identifiable {
+    let id: String
+    let kind: MovementIssueKind?
+    let lines: CoachLines
+    let severity: FeedbackSeverity
+    /// In time order. Never empty.
+    let moments: [FormFeedback]
+    /// The clearest example, the one to show first.
+    let worst: FormFeedback
+
+    var repNumbers: Set<Int> { Set(moments.compactMap(\.repNumber)) }
+
+    /// The faults in a clip, the most important first.
+    static func all(in result: AnalysisResult) -> [FormFault] {
+        let warnings = result.feedback.filter { item in
+            guard item.severity == .warning || item.severity == .critical else { return false }
+            return !(MovementIssueResolver.resolve(for: item)?.isAboutTheClip ?? false)
+        }
+        let groups = Dictionary(grouping: warnings) { item in
+            MovementIssueResolver.resolve(for: item)?.rawValue ?? "message.\(item.message)"
+        }
+        return groups.compactMap { id, items -> FormFault? in
+            let moments = items.sorted { $0.timestamp < $1.timestamp }
+            guard let worst = moments.first(where: { $0.severity == .critical }) ?? moments.first else { return nil }
+            let kind = MovementIssueResolver.resolve(for: worst)
+            return FormFault(
+                id: id,
+                kind: kind,
+                lines: kind.flatMap(CoachLines.lines(for:))
+                    ?? CoachLines(fault: worst.message, cue: "", action: worst.message),
+                severity: worst.severity,
+                moments: moments,
+                worst: worst
+            )
+        }
+        .sorted { a, b in
+            if a.severity != b.severity { return a.severity == .critical }
+            if a.moments.count != b.moments.count { return a.moments.count > b.moments.count }
+            if a.worst.timestamp != b.worst.timestamp { return a.worst.timestamp < b.worst.timestamp }
+            return a.id < b.id
+        }
+    }
+
+    /// Why a clip could not be read properly, if the analyzer said so.
+    static func clipProblem(in result: AnalysisResult) -> CoachLines? {
+        result.feedback
+            .compactMap { MovementIssueResolver.resolve(for: $0) }
+            .first(where: \.isAboutTheClip)
+            .flatMap(CoachLines.lines(for:))
+    }
+}
+
+/// What to mark on the body while a fault is on screen.
+struct FaultMark: Equatable {
+    var joints: Set<BodyJoint> = []
+    /// Draws a dotted line across the picture at the height of this joint.
+    var level: BodyJoint?
+
+    init(joints: Set<BodyJoint> = [], level: BodyJoint? = nil) {
+        self.joints = joints
+        self.level = level
+    }
+
+    /// - Parameter nearSide: The side facing the camera, or nil when both sides are visible.
+    init(moment: FormFeedback, nearSide: BodySide?) {
+        let kind = MovementIssueResolver.resolve(for: moment)
+        switch kind {
+        case .squatDepthTooShallow?, .squatIncompleteROM?, .squatDepthInconsistent?:
+            let side = nearSide ?? .left
+            joints = nearSide == nil ? [.leftHip, .rightHip] : [side.joint(left: .leftHip, right: .rightHip)]
+            level = side.joint(left: .leftKnee, right: .rightKnee)
+        default:
+            let affected = moment.affectedBodyJoints
+                ?? kind.flatMap { SquatCueLibrary.entry(for: $0)?.overlayTargets.joints }
+                ?? []
+            let near = affected.filter { joint in
+                switch nearSide {
+                case .left?: return !joint.isRightSide
+                case .right?: return !joint.isLeftSide
+                case nil: return true
+                }
+            }
+            joints = Set(near.isEmpty ? affected : near)
+        }
+    }
+}
+
+enum BodySide {
+    case left, right
+
+    func joint(left: BodyJoint, right: BodyJoint) -> BodyJoint {
+        self == .left ? left : right
+    }
+}

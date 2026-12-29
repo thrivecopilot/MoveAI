@@ -29,20 +29,20 @@ struct HealthPermissionStepView: View {
                 VStack(spacing: 16) {
                     ZStack {
                         Circle()
-                            .fill(CoachTheme.Palette.danger.opacity(0.14))
+                            .fill(CoachTheme.Palette.line)
                             .frame(width: 72, height: 72)
                         Image(systemName: "heart.fill")
                             .font(.system(size: 32, weight: .semibold))
-                            .foregroundColor(CoachTheme.Palette.danger)
+                            .foregroundColor(CoachTheme.Palette.ink)
                     }
 
                     VStack(spacing: 8) {
-                        CoachEyebrow(text: "APPLE HEALTH")
+                        CoachEyebrow(text: "Apple Health")
 
                         Text("Connect Apple Health")
                             .font(CoachTheme.Typography.cardTitle)
 
-                        Text("Sync height, weight, and age automatically to calibrate your movement telemetry.")
+                        Text("Sync height, weight, and age automatically to fit the analysis to your body.")
                             .font(CoachTheme.Typography.body)
                             .foregroundColor(.secondary)
                             .multilineTextAlignment(.center)
@@ -79,7 +79,7 @@ struct HealthPermissionStepView: View {
                         VStack(spacing: 8) {
                             Text("✓ Data synced successfully!")
                                 .font(.caption)
-                                .foregroundColor(.green)
+                                .foregroundColor(CoachTheme.Palette.ink)
 
                             if userHeight > 0 || userWeight > 0 || userAge > 0 {
                                 VStack(spacing: 4) {
@@ -102,7 +102,7 @@ struct HealthPermissionStepView: View {
                             }
                         }
                         .padding()
-                        .background(Color.green.opacity(0.12))
+                        .background(CoachTheme.Palette.line)
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
 
@@ -110,7 +110,7 @@ struct HealthPermissionStepView: View {
                         VStack(spacing: 10) {
                             Text("Health permissions were not granted")
                                 .font(.caption)
-                                .foregroundColor(.orange)
+                                .foregroundColor(CoachTheme.Palette.ink)
 
                             Text("You can enable them later in Settings > Privacy & Security > Health, or try again now.")
                                 .font(.caption2)
@@ -124,7 +124,7 @@ struct HealthPermissionStepView: View {
                             .buttonStyle(CoachSecondaryButtonStyle())
                         }
                         .padding()
-                        .background(Color.orange.opacity(0.12))
+                        .background(CoachTheme.Palette.line)
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
 
@@ -137,7 +137,7 @@ struct HealthPermissionStepView: View {
                     if let errorMessage = errorMessage {
                         Text(errorMessage)
                             .font(.caption)
-                            .foregroundColor(.red)
+                            .foregroundColor(CoachTheme.Palette.ink)
                             .multilineTextAlignment(.center)
                             .padding(.horizontal)
                     }

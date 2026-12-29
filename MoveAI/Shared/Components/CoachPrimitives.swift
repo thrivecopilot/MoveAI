@@ -16,79 +16,53 @@ enum CoachHaptics {
 }
 
 struct CoachScreenBackground: View {
-    @Environment(\.colorScheme) private var colorScheme
-
     var body: some View {
-        CoachTheme.Palette.screenGradient(for: colorScheme)
+        CoachTheme.Palette.background
             .ignoresSafeArea()
     }
 }
 
-/// Uppercase tracked micro-eyebrow label inspired by WHOOP/Strava telemetry headers.
+/// Small label above a title.
 struct CoachEyebrow: View {
     let text: String
-    var color: Color = .secondary
+    var color: Color = CoachTheme.Palette.muted
 
     var body: some View {
-        Text(text.uppercased())
+        Text(text)
             .font(CoachTheme.Typography.eyebrow)
-            .tracking(1.1)
             .foregroundColor(color)
     }
 }
 
-/// Circular telemetry score ring with tabular numeric readout.
+/// A score out of 100 in a ring. White when it sits on video.
 struct CoachScoreRing: View {
-    @Environment(\.colorScheme) private var colorScheme
-
     let score: Double
-    var size: CGFloat = 68
-    var lineWidth: CGFloat = 6
-    var showPercent: Bool = false
+    var size: CGFloat = 54
+    var lineWidth: CGFloat = 4
+    var isOnVideo = false
 
-    private var clampedProgress: Double {
-        max(0, min(1, score / 100.0))
-    }
-
-    private var ringColor: Color {
-        CoachTheme.Palette.scoreColor(score)
-    }
+    private var color: Color { isOnVideo ? .white : CoachTheme.Palette.ink }
 
     var body: some View {
         ZStack {
             Circle()
-                .stroke(
-                    colorScheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.08),
-                    lineWidth: lineWidth
-                )
-
+                .stroke(color.opacity(isOnVideo ? 0.3 : 0.14), lineWidth: lineWidth)
             Circle()
-                .trim(from: 0, to: clampedProgress)
-                .stroke(
-                    ringColor,
-                    style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
-                )
+                .trim(from: 0, to: max(0, min(1, score / 100)))
+                .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-
-            HStack(alignment: .firstTextBaseline, spacing: 1) {
-                Text("\(Int(score.rounded()))")
-                    .font(.system(size: size * 0.34, weight: .bold, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundColor(.primary)
-                if showPercent {
-                    Text("%")
-                        .font(.system(size: size * 0.16, weight: .semibold, design: .rounded))
-                        .foregroundColor(.secondary)
-                }
-            }
+            Text("\(Int(score.rounded()))")
+                .font(CoachTheme.Typography.display(size * 0.42))
+                .monospacedDigit()
+                .foregroundColor(color)
         }
         .frame(width: size, height: size)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Score \(Int(score.rounded())) out of 100")
     }
 }
 
 struct CoachCard<Content: View>: View {
-    @Environment(\.colorScheme) private var colorScheme
-
     var elevated: Bool = false
     var cornerRadius: CGFloat = CoachTheme.Corners.card
     var padding: CGFloat = CoachTheme.Surfaces.cardPadding
@@ -100,20 +74,7 @@ struct CoachCard<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(
-                        elevated
-                            ? CoachTheme.Palette.elevatedSurfaceFill(for: colorScheme)
-                            : CoachTheme.Palette.surfaceFill(for: colorScheme)
-                    )
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .stroke(
-                        elevated
-                            ? CoachTheme.Palette.elevatedStroke(for: colorScheme)
-                            : CoachTheme.Palette.stroke(for: colorScheme),
-                        lineWidth: 1
-                    )
+                    .fill(CoachTheme.Palette.tile)
             )
     }
 }
@@ -138,10 +99,6 @@ struct CoachChip: View {
             .frame(height: height)
             .foregroundColor(tint)
             .background(CoachTheme.Palette.chipBackground(tint, for: colorScheme))
-            .overlay(
-                Capsule(style: .continuous)
-                    .stroke(tint.opacity(colorScheme == .dark ? 0.25 : 0.18), lineWidth: 1)
-            )
             .clipShape(Capsule(style: .continuous))
     }
 }
@@ -163,43 +120,31 @@ struct CoachSectionHeader: View {
     }
 }
 
-/// High-contrast solid athletic CTA (black label on electric accent).
+/// The one main action on a screen.
 struct CoachPrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(CoachTheme.Typography.subtitle)
+            .font(.headline)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 13)
+            .padding(.vertical, 16)
             .padding(.horizontal, 16)
-            .foregroundColor(Color(red: 0.04, green: 0.05, blue: 0.07))
-            .background(
-                RoundedRectangle(cornerRadius: CoachTheme.Corners.control, style: .continuous)
-                    .fill(CoachTheme.Palette.accent.opacity(configuration.isPressed ? 0.85 : 1.0))
-            )
-            .scaleEffect(configuration.isPressed ? 0.985 : 1)
+            .foregroundColor(CoachTheme.Palette.inverse)
+            .background(Capsule().fill(CoachTheme.Palette.ink))
+            .opacity(configuration.isPressed ? 0.8 : 1)
             .animation(CoachTheme.Motion.quick, value: configuration.isPressed)
     }
 }
 
 struct CoachSecondaryButtonStyle: ButtonStyle {
-    @Environment(\.colorScheme) private var colorScheme
-
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(CoachTheme.Typography.subtitle)
+            .font(.headline)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 12)
+            .padding(.vertical, 14)
             .padding(.horizontal, 16)
-            .foregroundColor(.primary)
-            .background(
-                RoundedRectangle(cornerRadius: CoachTheme.Corners.control, style: .continuous)
-                    .fill(CoachTheme.Palette.secondarySurface(for: colorScheme))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: CoachTheme.Corners.control, style: .continuous)
-                    .stroke(CoachTheme.Palette.stroke(for: colorScheme), lineWidth: 1)
-            )
-            .scaleEffect(configuration.isPressed ? 0.985 : 1)
+            .foregroundColor(CoachTheme.Palette.ink)
+            .background(Capsule().fill(CoachTheme.Palette.tile))
+            .opacity(configuration.isPressed ? 0.7 : 1)
             .animation(CoachTheme.Motion.quick, value: configuration.isPressed)
     }
 }
@@ -225,5 +170,15 @@ extension View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(CoachScreenBackground())
             .tint(CoachTheme.Palette.accent)
+    }
+}
+
+enum CoachNavigationBarAppearance {
+    /// Gives navigation titles the same condensed type as the rest of the app.
+    @MainActor
+    static func install() {
+        let bar = UINavigationBar.appearance()
+        bar.largeTitleTextAttributes = [.font: UIFont.systemFont(ofSize: 36, weight: .heavy, width: .condensed)]
+        bar.titleTextAttributes = [.font: UIFont.systemFont(ofSize: 18, weight: .bold, width: .condensed)]
     }
 }

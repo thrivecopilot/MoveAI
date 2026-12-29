@@ -91,10 +91,7 @@ enum ShareVideoExporter {
 
     // Palette constants matching CoachTheme (WHOOP × Strava dark athletic)
     private static let obsidianColor = UIColor(red: 0.04, green: 0.047, blue: 0.063, alpha: 0.86)   // #0A0C10
-    private static let cyanColor = UIColor(red: 0.13, green: 0.83, blue: 0.93, alpha: 1.0)         // #22D3EE
-    private static let successColor = UIColor(red: 0.13, green: 0.77, blue: 0.37, alpha: 1.0)      // #22C55E
-    private static let warningColor = UIColor(red: 0.96, green: 0.62, blue: 0.04, alpha: 1.0)      // #F59E0B
-    private static let dangerColor = UIColor(red: 0.94, green: 0.27, blue: 0.27, alpha: 1.0)       // #EF4444
+    private static let markColor = UIColor.white
     private static let borderWhite = UIColor(white: 1.0, alpha: 0.16)
 
     // MARK: - Pure Testable Helpers
@@ -602,7 +599,7 @@ enum ShareVideoExporter {
         let glowLayer = CAShapeLayer()
         glowLayer.frame = container.bounds
         glowLayer.fillColor = nil
-        glowLayer.strokeColor = cyanColor.withAlphaComponent(0.28).cgColor
+        glowLayer.strokeColor = markColor.withAlphaComponent(0.28).cgColor
         glowLayer.lineWidth = glowWidth
         glowLayer.lineCap = .round
         glowLayer.lineJoin = .round
@@ -612,7 +609,7 @@ enum ShareVideoExporter {
         let bonesLayer = CAShapeLayer()
         bonesLayer.frame = container.bounds
         bonesLayer.fillColor = nil
-        bonesLayer.strokeColor = cyanColor.withAlphaComponent(0.95).cgColor
+        bonesLayer.strokeColor = markColor.withAlphaComponent(0.95).cgColor
         bonesLayer.lineWidth = boneWidth
         bonesLayer.lineCap = .round
         bonesLayer.lineJoin = .round
@@ -621,7 +618,7 @@ enum ShareVideoExporter {
         // Crisp cyan joints with bright white rim
         let jointsLayer = CAShapeLayer()
         jointsLayer.frame = container.bounds
-        jointsLayer.fillColor = cyanColor.cgColor
+        jointsLayer.fillColor = markColor.cgColor
         jointsLayer.strokeColor = UIColor.white.withAlphaComponent(0.9).cgColor
         jointsLayer.lineWidth = max(1.2, 2.0 * uiScale)
         jointsLayer.path = jointPaths.first
@@ -661,16 +658,10 @@ enum ShareVideoExporter {
 
     private static func roundedFont(size: CGFloat, weight: UIFont.Weight) -> UIFont {
         let base = UIFont.systemFont(ofSize: size, weight: weight)
-        if let descriptor = base.fontDescriptor.withDesign(.rounded) {
+        if let descriptor = base.fontDescriptor.withDesign(.default) {
             return UIFont(descriptor: descriptor, size: size)
         }
         return base
-    }
-
-    private static func scoreUIColor(for score: Double) -> UIColor {
-        if score >= 80 { return successColor }
-        if score >= 60 { return warningColor }
-        return dangerColor
     }
 
     private static func renderTopLeftPillImage(
@@ -688,7 +679,7 @@ enum ShareVideoExporter {
 
         let eyebrowAttr: [NSAttributedString.Key: Any] = [
             .font: eyebrowFont,
-            .foregroundColor: cyanColor,
+            .foregroundColor: markColor,
             .kern: 2.2 * scale
         ]
         let titleAttr: [NSAttributedString.Key: Any] = [
@@ -725,14 +716,14 @@ enum ShareVideoExporter {
             pillPath.lineWidth = max(1.5, 2.0 * scale)
             pillPath.stroke()
 
-            // Electric cyan telemetry dot
+            // Dot before the name
             let dotRect = CGRect(
                 x: padX,
                 y: padY + (eyebrowSize.height - dotSize) / 2.0,
                 width: dotSize,
                 height: dotSize
             )
-            cyanColor.setFill()
+            markColor.setFill()
             UIBezierPath(ovalIn: dotRect).fill()
 
             eyebrowNS.draw(at: CGPoint(x: padX + dotSize + dotSpacing, y: padY))
@@ -765,7 +756,7 @@ enum ShareVideoExporter {
             .foregroundColor: UIColor(white: 1.0, alpha: 0.62),
             .kern: 1.4 * scale
         ]
-        let summaryColor = metadata.scoreValue.map(scoreUIColor(for:)) ?? cyanColor
+        let summaryColor = markColor
         let summaryAttr: [NSAttributedString.Key: Any] = [
             .font: summaryFont,
             .foregroundColor: summaryColor,
@@ -833,7 +824,7 @@ enum ShareVideoExporter {
                     endAngle: endAngle,
                     clockwise: true
                 )
-                scoreUIColor(for: scoreValue).setStroke()
+                markColor.setStroke()
                 arcPath.lineWidth = ringStroke
                 arcPath.lineCapStyle = .round
                 arcPath.stroke()

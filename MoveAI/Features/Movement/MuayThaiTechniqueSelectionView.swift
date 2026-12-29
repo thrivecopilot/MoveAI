@@ -88,7 +88,7 @@ struct MuayThaiTechniqueSelectionView: View {
                         .frame(maxWidth: .infinity)
                         .padding()
                         .background(CoachTheme.Palette.accent)
-                        .foregroundColor(.black)
+                        .foregroundColor(CoachTheme.Palette.inverse)
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
                 .accessibilityIdentifier(AccessibilityID.MuayThai.continueButton)

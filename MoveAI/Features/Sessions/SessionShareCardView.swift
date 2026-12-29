@@ -2,7 +2,7 @@
 //  SessionShareCardView.swift
 //  MoveAI
 //
-//  Dark-athletic shareable telemetry card (WHOOP × Strava style) rendered via
+//  Shareable score card, black in light and dark mode, rendered via
 //  ImageRenderer for 1-tap sharing to iMessage, WhatsApp, X, Instagram, etc.
 //
 
@@ -14,9 +14,9 @@ struct SessionShareCardView: View {
     let session: Session
     let analysisResult: AnalysisResult
 
-    private let obsidianCanvas = Color(red: 0.04, green: 0.047, blue: 0.063)    // #0A0C10
-    private let carbonSurface = Color(red: 0.082, green: 0.094, blue: 0.122)    // #15181F
-    private let elevatedSurface = Color(red: 0.106, green: 0.125, blue: 0.165)  // #1B202A
+    private let obsidianCanvas = Color.black
+    private let carbonSurface = Color(white: 0.11)
+    private let elevatedSurface = Color(white: 0.11)
 
     private var summary: AnalysisSummary? {
         AnalysisSummaryBuilder.buildLegacy(from: analysisResult)
@@ -60,28 +60,8 @@ struct SessionShareCardView: View {
 
     var body: some View {
         ZStack {
-            // Obsidian base + subtle WHOOP × Strava diagonal telemetry glow
+            // Flat black, like the video screen
             obsidianCanvas
-
-            LinearGradient(
-                colors: [
-                    CoachTheme.Palette.accent.opacity(0.14),
-                    Color.clear,
-                    CoachTheme.Palette.energy.opacity(0.10)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-
-            RadialGradient(
-                colors: [
-                    CoachTheme.Palette.scoreColor(analysisResult.score).opacity(0.14),
-                    Color.clear
-                ],
-                center: .topTrailing,
-                startRadius: 12,
-                endRadius: 240
-            )
 
             VStack(alignment: .leading, spacing: 18) {
                 // Top bar: MOVEAI wordmark + date
@@ -90,9 +70,8 @@ struct SessionShareCardView: View {
                         Circle()
                             .fill(CoachTheme.Palette.accent)
                             .frame(width: 8, height: 8)
-                            .shadow(color: CoachTheme.Palette.accent.opacity(0.75), radius: 5)
                         Text("MOVEAI")
-                            .font(.system(size: 13.5, weight: .black, design: .rounded))
+                            .font(.system(size: 13.5, weight: .black))
                             .tracking(2.2)
                             .foregroundColor(.white)
                     }
@@ -112,7 +91,7 @@ struct SessionShareCardView: View {
                 // Movement title + discipline eyebrow
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 6) {
-                        Text("FORM TELEMETRY")
+                        Text("FORM CHECK")
                             .font(.system(size: 10.5, weight: .heavy))
                             .tracking(1.6)
                             .foregroundColor(CoachTheme.Palette.accent)
@@ -122,14 +101,14 @@ struct SessionShareCardView: View {
                                 .font(.system(size: 11, weight: .bold))
                                 .foregroundColor(.white.opacity(0.35))
                             Text(telemetryPillText)
-                                .font(.system(size: 10.5, weight: .heavy, design: .rounded))
+                                .font(.system(size: 10.5, weight: .heavy))
                                 .tracking(1.1)
                                 .foregroundColor(CoachTheme.Palette.energy)
                         }
                     }
 
                     Text(session.displayName)
-                        .font(.system(size: 27, weight: .bold, design: .rounded))
+                        .font(.system(size: 27, weight: .bold))
                         .foregroundColor(.white)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
@@ -197,7 +176,7 @@ struct SessionShareCardView: View {
                         ForEach(topFeedback, id: \.id) { item in
                             HStack(alignment: .top, spacing: 9) {
                                 Circle()
-                                    .fill(item.severity == .critical ? CoachTheme.Palette.danger : CoachTheme.Palette.warning)
+                                    .fill(CoachTheme.Palette.fix)
                                     .frame(width: 7, height: 7)
                                     .padding(.top, 5)
                                 Text(item.message)
@@ -262,7 +241,7 @@ struct SessionShareCardView: View {
     private func statColumn(value: String, label: String, accent: Color = .white) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(value)
-                .font(.system(size: 22, weight: .bold, design: .rounded))
+                .font(.system(size: 22, weight: .bold))
                 .monospacedDigit()
                 .foregroundColor(accent)
             Text(label)

@@ -10,333 +10,58 @@ import SwiftUI
 import AVKit
 import AVFoundation
 
+/// The video with the body drawn on it, filling whatever space it is given.
 struct VideoPlayerView: View {
-    let videoURL: URL
-    let poseData: [PoseDetectionResult]?
-    let isRecordedLive: Bool  // true for live camera recordings, false for uploaded videos
-    var analysisResult: AnalysisResult?
-    var highlightedFeedbackIds: Set<UUID> = []
-    /// When set (e.g. in review layout), the video + controls area is constrained to this height.
-    var constrainedHeight: CGFloat?
-    /// Maximum visible portion of the video height (0...1). Default keeps a top-cropped cinematic feel.
-    var maxVisibleHeightRatio: CGFloat = 0.85
-    /// When true, ignore aspect ratio height constraints and fill the container.
-    var isFullBleed: Bool = false
-    
-    @State private var showingPoseOverlay = true
-    @State private var videoSize: CGSize = CGSize(width: 1920, height: 1080)
-    @State private var videoFrameRate: Double = 30.0
-    @State private var showControls = true
-    @Binding var seekToTime: TimeInterval?
-    var onFullScreenToggle: (() -> Void)?
-    var isFullScreenMode: Bool = false
+    let poseData: [PoseDetectionResult]
+    /// True for camera recordings, false for imported videos.
+    let isRecordedLive: Bool
     @ObservedObject var playback: PlaybackController
-    var cueOverlay: CoachingCueOverlay?
-    var cueTopPadding: CGFloat = 12
-    /// Called when user taps exit in fullscreen (e.g. dismiss sheet). Takes precedence over onFullScreenToggle in fullscreen.
-    var onExitFullScreen: (() -> Void)?
-    /// Title shown in fullscreen top bar (e.g. movement name).
-    var fullScreenTitle: String?
-    
-    private let telemetryBackground = Color(red: 0.04, green: 0.05, blue: 0.07)
-    private let telemetryPanel = Color(red: 0.08, green: 0.11, blue: 0.16)
-    private let telemetryPanelStroke = Color.white.opacity(0.10)
-    private let telemetryAccent = Color(red: 0.24, green: 0.86, blue: 1.0)
-    private let telemetryGood = Color(red: 0.16, green: 0.97, blue: 0.65)
-    private let telemetryIssue = Color(red: 1.0, green: 0.42, blue: 0.42)
-    private let telemetryText = Color(red: 0.90, green: 0.93, blue: 0.97)
-    private let telemetryMuted = Color.white.opacity(0.65)
-    
-    init(videoURL: URL, poseData: [PoseDetectionResult]?, isRecordedLive: Bool = false, analysisResult: AnalysisResult? = nil, highlightedFeedbackIds: Set<UUID> = [], constrainedHeight: CGFloat? = nil, maxVisibleHeightRatio: CGFloat = 0.85, seekToTime: Binding<TimeInterval?> = .constant(nil), onFullScreenToggle: (() -> Void)? = nil, isFullScreenMode: Bool = false, playback: PlaybackController, cueOverlay: CoachingCueOverlay? = nil, cueTopPadding: CGFloat = 12, isFullBleed: Bool = false, onExitFullScreen: (() -> Void)? = nil, fullScreenTitle: String? = nil) {
-        self.videoURL = videoURL
-        self.poseData = poseData
-        self.isRecordedLive = isRecordedLive
-        self.analysisResult = analysisResult
-        self.highlightedFeedbackIds = highlightedFeedbackIds
-        self.constrainedHeight = constrainedHeight
-        self.maxVisibleHeightRatio = maxVisibleHeightRatio
-        self._seekToTime = seekToTime
-        self.onFullScreenToggle = onFullScreenToggle
-        self.isFullScreenMode = isFullScreenMode
-        self.playback = playback
-        self.cueOverlay = cueOverlay
-        self.cueTopPadding = cueTopPadding
-        self.isFullBleed = isFullBleed
-        self.onExitFullScreen = onExitFullScreen
-        self.fullScreenTitle = fullScreenTitle
-    }
-    
+    var showsFigure = true
+    /// Shows the whole picture instead of filling the space.
+    var showsWholePicture = false
+    var nearSide: BodySide?
+    /// What to mark at the moment on screen.
+    var mark: FaultMark?
+
     var body: some View {
-        Group {
-            if isFullScreenMode {
-                fullscreenView
-            } else {
-                normalView
-            }
-        }
-        .onAppear {
-            playback.setup()
-        }
-        .onChange(of: seekToTime) { newValue in
-            if let time = newValue {
-                playback.performSeek(to: time)
-                seekToTime = nil
-            }
-        }
-    }
-    
-    // MARK: - Fullscreen View (original: fill screen, pose overlay matches video frame)
-    private var fullscreenView: some View {
-        ZStack {
-            if let player = playback.player {
-                PlayerContainerView(player: player)
-                    .aspectRatio(DeviceInfo.screenWidth / DeviceInfo.screenHeight, contentMode: .fill)
-                    .clipped()
-                    .overlay(poseOverlay)
-            } else {
-                Rectangle()
-                    .fill(telemetryBackground)
-                    .aspectRatio(DeviceInfo.screenWidth / DeviceInfo.screenHeight, contentMode: .fill)
-                    .overlay(loadingOverlay)
-            }
-            
-            if showControls {
-                VStack(spacing: 0) {
-                    // Top bar: Done + title (fullscreen only, shown on tap)
-                    if isFullScreenMode, onExitFullScreen != nil {
-                        HStack {
-                            Button(action: { onExitFullScreen?() }) {
-                                Label("Done", systemImage: "xmark.circle.fill")
-                                    .font(.title3)
-                                    .foregroundColor(.white)
-                                    .shadow(color: .black.opacity(0.5), radius: 1)
-                            }
-                            if let title = fullScreenTitle, !title.isEmpty {
-                                Text(title)
-                                    .font(.headline)
-                                    .foregroundColor(.white)
-                                    .shadow(color: .black.opacity(0.5), radius: 1)
-                                    .lineLimit(1)
-                            }
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.horizontal, 20)
-                        .padding(.top, 12)
-                        .padding(.bottom, 10)
-                        .background(
-                            LinearGradient(
-                                colors: [Color.black.opacity(0.6), Color.black.opacity(0)],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
+        GeometryReader { geometry in
+            let picture = pictureSize(in: geometry.size)
+            ZStack {
+                Color.black
+                if let player = playback.player, playback.playerStatus != .failed {
+                    PlayerContainerView(player: player, useAspectFit: showsWholePicture)
+                    if showsFigure, !poseData.isEmpty {
+                        SyncedPoseOverlayView(
+                            playback: playback,
+                            clock: playback.overlayClock,
+                            poses: poseData,
+                            previewSize: picture,
+                            isRecordedLive: isRecordedLive,
+                            nearSide: nearSide,
+                            mark: mark
                         )
+                        .frame(width: picture.width, height: picture.height)
+                        .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
                     }
-                    Spacer()
-                    Spacer()
-                }
-            }
-            
-            if let cueOverlay {
-                CueOverlayView(overlay: cueOverlay)
-                    .padding(.top, cueTopPadding)
-                    .padding(.horizontal, 16)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    .transition(.opacity)
-            }
-        }
-        .onTapGesture {
-            withAnimation(.easeInOut(duration: 0.3)) {
-                showControls.toggle()
-            }
-        }
-    }
-    
-    // MARK: - Normal View
-    private var normalView: some View {
-        let videoHeight: CGFloat = {
-            if let h = constrainedHeight {
-                return max(0, h)
-            }
-            return UIScreen.main.bounds.width * 16 / 9 * 0.85
-        }()
-        
-        return VStack(spacing: 0) {
-            GeometryReader { geometry in
-                let availableWidth = geometry.size.width
-                let containerHeight = geometry.size.height
-                
-                if isFullBleed {
-                    // Full-bleed review surface: edge-to-edge with aspect fill (no letterboxing).
-                    let displaySize: CGSize = {
-                        if let ds = playback.videoDisplaySize, ds.width > 0, ds.height > 0 {
-                            return ds
-                        }
-                        let h = availableWidth * DeviceInfo.screenHeight / DeviceInfo.screenWidth
-                        return CGSize(width: availableWidth, height: h)
-                    }()
-                    let fillSize = VideoSurfaceLayoutCalculator.filledSize(
-                        containerSize: CGSize(width: availableWidth, height: containerHeight),
-                        displaySize: displaySize
-                    )
-                    let filledWidth = fillSize.width
-                    let filledHeight = fillSize.height
-
-                    Group {
-                        if let player = playback.player {
-                            ZStack {
-                                PlayerContainerView(player: player, useAspectFit: false)
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                    .clipped()
-                                if showingPoseOverlay, let poseData = poseData, !poseData.isEmpty {
-                                    SyncedPoseOverlayView(
-                                        playback: playback,
-                                        clock: playback.overlayClock,
-                                        poses: poseData,
-                                        previewSize: fillSize,
-                                        isRecordedLive: isRecordedLive,
-                                        highlightedJoints: activeHighlightedJoints
-                                    )
-                                    .frame(width: filledWidth, height: filledHeight)
-                                    .position(x: availableWidth / 2, y: containerHeight / 2)
-                                    .allowsHitTesting(false)
-                                }
-                                if let cueOverlay {
-                                    CueOverlayView(overlay: cueOverlay)
-                                        .padding(.top, cueTopPadding)
-                                        .padding(.horizontal, 12)
-                                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                                        .transition(.opacity)
-                                }
-                            }
-                            .frame(width: availableWidth, height: containerHeight)
-                            .clipped()
-                            .cornerRadius(0)
-                        } else {
-                            Rectangle()
-                                .fill(telemetryBackground)
-                                .frame(width: availableWidth, height: containerHeight)
-                                .overlay(loadingOverlay)
-                                .cornerRadius(0)
-                        }
-                    }
-                    .accessibilityElement(children: .contain)
-                    .accessibilityIdentifier("VideoReview.VideoSurface")
+                } else if playback.playerStatus == .failed {
+                    Text("This video won't play")
+                        .font(.headline)
+                        .foregroundColor(.white)
                 } else {
-                    // Non-fullBleed: original 16:9 / scale behavior.
-                    let baseVideoHeight = availableWidth * 16 / 9
-                    let baseSize = CGSize(width: availableWidth, height: baseVideoHeight)
-                    let visibleHeight = min(videoHeight, baseVideoHeight * maxVisibleHeightRatio)
-                    let scale = max(1.0, visibleHeight / baseVideoHeight)
-                    
-                    if let player = playback.player {
-                        let videoLayer = ZStack(alignment: .topLeading) {
-                            PlayerContainerView(player: player, useAspectFit: false)
-                                .frame(width: baseSize.width, height: baseSize.height)
-                            if showingPoseOverlay, let poseData = poseData, !poseData.isEmpty {
-                                SyncedPoseOverlayView(
-                                    playback: playback,
-                                    clock: playback.overlayClock,
-                                    poses: poseData,
-                                    previewSize: baseSize,
-                                    isRecordedLive: isRecordedLive,
-                                    highlightedJoints: activeHighlightedJoints
-                                )
-                                .frame(width: baseSize.width, height: baseSize.height)
-                                .allowsHitTesting(false)
-                            }
-                        }
-                        .frame(width: baseSize.width, height: baseSize.height)
-                        .scaleEffect(scale, anchor: .top)
-                        .frame(width: availableWidth, height: visibleHeight, alignment: .top)
-                        .clipped()
-                        .cornerRadius(12)
-                        
-                        ZStack(alignment: .topLeading) {
-                            videoLayer
-                            if let cueOverlay {
-                                CueOverlayView(overlay: cueOverlay)
-                                    .padding(.top, cueTopPadding)
-                                    .padding(.horizontal, 12)
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                                    .transition(.opacity)
-                            }
-                        }
-                        .frame(width: availableWidth, height: visibleHeight)
-                        .cornerRadius(12)
-                    } else {
-                        Rectangle()
-                            .fill(telemetryBackground)
-                            .frame(width: availableWidth, height: visibleHeight)
-                            .overlay(loadingOverlay)
-                            .cornerRadius(12)
-                    }
+                    ProgressView().tint(.white)
                 }
             }
-            .frame(maxWidth: .infinity)
-            .frame(height: videoHeight)
+            .frame(width: geometry.size.width, height: geometry.size.height)
+            .clipped()
         }
-        .modifier(ConstrainedHeightModifier(height: constrainedHeight))
+        .onAppear { playback.setup() }
     }
-    
-    
-    // MARK: - Pose Overlay
-    private var poseOverlay: some View {
-        Group {
-            if showingPoseOverlay, let poseData = poseData, !poseData.isEmpty {
-                GeometryReader { geometry in
-                    SyncedPoseOverlayView(
-                        playback: playback,
-                        clock: playback.overlayClock,
-                        poses: poseData,
-                        previewSize: geometry.size,
-                        isRecordedLive: isRecordedLive,
-                        highlightedJoints: activeHighlightedJoints
-                    )
-                    .allowsHitTesting(false)
-                }
-            }
-        }
-    }
-    
-    // MARK: - Loading Overlay
-    private var loadingOverlay: some View {
-        VStack {
-            if playback.playerStatus == .failed {
-                Image(systemName: "exclamationmark.triangle")
-                    .font(.system(size: 40))
-                    .foregroundColor(.red)
-                Text("Video failed to load")
-                    .foregroundColor(.red)
-            } else {
-                ProgressView()
-                    .scaleEffect(1.5)
-                Text("Loading video...")
-                    .foregroundColor(telemetryText)
-            }
-        }
-    }
-    
-    
-    // MARK: - Computed Properties
-    private var activeHighlightedJoints: [BodyJoint: FeedbackSeverity] {
-        guard let feedback = analysisResult?.feedback else { return [:] }
-        return PoseOverlayHighlighting.activeHighlightedJoints(
-            feedback: feedback,
-            at: playback.currentTime,
-            tolerance: 0.2
-        )
-    }
-}
 
-// MARK: - Constrained Height Modifier
-private struct ConstrainedHeightModifier: ViewModifier {
-    let height: CGFloat?
-    func body(content: Content) -> some View {
-        if let h = height {
-            content.frame(height: h)
-        } else {
-            content
-        }
+    private func pictureSize(in container: CGSize) -> CGSize {
+        let video = playback.videoDisplaySize ?? CGSize(width: 9, height: 16)
+        return showsWholePicture
+            ? VideoSurfaceLayoutCalculator.fittedSize(containerSize: container, displaySize: video)
+            : VideoSurfaceLayoutCalculator.filledSize(containerSize: container, displaySize: video)
     }
 }
 
@@ -377,6 +102,13 @@ enum VideoSurfaceLayoutCalculator {
         )
     }
 
+    static func fittedSize(containerSize: CGSize, displaySize: CGSize) -> CGSize {
+        let width = max(displaySize.width, 1)
+        let height = max(displaySize.height, 1)
+        let scale = min(max(containerSize.width, 1) / width, max(containerSize.height, 1) / height)
+        return CGSize(width: width * scale, height: height * scale)
+    }
+
     static func videoGravity(useAspectFit: Bool) -> AVLayerVideoGravity {
         useAspectFit ? .resizeAspect : .resizeAspectFill
     }
@@ -415,7 +147,13 @@ final class PlaybackController: ObservableObject {
 
     /// Drives the skeleton. Only the overlay observes it.
     let overlayClock = PoseOverlayClock()
-    private(set) var playbackRate: Float = 1
+    @Published private(set) var playbackRate: Float = 1
+    /// Start again from the beginning when the video ends.
+    var loops = false
+    /// Start by itself as soon as the video is ready.
+    var playsWhenReady = false
+    /// Where a slow-motion replay stops, and the speed to go back to afterwards.
+    private var replay: (end: Double, rateAfter: Float)?
 
     private let videoURL: URL
     private let statusObserver = PlayerStatusObserver()
@@ -472,6 +210,10 @@ final class PlaybackController: ObservableObject {
                 let seconds = CMTimeGetSeconds(time)
                 if seconds.isFinite, self.isPlaying, !self.seekQueue.isSeeking {
                     self.currentTime = seconds
+                    if let replay = self.replay, seconds >= replay.end {
+                        self.pause()
+                        self.performSeek(to: replay.end)
+                    }
                 }
             }
         }
@@ -527,24 +269,56 @@ final class PlaybackController: ObservableObject {
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.isPlaying = false
-                self?.performSeek(to: 0)
+                guard let self else { return }
+                if self.loops, self.isPlaying {
+                    self.performSeek(to: 0)
+                    self.player?.play()
+                } else {
+                    self.pause()
+                    self.performSeek(to: 0)
+                }
             }
         }
     }
     
     func togglePlayPause() {
-        guard let player, playerStatus == .readyToPlay else { return }
-        if isPlaying {
-            player.pause()
-            if !seekQueue.isSeeking {
-                currentTime = seconds(of: player)
-            }
-        } else {
-            player.play()
-        }
-        isPlaying.toggle()
+        isPlaying ? pause() : play()
+    }
+
+    func play() {
+        guard let player, playerStatus == .readyToPlay, !isPlaying else { return }
+        player.play()
+        isPlaying = true
         overlayClock.refresh()
+    }
+
+    /// Also ends a slow-motion replay and brings back the speed from before it.
+    func pause() {
+        endReplay()
+        playsWhenReady = false
+        guard let player, isPlaying else { return }
+        player.pause()
+        if !seekQueue.isSeeking {
+            currentTime = seconds(of: player)
+        }
+        isPlaying = false
+        overlayClock.refresh()
+    }
+
+    /// Plays one part of the video at the given speed and holds on its last frame.
+    func playReplay(from start: Double, to end: Double, rate: Float) {
+        guard playerStatus == .readyToPlay, end > start else { return }
+        let rateAfter = replay?.rateAfter ?? playbackRate
+        performSeek(to: start)
+        setPlaybackRate(rate)
+        replay = (end, rateAfter)
+        play()
+    }
+
+    private func endReplay() {
+        guard let finished = replay else { return }
+        replay = nil
+        setPlaybackRate(finished.rateAfter)
     }
 
     /// Sets the speed used by the current and later playback, for example 0.25.
@@ -555,7 +329,7 @@ final class PlaybackController: ObservableObject {
             player?.rate = rate
         }
     }
-    
+
     func performSeek(to time: Double, precision: SeekPrecision = .exact) {
         guard player != nil else { return }
 
@@ -618,6 +392,10 @@ final class PlaybackController: ObservableObject {
                 seekWhenReady = nil
                 enqueueSeek(request)
             }
+            if playsWhenReady {
+                playsWhenReady = false
+                play()
+            }
         case .failed:
             // A failed item may never report the end of a seek.
             seekQueue = SeekQueue()
@@ -679,8 +457,8 @@ class PlayerStatusObserver: NSObject, ObservableObject {
 
 #Preview {
     VideoPlayerView(
-        videoURL: URL(fileURLWithPath: "/path/to/video.mp4"),
-        poseData: nil,
+        poseData: [],
+        isRecordedLive: false,
         playback: PlaybackController(videoURL: URL(fileURLWithPath: "/path/to/video.mp4"))
     )
 }

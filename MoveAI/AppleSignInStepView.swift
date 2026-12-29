@@ -68,7 +68,7 @@ struct AppleSignInStepView: View {
                         VStack(spacing: 10) {
                             Text(errorMessage)
                                 .font(.caption)
-                                .foregroundColor(.red)
+                                .foregroundColor(CoachTheme.Palette.danger)
                                 .multilineTextAlignment(.center)
 
                             Button("Try Again") {

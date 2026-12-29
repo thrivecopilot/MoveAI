@@ -201,7 +201,7 @@ struct MovementSelectionView: View {
             VStack(spacing: 16) {
                 Image(systemName: "exclamationmark.triangle")
                     .font(.system(size: 36))
-                    .foregroundColor(.orange)
+                    .foregroundColor(CoachTheme.Palette.muted)
 
                 Text(title)
                     .font(.headline)

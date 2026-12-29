@@ -121,7 +121,7 @@ struct ProfileView: View {
         CoachCard {
             VStack(alignment: .leading, spacing: CoachTheme.Surfaces.groupSpacing) {
                 HStack {
-                    CoachSectionHeader(icon: "heart.fill", title: "Biometrics", tint: CoachTheme.Palette.danger)
+                    CoachSectionHeader(icon: "heart.fill", title: "Biometrics", tint: CoachTheme.Palette.ink)
                     Button("Edit") {
                         CoachHaptics.selection()
                         showingEditProfile = true
@@ -383,7 +383,7 @@ private struct BiometricTile: View {
         VStack(alignment: .leading, spacing: 4) {
             CoachEyebrow(text: label)
             Text(value)
-                .font(.system(size: 16, weight: .bold, design: .rounded))
+                .font(CoachTheme.Typography.display(22))
                 .monospacedDigit()
                 .foregroundColor(.primary)
                 .lineLimit(1)

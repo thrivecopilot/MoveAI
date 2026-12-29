@@ -1,26 +1,25 @@
 Video Review Screen Requirements
 
-Desired Flow
-1. Home screen → select exercise.
-2. Sheet for camera/upload selection.
-3. Navigation link to `VideoReviewLayoutView` for:
-   - Upload existing video.
-   - Record new video.
-   - View old session.
+Flow
+1. Train: pick a movement, then record or choose a video.
+2. The clip opens in `VideoReviewLayoutView`. Old clips open from Train, Trends and History.
 
-Layout Requirements
-1. Video covers the entire screen.
-2. Playbar with timeline is always visible.
-3. Top bar with title and “X” sits just beneath the safe area.
-4. Draggable sheet handle is always visible, even fully collapsed.
+What is on the video
+1. The video covers the entire screen and stays dark in light mode.
+2. One fault and one cue at a time. The most important fault comes first.
+3. Yellow means "fix this" and nothing else: dots on the timeline, and the joint while the fault is happening.
+4. The timeline is the movement itself: hip height, or reach for strikes. Drag to scrub, tap a dot to play that rep.
+5. Right side: score, body lines, whole picture, speed.
+6. The clip starts by itself and loops, unless Reduce Motion is on or video autoplay is off.
 
-Impacted Files
-1. MoveAI/Features/Camera/CameraCaptureView.swift
-2. MoveAI/Features/Camera/VideoImportView.swift
-3. MoveAI/Features/Home/MovementMasteryHomeView.swift
-4. MoveAI/Features/Movement/MovementSelectionView.swift
-5. MoveAI/Features/Sessions/DraggableAnalysisSheet.swift
-6. MoveAI/Features/Sessions/PlaybackControlsBar.swift
-7. MoveAI/Features/Sessions/SessionHistoryView.swift
-8. MoveAI/Features/Sessions/VideoPlayerView.swift
-9. MoveAI/Features/Sessions/VideoReviewLayoutView.swift
+Details
+1. Swipe up, tap the score, or tap Details.
+2. At half height the video moves up and stays playable. "Watch rep 2" plays into the fault at quarter speed and holds.
+3. Close leaves the review from either state.
+
+Files
+1. MoveAI/Features/Sessions/VideoReviewLayoutView.swift
+2. MoveAI/Features/Sessions/ReviewDetailsView.swift
+3. MoveAI/Features/Sessions/ReviewTimeline.swift, ReviewTimelineView.swift
+4. MoveAI/Features/Sessions/VideoPlayerView.swift, SyncedPoseOverlayView.swift
+5. MoveAI/Features/Coaching/ (faults, wording, body drawing, stills)
