@@ -34,7 +34,9 @@ s=open(sys.argv[1]).read()
 a=s.index("    public static func displayAspectRatio(naturalSize:"); b=s.index("    /// Displayed width / height of the first video track")
 print("import Foundation\npublic enum VideoProcessingHelpers {\n"+s[a:b].rstrip()+"\n}")
 PY
-strip "$REPO/MoveAITests/SquatCameraNormalizationTests.swift" > "$P/Tests/MoveAITests/SquatCameraNormalizationTests.swift"
+# Linux XCTest discovery cannot invoke synchronous @MainActor test methods.
+# This pure-logic harness does not use the app's main-actor-isolated UI types.
+strip "$REPO/MoveAITests/SquatCameraNormalizationTests.swift" | sed '/^@MainActor$/d' > "$P/Tests/MoveAITests/SquatCameraNormalizationTests.swift"
 cat > "$P/Tests/MoveAITests/FixtureDirStub.swift" <<'SW'
 import Foundation
 enum MuayThaiLabeledFixtureRunner { static func testVideosDirectory() -> URL { URL(fileURLWithPath: "/TestVideos") } }

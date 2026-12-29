@@ -10,6 +10,7 @@ Models/MuayThaiTechnique.swift
 Models/PoseKeypoint.swift
 Models/VideoAnalysis.swift
 Services/AnalysisService.swift
+Services/AnalysisSummaryBuilder.swift
 Services/AnthropometryEstimator.swift
 Services/FormDeviationAnalyzer.swift
 Services/KinematicAnalyzer.swift
