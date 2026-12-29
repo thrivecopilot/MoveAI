@@ -304,6 +304,7 @@ final class StructuralUITests: XCTestCase {
             accuracy: 2,
             "The details must slide over the video without shrinking it"
         )
+        XCTAssertFalse(element(AID.VideoReview.fault).exists, "The words under the details must be hidden")
         assertExists(AID.ReviewDetails.reps, "Rep summary must be visible")
         XCTAssertTrue(app.buttons["Watch rep 2"].exists, "The open fault must offer its rep")
 
