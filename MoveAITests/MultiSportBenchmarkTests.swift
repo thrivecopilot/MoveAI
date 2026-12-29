@@ -276,7 +276,7 @@ final class MultiSportBenchmarkTests: XCTestCase {
                         if summary.totalUnits != result.reps.count {
                             reasons.append("summary totalUnits (\(summary.totalUnits)) != reps.count (\(result.reps.count))")
                         }
-                        if summary.goodUnits + summary.unitsNeedingAttention != summary.totalUnits {
+                        if summary.goodUnits + summary.unitsNeedingAttention != summary.checkedUnits {
                             reasons.append("summary parity violated: good(\(summary.goodUnits)) + attn(\(summary.unitsNeedingAttention)) != total(\(summary.totalUnits))")
                         }
                         // Score-to-summary invariant #1: never Score == 100 with unitsNeedingAttention > 0
@@ -517,7 +517,7 @@ final class MultiSportBenchmarkTests: XCTestCase {
                 if summary.unitKind != .strike {
                     reasons.append("expected strike summary unitKind, got \(summary.unitKind.rawValue)")
                 }
-                if summary.goodUnits + summary.unitsNeedingAttention != summary.totalUnits {
+                if summary.goodUnits + summary.unitsNeedingAttention != summary.checkedUnits {
                     reasons.append("summary parity violated: good(\(summary.goodUnits)) + attn(\(summary.unitsNeedingAttention)) != total(\(summary.totalUnits))")
                 }
                 if summary.warningEvents != actionableWarnings.count {
@@ -828,7 +828,7 @@ final class MultiSportBenchmarkTests: XCTestCase {
 
             // Shared score-to-summary invariant whenever summary is present
             if let summary = result.analysisSummary {
-                if summary.goodUnits + summary.unitsNeedingAttention != summary.totalUnits {
+                if summary.goodUnits + summary.unitsNeedingAttention != summary.checkedUnits {
                     reasons.append("summary parity violated: good(\(summary.goodUnits)) + attn(\(summary.unitsNeedingAttention)) != total(\(summary.totalUnits))")
                 }
                 if result.score >= 99.5 && summary.unitsNeedingAttention > 0 {

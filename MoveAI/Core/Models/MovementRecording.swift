@@ -47,6 +47,11 @@ struct AnalysisResult: Codable {
         Self.hasCriticalCaptureFailure(in: feedback) ? nil : score
     }
 
+    /// "Jab", or "Jab-Cross" for a clip that mixes strikes.
+    var detectedStrikeName: String? {
+        detectedCombination?.map(\.displayName).joined(separator: "-") ?? detectedTechnique?.displayName
+    }
+
     static func hasCriticalCaptureFailure(in feedback: [FormFeedback]) -> Bool {
         feedback.contains { item in
             guard item.severity == .critical else { return false }
@@ -64,6 +69,7 @@ struct AnalysisResult: Codable {
     let depthMetrics: [DepthAnalysis]? // Optional depth metrics for shallow rep detection
     let analysisSummary: AnalysisSummary? // Optional movement-agnostic summary for overview UI
     let detectedTechnique: MuayThaiTechnique? // Optional auto-detected Muay Thai technique (Phase 2)
+    let detectedCombination: [MuayThaiTechnique]? // The strikes of a mixed clip, such as jab and cross
     let detectionConfidence: Double? // Optional confidence for auto-detected technique (0-1)
     let cameraAngle: CameraAngle? // Optional detected camera perspective for coverage transparency
 
@@ -75,7 +81,8 @@ struct AnalysisResult: Codable {
         analysisSummary: AnalysisSummary? = nil,
         detectedTechnique: MuayThaiTechnique? = nil,
         detectionConfidence: Double? = nil,
-        cameraAngle: CameraAngle? = nil
+        cameraAngle: CameraAngle? = nil,
+        detectedCombination: [MuayThaiTechnique]? = nil
     ) {
         self.score = score
         self.feedback = feedback
@@ -86,6 +93,7 @@ struct AnalysisResult: Codable {
         self.detectedTechnique = detectedTechnique
         self.detectionConfidence = detectionConfidence
         self.cameraAngle = cameraAngle
+        self.detectedCombination = detectedCombination
     }
 }
 

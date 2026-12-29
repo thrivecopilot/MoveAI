@@ -51,8 +51,8 @@ struct Session: Identifiable, Codable {
                 return "\(movementType.displayName) - \(technique.displayName)"
             }
 
-            if let detected = analysisResult?.detectedTechnique {
-                return "\(movementType.displayName) - \(detected.displayName)"
+            if let detected = analysisResult?.detectedStrikeName {
+                return "\(movementType.displayName) - \(detected)"
             }
         }
         return movementType.displayName

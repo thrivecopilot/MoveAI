@@ -5,6 +5,8 @@ struct MuayThaiDetectionOutcome {
     let feedback: [FormFeedback]
     let blockedEntries: [MuayThaiIssueCatalogEntry]
     let attemptsWithIssues: Int
+    /// Strikes with no fault found, but where some checks could not run.
+    var attemptsNotFullyChecked = 0
 }
 
 enum MuayThaiIssueDetectors {
@@ -44,6 +46,7 @@ enum MuayThaiIssueDetectors {
 
         var feedback: [FormFeedback] = []
         var attemptsWithIssues = 0
+        var partlyCheckedTimestamps: Set<Int> = []
 
         for (attemptIndex, classifiedAttempt) in classifiedAttempts.enumerated() {
             let entries = MuayThaiIssueCatalog.entries(for: classifiedAttempt.technique)
@@ -76,6 +79,9 @@ enum MuayThaiIssueDetectors {
                 next.technique != classifiedAttempt.technique
                     && next.attempt.peakFrame - classifiedAttempt.attempt.peakFrame <= quickFollowUpFrames
             } ?? false
+            if runsIntoNextStrike, classifiedAttempt.technique == .jab {
+                partlyCheckedTimestamps.insert(Int((context.peakTime * 100).rounded()))
+            }
             for entry in activeEntries {
                 if runsIntoNextStrike, [.muayThaiJabRearHandDropping, .muayThaiJabPoorRetraction].contains(entry.issueKind) { continue }
                 guard let detection = detect(entry: entry, context: context) else { continue }
@@ -147,7 +153,8 @@ enum MuayThaiIssueDetectors {
         return MuayThaiDetectionOutcome(
             feedback: filteredFeedback.sorted { $0.timestamp < $1.timestamp },
             blockedEntries: blockedEntries,
-            attemptsWithIssues: filteredAttemptsWithIssues
+            attemptsWithIssues: filteredAttemptsWithIssues,
+            attemptsNotFullyChecked: partlyCheckedTimestamps.subtracting(survivingWarningTimestamps).count
         )
     }
 

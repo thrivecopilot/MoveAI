@@ -96,8 +96,8 @@ enum ShareVideoExporter {
     static func hudBadgeMetadata(for session: Session) -> ShareVideoHUDMetadata {
         let movementTitle: String = {
             if session.movementType == .muayThai {
-                if let technique = session.technique ?? session.analysisResult?.detectedTechnique {
-                    return "MUAY THAI · \(technique.displayName.uppercased())"
+                if let strike = session.technique?.displayName ?? session.analysisResult?.detectedStrikeName {
+                    return "MUAY THAI · \(strike.uppercased())"
                 }
                 return "MUAY THAI"
             }

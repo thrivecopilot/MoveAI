@@ -103,7 +103,7 @@ struct CoachLines: Equatable {
         .muayThaiCaptureQualityLimited: .init(
             fault: "Hard to see from here", cue: "Film with your whole body in frame", action: "Move the camera"),
         .muayThaiAnalysisCoverageLimited: .init(
-            fault: "Couldn't check everything", cue: "Film with your whole body in frame", action: "Move the camera"),
+            fault: "Couldn't check everything", cue: "No faults found, but some checks can't be done from video yet", action: "Film the next one"),
     ]
 }
 

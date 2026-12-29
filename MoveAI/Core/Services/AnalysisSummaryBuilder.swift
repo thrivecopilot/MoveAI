@@ -16,6 +16,7 @@ enum AnalysisSummaryBuilder {
         depthMetrics: [DepthAnalysis]?,
         attemptsCount: Int? = nil,
         attemptsNeedingAttention: Int? = nil,
+        attemptsNotFullyChecked: Int? = nil,
         judgeDepth: Bool = true
     ) -> AnalysisSummary? {
         switch movementType {
@@ -23,7 +24,8 @@ enum AnalysisSummaryBuilder {
             return buildStrikeSummary(
                 feedback: feedback,
                 attemptsCount: attemptsCount,
-                attemptsNeedingAttention: attemptsNeedingAttention
+                attemptsNeedingAttention: attemptsNeedingAttention,
+                attemptsNotFullyChecked: attemptsNotFullyChecked
             )
         case .running:
             return buildAttemptSummary(feedback: feedback)
@@ -142,7 +144,8 @@ enum AnalysisSummaryBuilder {
     private static func buildStrikeSummary(
         feedback: [FormFeedback],
         attemptsCount: Int?,
-        attemptsNeedingAttention: Int?
+        attemptsNeedingAttention: Int?,
+        attemptsNotFullyChecked: Int?
     ) -> AnalysisSummary? {
         let warningItems = warningFeedback(from: feedback)
 
@@ -158,13 +161,15 @@ enum AnalysisSummaryBuilder {
             return nil
         }
 
-        let goodUnits = max(0, totalUnits - unitsNeedingAttention)
+        let uncheckedUnits = min(totalUnits - unitsNeedingAttention, max(0, attemptsNotFullyChecked ?? 0))
+        let goodUnits = max(0, totalUnits - unitsNeedingAttention - uncheckedUnits)
         return AnalysisSummary(
             unitKind: .strike,
             totalUnits: totalUnits,
             goodUnits: goodUnits,
             unitsNeedingAttention: unitsNeedingAttention,
-            warningEvents: warningItems.count
+            warningEvents: warningItems.count,
+            uncheckedUnits: uncheckedUnits
         )
     }
 
