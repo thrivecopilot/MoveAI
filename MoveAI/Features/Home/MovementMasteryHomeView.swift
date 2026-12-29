@@ -199,6 +199,8 @@ struct MovementMasteryHomeView: View {
                 Text(movement.recordTitle)
                     .font(.title3.weight(.bold))
                     .foregroundColor(CoachTheme.Palette.inverse)
+                    .multilineTextAlignment(.center)
+                    .padding(.vertical, 12)
                     .frame(maxWidth: .infinity, minHeight: 64)
                     .background(Capsule().fill(CoachTheme.Palette.ink))
             }
@@ -235,6 +237,8 @@ private struct LastClipCard: View {
     let session: Session
     let sessionManager: SessionManager
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     private struct Message {
         let headline: String
         let detail: String
@@ -257,14 +261,16 @@ private struct LastClipCard: View {
     var body: some View {
         let message = message
         let date = session.timestamp.formatted(.dateTime.month(.abbreviated).day())
+        // Large text reaches further up the picture, so the dark part has to as well.
+        let isLarge = dynamicTypeSize.isAccessibilitySize
 
         ZStack(alignment: .bottomLeading) {
             ClipStillView(session: session, sessionManager: sessionManager, bodyHeight: 0.62, centerY: 0.38)
             // Text stays white on the picture in light mode too, so the picture has to be dark under it.
             LinearGradient(
                 stops: [
-                    .init(color: .black.opacity(0), location: 0.4),
-                    .init(color: .black.opacity(0.85), location: 0.74),
+                    .init(color: .black.opacity(0), location: isLarge ? 0 : 0.4),
+                    .init(color: .black.opacity(0.85), location: isLarge ? 0.36 : 0.74),
                     .init(color: .black, location: 1),
                 ],
                 startPoint: .top,
@@ -287,6 +293,8 @@ private struct LastClipCard: View {
             }
             .multilineTextAlignment(.leading)
             .padding(20)
+            // Past this size the words would cover the whole picture.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         }
         .overlay(alignment: .topTrailing) {
             if let score = session.score {
