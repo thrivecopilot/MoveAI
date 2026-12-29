@@ -56,9 +56,7 @@ struct ReviewDetailsView: View {
                         faultSection(fault)
                     }
                     if faults.isEmpty && result.reliableScore != nil {
-                        Text(FormFault.checksSummary(in: result) != nil
-                             ? "No faults found. A check that couldn't be judged isn't a pass."
-                             : FormFault.clipProblem(in: result)?.cue ?? "Nothing to fix in this clip.")
+                        Text(noFaultsText(result))
                             .font(.body)
                             .foregroundColor(CoachTheme.Palette.muted)
                             .padding(.bottom, 20)
@@ -199,6 +197,13 @@ struct ReviewDetailsView: View {
     }
 
     // MARK: - Checks
+
+    private func noFaultsText(_ result: AnalysisResult) -> String {
+        guard let checks = FormFault.checksSummary(in: result) else {
+            return FormFault.clipProblem(in: result)?.cue ?? "Nothing to fix in this clip."
+        }
+        return checks.skipped == nil ? "No faults found." : "No faults found. A check that couldn't be judged isn't a pass."
+    }
 
     /// Passed checks and checks that couldn't be judged, kept apart so that a skipped check
     /// never reads as a pass.
