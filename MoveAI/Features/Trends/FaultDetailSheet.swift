@@ -95,18 +95,9 @@ struct FaultDetailSheet: View {
         }
         .background(CoachTheme.Palette.background)
         .overlay(alignment: .topTrailing) {
-            Button { dismiss() } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundColor(CoachTheme.Palette.ink)
-                    .frame(width: 36, height: 36)
-                    .background(Circle().fill(CoachTheme.Palette.tile))
-                    .frame(width: 44, height: 44)
-            }
-            .buttonStyle(.plain)
-            .padding(.top, 20)
-            .padding(.trailing, 14)
-            .accessibilityLabel("Close")
+            CoachCloseButton { dismiss() }
+                .padding(.top, 20)
+                .padding(.trailing, 14)
         }
         .presentationDragIndicator(.visible)
         .sheet(item: $openedVideo) { page in

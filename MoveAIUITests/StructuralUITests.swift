@@ -127,33 +127,34 @@ final class StructuralUITests: XCTestCase {
     func testSessionHistoryLoaded_structure() throws {
         app = launchScenario("SessionHistory_loaded")
 
-        // Navigation title
-        XCTAssertTrue(
-            app.navigationBars["Session History"].waitForExistence(timeout: 5),
-            "Navigation bar title 'Session History' must exist"
-        )
-
-        // Filter buttons
-        for title in ["All", "Squat", "Deadlift", "Bench Press"] {
-            XCTAssertTrue(
-                app.buttons[title].exists || app.staticTexts[title].exists,
-                "Filter '\(title)' must be visible"
-            )
-        }
-
-        // Session list exists (not empty, not error)
-        assertExists(AID.SessionHistory.list, "Session list must exist for loaded state")
+        assertExists(AID.SessionHistory.list, timeout: 5, "Session list must exist for loaded state")
         assertNotExists(AID.SessionHistory.emptyState, "Empty state must NOT exist for loaded state")
         assertNotExists(AID.SessionHistory.errorState, "Error state must NOT exist for loaded state")
 
-        // Session card content — 3 sessions from fixture:
-        //   squat/92, deadlift/78, benchPress/nil("Pending")
-        XCTAssertTrue(app.staticTexts["Squat"].exists, "Squat session card must be visible")
-        XCTAssertTrue(app.staticTexts["92"].exists, "Score 92 must be visible")
-        XCTAssertTrue(app.staticTexts["Deadlift"].exists, "Deadlift session card must be visible")
-        XCTAssertTrue(app.staticTexts["78"].exists, "Score 78 must be visible")
-        XCTAssertTrue(app.staticTexts["Bench Press"].exists, "Bench Press session card must be visible")
-        XCTAssertTrue(app.staticTexts["Pending"].exists, "Pending badge for nil score must be visible")
+        // One filter for each movement that was filmed.
+        for title in ["All", "Squat", "Deadlift", "Bench Press"] {
+            assertExists("\(AID.SessionHistory.filterButton).\(title)", "Filter '\(title)' must exist")
+        }
+        assertNotExists("\(AID.SessionHistory.filterButton).Running", "Nothing was filmed for Running")
+
+        // Three clips from the fixture: squat 92, deadlift 78, bench press without a review.
+        assertCard(containing: ["Squat", "92"])
+        assertCard(containing: ["Deadlift", "78"])
+        assertCard(containing: ["Bench Press", "Not reviewed yet"])
+
+        element("\(AID.SessionHistory.filterButton).Deadlift").tap()
+        assertCard(containing: ["Deadlift", "78"])
+        XCTAssertFalse(card(containing: ["Squat", "92"]).exists, "Filtering must hide other movements")
+    }
+
+    private func card(containing texts: [String]) -> XCUIElement {
+        let parts = [NSPredicate(format: "identifier BEGINSWITH %@", AID.SessionHistory.sessionCard)]
+            + texts.map { NSPredicate(format: "label CONTAINS %@", $0) }
+        return app.buttons.matching(NSCompoundPredicate(andPredicateWithSubpredicates: parts)).firstMatch
+    }
+
+    private func assertCard(containing texts: [String], file: StaticString = #file, line: UInt = #line) {
+        XCTAssertTrue(card(containing: texts).waitForExistence(timeout: 3), "No clip with \(texts)", file: file, line: line)
     }
 
     func testSessionHistoryLoaded_a11yAudit() throws {
@@ -170,7 +171,7 @@ final class StructuralUITests: XCTestCase {
 
         // Empty state visible (check both identifier and text)
         let hasEmptyIdentifier = element(AID.SessionHistory.emptyState).waitForExistence(timeout: 3)
-        let hasEmptyText = app.staticTexts["No Sessions Yet"].waitForExistence(timeout: 3)
+        let hasEmptyText = app.staticTexts["No clips yet"].waitForExistence(timeout: 3)
         XCTAssertTrue(hasEmptyIdentifier || hasEmptyText, "Empty state must be visible")
 
         // No list
@@ -189,11 +190,11 @@ final class StructuralUITests: XCTestCase {
 
         // Error state — check identifier or text
         let hasErrorIdentifier = element(AID.SessionHistory.errorState).waitForExistence(timeout: 5)
-        let hasErrorText = app.staticTexts["Unable to Load Sessions"].waitForExistence(timeout: 5)
+        let hasErrorText = app.staticTexts["Couldn't load your clips"].waitForExistence(timeout: 5)
         XCTAssertTrue(hasErrorIdentifier || hasErrorText, "Error state must be visible")
 
         // Try Again button
-        let tryAgain = app.buttons["Try Again"]
+        let tryAgain = app.buttons["Try again"]
         XCTAssertTrue(tryAgain.waitForExistence(timeout: 3), "Try Again button must exist")
         XCTAssertTrue(tryAgain.isEnabled, "Try Again button must be enabled")
     }
@@ -211,8 +212,7 @@ final class StructuralUITests: XCTestCase {
         app = launchScenario("SessionHistory_longText")
 
         assertExists(AID.SessionHistory.list, timeout: 5, "Session list must exist for long text state")
-        XCTAssertTrue(app.staticTexts["Squat"].exists, "Squat session must be visible")
-        XCTAssertTrue(app.staticTexts["88"].exists, "Score 88 must be visible")
+        assertCard(containing: ["Squat", "88"])
     }
 
 
@@ -394,23 +394,20 @@ final class StructuralUITests: XCTestCase {
 
         assertExists(AID.MuayThai.root, timeout: 5, "Muay Thai technique selection root must exist")
 
-        let hasModePicker = element(AID.MuayThai.modePicker).exists
-            || (app.buttons["Auto Detect"].exists && app.buttons["Choose"].exists)
-        XCTAssertTrue(hasModePicker, "Muay Thai mode picker must exist")
+        assertExists(AID.MuayThai.stancePicker, "Muay Thai stance picker must exist")
+        assertExists(AID.MuayThai.continueButton, "Muay Thai done button must exist")
 
-        let hasStancePicker = element(AID.MuayThai.stancePicker).exists
-            || (app.buttons["Auto Infer"].exists && app.buttons["Orthodox"].exists && app.buttons["Southpaw"].exists)
-        XCTAssertTrue(hasStancePicker, "Muay Thai stance picker must exist")
+        let any = element("\(AID.MuayThai.techniqueRow).any")
+        XCTAssertTrue(any.waitForExistence(timeout: 3), "Leaving the strike to the app must be offered first")
+        XCTAssertTrue(any.isSelected, "Leaving the strike to the app must be the default")
 
-        assertExists(AID.MuayThai.continueButton, "Muay Thai continue button must exist")
-
-        let chooseSegment = app.buttons["Choose"]
-        XCTAssertTrue(chooseSegment.waitForExistence(timeout: 3), "Choose segment must exist")
-        chooseSegment.tap()
-
-        assertExists("\(AID.MuayThai.techniqueRow).jab", timeout: 3, "Jab technique row must appear in Choose mode")
-        assertExists("\(AID.MuayThai.techniqueRow).cross", "Cross technique row must appear in Choose mode")
-        assertExists("\(AID.MuayThai.techniqueRow).roundhouse_kick", "Roundhouse kick technique row must appear in Choose mode")
+        let jab = element("\(AID.MuayThai.techniqueRow).jab")
+        XCTAssertTrue(jab.exists, "Jab must be listed")
+        assertExists("\(AID.MuayThai.techniqueRow).cross", "Cross must be listed")
+        assertExists("\(AID.MuayThai.techniqueRow).roundhouse_kick", "Roundhouse kick must be listed")
+        jab.tap()
+        XCTAssertTrue(jab.isSelected, "Tapping a strike must select it")
+        XCTAssertFalse(any.isSelected, "Only one strike can be selected")
     }
 
     // =========================================================================
@@ -421,7 +418,7 @@ final class StructuralUITests: XCTestCase {
         app = launchScenario("Onboarding_welcome")
 
         let welcomeById = element(AID.Onboarding.welcome)
-        let welcomeHeadline = app.staticTexts["Welcome to MoveAI"]
+        let welcomeHeadline = app.staticTexts["Film a set. Fix one thing."]
         XCTAssertTrue(welcomeById.waitForExistence(timeout: 5) || welcomeHeadline.waitForExistence(timeout: 5), "Onboarding welcome step must exist")
         XCTAssertTrue(welcomeHeadline.exists, "Welcome headline must be visible")
     }
@@ -450,7 +447,7 @@ final class StructuralUITests: XCTestCase {
 
         let processingView = element("VideoImport.ProcessingView")
         XCTAssertTrue(processingView.waitForExistence(timeout: 5), "Processing view must exist")
-        XCTAssertTrue(app.staticTexts["Extracting Frames"].exists, "Processing title must be visible")
+        XCTAssertTrue(app.staticTexts["Following your movement"].exists, "Processing title must be visible")
 
         let canvas = element("VideoImport.BackgroundCanvas")
         XCTAssertTrue(canvas.waitForExistence(timeout: 3), "Background canvas must exist")

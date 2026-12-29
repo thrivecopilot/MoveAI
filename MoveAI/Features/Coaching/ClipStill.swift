@@ -15,7 +15,8 @@ enum ClipStillLoader {
     private final class Box { let picture: ClipStillPicture; init(_ picture: ClipStillPicture) { self.picture = picture } }
     private static let cache: NSCache<NSString, Box> = {
         let cache = NSCache<NSString, Box>()
-        cache.countLimit = 12
+        // About 25 stills. Enough for the clips on screen and a few around them.
+        cache.totalCostLimit = 120_000_000
         return cache
     }()
 
@@ -61,7 +62,7 @@ enum ClipStillLoader {
             mark: moment.map { FaultMark(moment: $0, nearSide: plan.nearSide) },
             isRecordedLive: isRecordedLive
         )
-        cache.setObject(Box(picture), forKey: key)
+        cache.setObject(Box(picture), forKey: key, cost: frame.image.bytesPerRow * frame.image.height)
         return picture
     }
 }

@@ -28,7 +28,7 @@ struct OnboardingFlowView: View {
                             .animation(CoachTheme.Motion.standard, value: currentStep)
                     }
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 20)
                 .padding(.top, 14)
                 .accessibilityIdentifier(AccessibilityID.Onboarding.progress)
 
@@ -88,5 +88,4 @@ struct OnboardingFlowView: View {
         hasHealthPermissions: .constant(false)
     )
     .environmentObject(AppleAuthManager())
-    .preferredColorScheme(.dark)
 }

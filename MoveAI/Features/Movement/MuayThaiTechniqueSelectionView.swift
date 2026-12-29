@@ -1,10 +1,10 @@
 import SwiftUI
 
+/// Which strike is being filmed, and in which stance. Both can be left to the app.
 struct MuayThaiTechniqueSelectionView: View {
     let onConfirm: (MuayThaiTechnique?, FightStance?) -> Void
 
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var colorScheme
     @State private var selectedTechnique: MuayThaiTechnique
     @State private var selectedStance: FightStance
     @State private var useAutoDetect: Bool
@@ -18,184 +18,117 @@ struct MuayThaiTechniqueSelectionView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: CoachTheme.Surfaces.groupSpacing) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Technique")
-                        .font(CoachTheme.Typography.subtitle)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 28) {
+                CoachHeadline(text: "What are you throwing?", size: 48)
+                    .padding(.trailing, 40)
 
-                    Picker("Technique Mode", selection: $useAutoDetect) {
-                        Text("Auto Detect").tag(true)
-                        Text("Choose").tag(false)
-                    }
-                    .pickerStyle(.segmented)
-                    .accessibilityElement(children: .contain)
-                    .accessibilityIdentifier(AccessibilityID.MuayThai.modePicker)
-
-                    Text(useAutoDetect
-                        ? "We'll detect the primary movement from this clip before analysis."
-                        : "Choose the movement you're training for targeted feedback.")
-                        .font(CoachTheme.Typography.meta)
-                        .foregroundColor(.secondary)
-                }
-                .padding(.horizontal, CoachTheme.Surfaces.screenHorizontalPadding)
-
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 12) {
                     Text("Stance")
-                        .font(CoachTheme.Typography.subtitle)
-                    Picker("Stance", selection: $selectedStance) {
-                        Text("Auto Infer").tag(FightStance.unknown)
-                        Text(FightStance.orthodox.displayName).tag(FightStance.orthodox)
-                        Text(FightStance.southpaw.displayName).tag(FightStance.southpaw)
-                    }
-                    .pickerStyle(.segmented)
+                        .font(.headline)
+                        .foregroundColor(CoachTheme.Palette.ink)
+                    CoachChoice(
+                        options: [
+                            (.unknown, "Either"),
+                            (.orthodox, FightStance.orthodox.displayName),
+                            (.southpaw, FightStance.southpaw.displayName),
+                        ],
+                        selection: $selectedStance
+                    )
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier(AccessibilityID.MuayThai.stancePicker)
-
-                    Text("Orthodox leads with the left foot, southpaw with the right. Auto Infer reads it from your clip.")
-                        .font(CoachTheme.Typography.meta)
-                        .foregroundColor(.secondary)
+                    Text(stanceNote)
+                        .font(.subheadline)
+                        .foregroundColor(CoachTheme.Palette.muted)
                 }
-                .padding(.horizontal, CoachTheme.Surfaces.screenHorizontalPadding)
 
-                ScrollView {
-                    if useAutoDetect {
-                        autoDetectCard
-                            .padding(.horizontal, CoachTheme.Surfaces.screenHorizontalPadding)
-                    } else {
-                        VStack(spacing: 10) {
-                            ForEach(MuayThaiTechnique.allCases) { technique in
-                                techniqueRow(technique)
-                            }
+                VStack(spacing: 0) {
+                    row(
+                        title: "Any strike",
+                        detail: "The app finds it. Works best with one kind of strike in a clip.",
+                        isSelected: useAutoDetect
+                    ) {
+                        useAutoDetect = true
+                    }
+                    .accessibilityIdentifier("\(AccessibilityID.MuayThai.techniqueRow).any")
+
+                    ForEach(MuayThaiTechnique.allCases) { technique in
+                        row(
+                            title: technique.displayName,
+                            // Not every strike is checked equally well, and that should be clear before filming.
+                            detail: technique.analysisDepth == .early ? "New, so it checks less" : nil,
+                            isSelected: !useAutoDetect && selectedTechnique == technique
+                        ) {
+                            useAutoDetect = false
+                            selectedTechnique = technique
                         }
-                        .padding(.horizontal, CoachTheme.Surfaces.screenHorizontalPadding)
+                        .accessibilityIdentifier("\(AccessibilityID.MuayThai.techniqueRow).\(technique.rawValue)")
                     }
                 }
-
-                Button {
-                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                    let stance: FightStance? = selectedStance == .unknown ? nil : selectedStance
-                    let technique: MuayThaiTechnique? = useAutoDetect ? nil : selectedTechnique
-                    MuayThaiSelectionMemory(
-                        useAutoDetect: useAutoDetect,
-                        technique: selectedTechnique,
-                        stance: selectedStance
-                    ).save()
-                    onConfirm(technique, stance)
-                } label: {
-                    Text(useAutoDetect ? "Continue with Auto Detect" : "Continue with \(selectedTechnique.displayName)")
-                        .font(CoachTheme.Typography.subtitle)
-                        .frame(maxWidth: .infinity)
-                        .padding()
-                        .background(CoachTheme.Palette.accent)
-                        .foregroundColor(CoachTheme.Palette.inverse)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 28)
+            .padding(.bottom, 20)
+        }
+        .safeAreaInset(edge: .bottom) {
+            Button("Done", action: confirm)
+                .buttonStyle(CoachPrimaryButtonStyle())
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+                .background(CoachTheme.Palette.background)
                 .accessibilityIdentifier(AccessibilityID.MuayThai.continueButton)
-                .padding(.horizontal, CoachTheme.Surfaces.screenHorizontalPadding)
-                .padding(.bottom, 8)
-            }
-            .padding(.top, 12)
-            .navigationTitle("Muay Thai")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Cancel") {
-                        dismiss()
-                    }
-                }
-            }
-            .coachScreenContainer()
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier(AccessibilityID.MuayThai.root)
+        }
+        .overlay(alignment: .topTrailing) {
+            CoachCloseButton { dismiss() }
+                .padding(.top, 20)
+                .padding(.trailing, 14)
+        }
+        .coachScreenContainer()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(AccessibilityID.MuayThai.root)
+    }
+
+    private var stanceNote: String {
+        switch selectedStance {
+        case .unknown: return "The app reads it from your clip."
+        case .orthodox: return "Left foot in front."
+        case .southpaw: return "Right foot in front."
         }
     }
 
-    private var autoDetectCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Image(systemName: "wand.and.stars")
-                    .foregroundColor(CoachTheme.Palette.accentForeground(for: colorScheme))
-                Text("Auto Detect enabled")
-                    .font(CoachTheme.Typography.subtitle)
-            }
-            Text(MuayThaiTechnique.autoDetectCaptureTip)
-                .font(.subheadline)
-                .foregroundColor(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(CoachTheme.Palette.surfaceFill(for: colorScheme))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(CoachTheme.Palette.stroke(for: colorScheme), lineWidth: 1)
-        )
-    }
-
-    private func techniqueRow(_ technique: MuayThaiTechnique) -> some View {
-        let isSelected = selectedTechnique == technique
-        return Button {
-            selectedTechnique = technique
+    private func row(
+        title: String,
+        detail: String?,
+        isSelected: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button {
+            CoachHaptics.selection()
+            action()
         } label: {
-            HStack(spacing: 12) {
-                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                    .foregroundColor(isSelected ? CoachTheme.Palette.accent : .secondary)
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(technique.displayName)
-                        .font(CoachTheme.Typography.subtitle)
-                        .foregroundColor(.primary)
-                    Text(technique.category.displayName)
-                        .font(CoachTheme.Typography.meta)
-                        .foregroundColor(.secondary)
-                }
-
-                Spacer(minLength: 0)
-
-                coverageBadge(for: technique)
+            CoachRow(title: title, detail: detail) {
+                Image(systemName: "checkmark")
+                    .font(.headline)
+                    .foregroundColor(CoachTheme.Palette.ink)
+                    .opacity(isSelected ? 1 : 0)
+                    .accessibilityHidden(true)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(CoachTheme.Palette.surfaceFill(for: colorScheme))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(
-                        isSelected ? CoachTheme.Palette.accent.opacity(0.7) : CoachTheme.Palette.stroke(for: colorScheme),
-                        lineWidth: 1
-                    )
-            )
         }
         .buttonStyle(.plain)
-        .accessibilityIdentifier("\(AccessibilityID.MuayThai.techniqueRow).\(technique.rawValue)")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
-    /// Sets expectations before recording: not every technique has equally deep checks.
-    private func coverageBadge(for technique: MuayThaiTechnique) -> some View {
-        let (label, color): (String, Color) = {
-            switch technique.analysisDepth {
-            case .validated:
-                return ("Full analysis", CoachTheme.Palette.accentForeground(for: colorScheme))
-            case .early:
-                return ("Early checks", CoachTheme.Palette.warning)
-            }
-        }()
-
-        return Text(label)
-            .font(.caption2.weight(.semibold))
-            .foregroundColor(color)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(
-                Capsule().fill(color.opacity(0.14))
-            )
+    private func confirm() {
+        CoachHaptics.impact(.medium)
+        MuayThaiSelectionMemory(
+            useAutoDetect: useAutoDetect,
+            technique: selectedTechnique,
+            stance: selectedStance
+        ).save()
+        onConfirm(
+            useAutoDetect ? nil : selectedTechnique,
+            selectedStance == .unknown ? nil : selectedStance
+        )
     }
 }
 

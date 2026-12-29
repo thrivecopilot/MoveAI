@@ -85,7 +85,6 @@ enum AID {
     // MARK: - Muay Thai Technique Selection
     enum MuayThai {
         static let root = "MuayThai.TechniqueSelection"
-        static let modePicker = "MuayThai.ModePicker"
         static let stancePicker = "MuayThai.StancePicker"
         static let continueButton = "MuayThai.ContinueButton"
         static let techniqueRow = "MuayThai.TechniqueRow"

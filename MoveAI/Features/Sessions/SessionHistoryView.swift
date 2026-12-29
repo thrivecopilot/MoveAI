@@ -7,8 +7,8 @@
 //
 
 import SwiftUI
-import AVFoundation
 
+/// Every clip, newest first.
 struct SessionHistoryView: View {
     @ObservedObject var sessionManager: SessionManager
     @State private var selectedMovement: MovementType?
@@ -40,45 +40,28 @@ struct SessionHistoryView: View {
     }
 
     private var content: some View {
-        VStack(spacing: CoachTheme.Surfaces.groupSpacing) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    FilterButton(
-                        title: "All",
-                        isSelected: selectedMovement == nil,
-                        action: {
-                            CoachHaptics.selection()
-                            selectedMovement = nil
-                        }
-                    )
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                WordSwitcher(options: filterOptions, selection: $selectedMovement)
+                    .padding(.bottom, 16)
 
-                    ForEach(orderedFilterMovements) { movement in
-                        FilterButton(
-                            title: movement.displayName,
-                            isSelected: selectedMovement == movement,
-                            action: {
-                                CoachHaptics.selection()
-                                selectedMovement = movement
-                            }
-                        )
+                Group {
+                    if let errorMessage {
+                        errorState(errorMessage)
+                    } else if filteredSessions.isEmpty {
+                        emptyState
+                    } else {
+                        list
                     }
                 }
-                .padding(.horizontal, CoachTheme.Surfaces.screenHorizontalPadding)
+                .padding(.horizontal, 20)
             }
             .padding(.top, 8)
-
-            if let errorMessage = errorMessage {
-                errorStateView(errorMessage)
-            } else if filteredSessions.isEmpty {
-                emptyStateView
-            } else {
-                sessionsList
-            }
+            .padding(.bottom, 28)
         }
-        .navigationTitle("Session History")
-        .navigationBarTitleDisplayMode(.large)
-        .coachNavigationChrome()
+        .toolbar(.hidden, for: .navigationBar)
         .coachScreenContainer()
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AccessibilityID.SessionHistory.root)
         .alert(
             "Storage problem",
@@ -91,86 +74,15 @@ struct SessionHistoryView: View {
         } message: {
             Text(sessionManager.lastStorageError ?? "")
         }
-    }
-
-    private var orderedFilterMovements: [MovementType] {
-        let active: [MovementType] = [.squat, .muayThai, .running]
-        let remaining = MovementType.allCases.filter { !active.contains($0) }
-        return active + remaining
-    }
-
-    private var filteredSessions: [Session] {
-        if let selectedMovement = selectedMovement {
-            return sessionManager.sessionsForMovement(selectedMovement)
-        } else {
-            return sessionManager.sessions.sorted { $0.timestamp > $1.timestamp }
-        }
-    }
-
-    private var emptyStateView: some View {
-        VStack(spacing: CoachTheme.Surfaces.sectionSpacing) {
-            Spacer()
-
-            CoachCard {
-                VStack(spacing: 14) {
-                    Image(systemName: "video.slash")
-                        .font(.system(size: 40, weight: .semibold))
-                        .foregroundColor(.secondary)
-
-                    Text("No Sessions Yet")
-                        .font(CoachTheme.Typography.title)
-
-                    Text("Record or choose a clip in Train to get started.")
-                        .font(CoachTheme.Typography.body)
-                        .foregroundColor(.secondary)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 8)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
-            }
-            .padding(.horizontal, CoachTheme.Surfaces.screenHorizontalPadding)
-
-            Spacer()
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(AccessibilityID.SessionHistory.emptyState)
-    }
-
-    private var sessionsList: some View {
-        ScrollView {
-            LazyVStack(spacing: 10) {
-                Text("")
-                    .frame(height: 0)
-                    .accessibilityHidden(false)
-                    .accessibilityIdentifier(AccessibilityID.SessionHistory.list)
-
-                ForEach(filteredSessions) { session in
-                    NavigationLink(destination: SessionDetailView(session: session, sessionManager: sessionManager, onExit: nil)) {
-                        SessionCard(session: session, notesLineLimit: notesLineLimit)
-                    }
-                    .buttonStyle(.plain)
-                    .contextMenu {
-                        Button(role: .destructive) {
-                            sessionPendingDeletion = session
-                        } label: {
-                            Label("Delete Session", systemImage: "trash")
-                        }
-                    }
-                }
-            }
-            .padding(.horizontal, CoachTheme.Surfaces.screenHorizontalPadding)
-            .padding(.vertical, CoachTheme.Surfaces.rowVerticalPadding)
-        }
         .confirmationDialog(
-            "Delete this session?",
+            "Delete this clip?",
             isPresented: Binding(
                 get: { sessionPendingDeletion != nil },
                 set: { if !$0 { sessionPendingDeletion = nil } }
             ),
             titleVisibility: .visible
         ) {
-            Button("Delete Session", role: .destructive) {
+            Button("Delete Clip", role: .destructive) {
                 if let session = sessionPendingDeletion {
                     sessionManager.deleteSession(session)
                     sessionPendingDeletion = nil
@@ -181,144 +93,174 @@ struct SessionHistoryView: View {
                 sessionPendingDeletion = nil
             }
         } message: {
-            Text("This permanently deletes the video and form analysis from this device.")
+            Text("This permanently deletes the video and what was found in it from this phone.")
         }
     }
 
-    private func errorStateView(_ message: String) -> some View {
-        VStack(spacing: CoachTheme.Surfaces.sectionSpacing) {
-            Spacer()
+    // MARK: - Filter
 
-            CoachCard {
-                VStack(spacing: CoachTheme.Surfaces.groupSpacing) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.system(size: 42))
-                        .foregroundColor(CoachTheme.Palette.warning)
+    /// Everything, then each movement there is a clip of.
+    private var filterOptions: [WordSwitcher<MovementType?>.Option] {
+        let filmed = Set(sessionManager.sessions.map(\.movementType))
+        let others = MovementType.allCases.filter { !MovementType.reviewable.contains($0) }
+        let movements = (MovementType.reviewable + others).filter { filmed.contains($0) || $0 == selectedMovement }
+        return [.init(value: nil, title: "All", identifier: "\(AccessibilityID.SessionHistory.filterButton).All")]
+            + movements.map {
+                .init(
+                    value: $0,
+                    title: $0.displayName,
+                    identifier: "\(AccessibilityID.SessionHistory.filterButton).\($0.displayName)"
+                )
+            }
+    }
 
-                    Text("Unable to Load Sessions")
-                        .font(CoachTheme.Typography.title)
+    private var filteredSessions: [Session] {
+        sessionManager.sessions
+            .filter { selectedMovement == nil || $0.movementType == selectedMovement }
+            .sorted { $0.timestamp > $1.timestamp }
+    }
 
-                    Text(message)
-                        .font(CoachTheme.Typography.body)
-                        .foregroundColor(.secondary)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal)
+    private struct Month: Identifiable {
+        let start: Date
+        let sessions: [Session]
+        var id: Date { start }
+    }
 
-                    Button("Try Again") {
-                        // Retry callback placeholder
+    private var months: [Month] {
+        let calendar = Calendar.current
+        return Dictionary(grouping: filteredSessions) { session in
+            calendar.dateInterval(of: .month, for: session.timestamp)?.start ?? session.timestamp
+        }
+        .map { Month(start: $0.key, sessions: $0.value) }
+        .sorted { $0.start > $1.start }
+    }
+
+    private func title(of month: Month) -> String {
+        Calendar.current.isDate(month.start, equalTo: Date(), toGranularity: .year)
+            ? month.start.formatted(.dateTime.month(.wide))
+            : month.start.formatted(.dateTime.month(.wide).year())
+    }
+
+    // MARK: - Clips
+
+    private var list: some View {
+        // Lazy, because every row loads a picture from its video.
+        LazyVStack(alignment: .leading, spacing: 0) {
+            ForEach(months) { month in
+                Text(title(of: month))
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundColor(CoachTheme.Palette.muted)
+                    .padding(.top, month.id == months.first?.id ? 0 : 20)
+                    .padding(.bottom, 10)
+                    .accessibilityAddTraits(.isHeader)
+
+                ForEach(month.sessions) { session in
+                    NavigationLink {
+                        SessionDetailView(session: session, sessionManager: sessionManager, onExit: nil)
+                    } label: {
+                        SessionCard(session: session, sessionManager: sessionManager, notesLineLimit: notesLineLimit)
                     }
-                    .buttonStyle(CoachPrimaryButtonStyle())
-                    .accessibilityIdentifier(AccessibilityID.SessionHistory.tryAgainButton)
+                    .buttonStyle(.plain)
+                    .contextMenu {
+                        Button(role: .destructive) {
+                            sessionPendingDeletion = session
+                        } label: {
+                            Label("Delete Clip", systemImage: "trash")
+                        }
+                    }
+                    .accessibilityIdentifier("\(AccessibilityID.SessionHistory.sessionCard).\(session.id.uuidString)")
                 }
             }
-            .padding(.horizontal, CoachTheme.Surfaces.screenHorizontalPadding)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(AccessibilityID.SessionHistory.list)
+    }
 
-            Spacer()
+    // MARK: - Nothing to show
+
+    private var emptyState: some View {
+        CoachHeadline(
+            text: "No clips yet",
+            detail: "Record or choose one in Train and it will show up here.",
+            size: 48
+        )
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(AccessibilityID.SessionHistory.emptyState)
+    }
+
+    private func errorState(_ message: String) -> some View {
+        VStack(alignment: .leading, spacing: 24) {
+            CoachHeadline(text: "Couldn't load your clips", detail: message, size: 48)
+            Button("Try again") {
+                // Retry callback placeholder
+            }
+            .buttonStyle(CoachPrimaryButtonStyle())
+            .accessibilityIdentifier(AccessibilityID.SessionHistory.tryAgainButton)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AccessibilityID.SessionHistory.errorState)
     }
 }
 
-struct FilterButton: View {
-    @Environment(\.colorScheme) private var colorScheme
-
-    let title: String
-    let isSelected: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            CoachChip(
-                title: title,
-                tint: isSelected ? CoachTheme.Palette.accentForeground(for: colorScheme) : .secondary
-            )
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("\(AccessibilityID.SessionHistory.filterButton).\(title)")
-    }
-}
-
+/// One clip in the list: its picture, what stood out, and the score.
 struct SessionCard: View {
-    @Environment(\.colorScheme) private var colorScheme
-
     let session: Session
+    let sessionManager: SessionManager
     let notesLineLimit: Int?
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var headline: String {
+        guard let result = session.analysisResult else { return "Not reviewed yet" }
+        if let fault = FormFault.all(in: result).first { return fault.lines.fault }
+        return FormFault.clipProblem(in: result)?.fault ?? "Looked good"
+    }
+
     var body: some View {
-        HStack(spacing: 14) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(CoachTheme.Palette.secondarySurface(for: colorScheme))
-                    .frame(width: 44, height: 44)
+        HStack(alignment: .center, spacing: 14) {
+            ClipStillView(session: session, sessionManager: sessionManager, bodyHeight: 0.8, lineWidth: 1.8)
+                .frame(width: 78, height: 104)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
 
-                Image(systemName: session.movementType.icon)
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundColor(CoachTheme.Palette.accentForeground(for: colorScheme))
-            }
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(session.displayName)
-                    .font(CoachTheme.Typography.subtitle)
-                    .foregroundColor(.primary)
-
-                Text(session.formattedDate)
-                    .font(CoachTheme.Typography.meta)
-                    .foregroundColor(.secondary)
-
+            VStack(alignment: .leading, spacing: 4) {
+                Text(headline)
+                    .coachDisplay(24, relativeTo: .title2)
+                    .foregroundColor(CoachTheme.Palette.ink)
+                Text("\(session.displayName.replacingOccurrences(of: " - ", with: ", ")), \(date)")
+                    .font(.subheadline)
+                    .foregroundColor(CoachTheme.Palette.muted)
                 if let notes = session.notes, !notes.isEmpty {
                     Text(notes)
-                        .font(CoachTheme.Typography.meta)
-                        .foregroundColor(.secondary)
+                        .font(.subheadline)
+                        .foregroundColor(CoachTheme.Palette.muted)
                         .lineLimit(notesLineLimit)
                 }
+                if dynamicTypeSize.isAccessibilitySize { score }
             }
+            .multilineTextAlignment(.leading)
 
-            Spacer()
-
-            if let score = session.score {
-                VStack(spacing: 2) {
-                    Text("\(Int(score.rounded()))")
-                        .font(CoachTheme.Typography.display(26))
-                        .monospacedDigit()
-                        .foregroundColor(CoachTheme.Palette.scoreColor(score))
-
-                    CoachEyebrow(text: "Score")
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .background(CoachTheme.Palette.secondarySurface(for: colorScheme))
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            } else {
-                VStack(spacing: 2) {
-                    Image(systemName: "clock")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundColor(CoachTheme.Palette.warning)
-
-                    Text("Pending")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundColor(.secondary)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .background(CoachTheme.Palette.secondarySurface(for: colorScheme))
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            }
-
-            Image(systemName: "chevron.right")
-                .font(.caption.weight(.semibold))
-                .foregroundColor(.secondary.opacity(0.7))
+            Spacer(minLength: 4)
+            if !dynamicTypeSize.isAccessibilitySize { score }
         }
-        .padding(CoachTheme.Surfaces.cardPadding)
-        .background(
-            RoundedRectangle(cornerRadius: CoachTheme.Corners.card, style: .continuous)
-                .fill(CoachTheme.Palette.surfaceFill(for: colorScheme))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: CoachTheme.Corners.card, style: .continuous)
-                .stroke(CoachTheme.Palette.stroke(for: colorScheme), lineWidth: 1)
-        )
-        .accessibilityIdentifier("\(AccessibilityID.SessionHistory.sessionCard).\(session.id.uuidString)")
+        .padding(.vertical, 8)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Opens the clip")
+    }
+
+    private var date: String {
+        session.timestamp.formatted(.dateTime.month(.abbreviated).day())
+    }
+
+    @ViewBuilder
+    private var score: some View {
+        if let score = session.score {
+            Text("\(Int(score.rounded()))")
+                .coachDisplay(34)
+                .monospacedDigit()
+                .foregroundColor(CoachTheme.Palette.ink)
+                .accessibilityLabel("Score \(Int(score.rounded()))")
+        }
     }
 }
 
@@ -340,7 +282,6 @@ struct SessionDetailView: View {
 #Preview {
     SessionHistoryView(sessionManager: SessionManager())
         .environmentObject(TabBarVisibility())
-        .preferredColorScheme(.dark)
 }
 
 #if DEBUG
@@ -351,6 +292,5 @@ struct SessionDetailView: View {
         onExit: nil
     )
     .environmentObject(TabBarVisibility())
-    .preferredColorScheme(.dark)
 }
 #endif
