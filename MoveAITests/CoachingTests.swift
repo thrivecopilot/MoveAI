@@ -94,6 +94,32 @@ final class CoachingTests: XCTestCase {
         }
     }
 
+    func testSkippedJabChecksDoNotCountAsClean() {
+        func jabs(_ feedback: [FormFeedback], unchecked: Int, daysAgo: Double) -> Session {
+            let summary = AnalysisSummary(
+                unitKind: .strike, totalUnits: 10, goodUnits: 10 - unchecked, unitsNeedingAttention: 0,
+                warningEvents: feedback.count, uncheckedUnits: unchecked)
+            return Session(
+                movementType: .muayThai,
+                videoURL: URL(fileURLWithPath: "/dev/null"),
+                timestamp: Date(timeIntervalSince1970: 1_760_000_000 - daysAgo * 86_400),
+                analysisResult: AnalysisResult(score: 90, feedback: feedback, analysisSummary: summary))
+        }
+        let quick = jabs([], unchecked: 9, daysAgo: 0)
+        let clean = jabs([], unchecked: 0, daysAgo: 1)
+        let slow = jabs([item(.muayThaiJabPoorRetraction, at: 1)], unchecked: 0, daysAgo: 2)
+        let kind = MovementIssueKind.muayThaiJabPoorRetraction
+
+        XCTAssertEqual(
+            IssueCoverage.observableSessions(for: kind, in: [quick, clean, slow]).map(\.id), [clean.id, slow.id])
+        let row = ProgressStory.build(sessions: [quick, clean, slow], movement: .muayThai).faults.first { $0.kind == kind }
+        XCTAssertEqual(row?.status, .fixed(cleanSessions: 1))
+
+        let slowAndQuick = jabs([item(kind, at: 1)], unchecked: 4, daysAgo: 0)
+        XCTAssertEqual(
+            IssueCoverage.observableSessions(for: kind, in: [slowAndQuick]).count, 1, "A fault that was seen always counts")
+    }
+
     // MARK: - Timeline
 
     func testClockRepTimesStartAtTheFirstPose() throws {

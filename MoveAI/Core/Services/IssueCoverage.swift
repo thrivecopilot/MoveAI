@@ -1,7 +1,7 @@
 import Foundation
 
-/// What a clip's camera angle allowed the analyzer to judge. Mirrors the view gating in
-/// `SquatAnalyzer.generateFeedback`: an issue missing from a clip that could not show it
+/// What a clip allowed the analyzer to judge. Mirrors the view gating in
+/// `SquatAnalyzer.generateFeedback` and the checks skipped in `MuayThaiIssueDetectors`: an issue missing from a clip that could not show it
 /// is unknown, not fixed.
 enum IssueCoverage {
     /// Whether the score includes squat depth. Always true for other movements.
@@ -16,6 +16,11 @@ enum IssueCoverage {
         movement: MovementType
     ) -> Bool {
         guard result.reliableScore != nil else { return false }
+        if [.muayThaiJabRearHandDropping, .muayThaiJabPoorRetraction].contains(kind),
+           (result.analysisSummary?.uncheckedUnits ?? 0) > 0 {
+            // These two are skipped on a jab that runs straight into a cross.
+            return false
+        }
         guard movement == .squat else { return true }
         if result.feedback.contains(where: { $0.issueKind == .squatCameraAngleLimited }) {
             return false
