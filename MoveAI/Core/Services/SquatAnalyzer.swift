@@ -214,6 +214,7 @@ struct SquatAnalyzer {
         var formDeviations: [FormDeviationAnalyzer.FormDeviation] = []
 
         let sideViewEligible = camera.angle == .side
+        var leanReps: Set<Int> = []
 
         if sideViewEligible {
         
@@ -261,6 +262,7 @@ struct SquatAnalyzer {
                     repStartHeight: repStartHeight,
                     repBottomHeight: repBottomHeight
                 ) {
+                    leanReps.insert(rep.repNumber)
                     print("  ✅ Observed kinematics computed: \(observedKinematics.torsoAngles.count) frames")
                     if let avgTorso = observedKinematics.torsoAngles.isEmpty ? nil : observedKinematics.torsoAngles.reduce(0, +) / Double(observedKinematics.torsoAngles.count),
                        let maxTorso = observedKinematics.torsoAngles.max(),
@@ -385,6 +387,7 @@ struct SquatAnalyzer {
         // Generate feedback (using relative timestamps from start of recording)
         // Use the first pose timestamp (not first *valid* pose) to avoid shifting time when frames are filtered.
         let startTime = poseHistory.first?.timestamp ?? Date()
+        var kneesJudged: Set<Int> = []
         var feedback = generateFeedback(
             poses: validPoses,
             smoothedHeights: smoothedHeights,
@@ -397,7 +400,8 @@ struct SquatAnalyzer {
             startTime: startTime,
             camera: camera,
             segmentLengths: segmentLengths,
-            formDeviations: formDeviations
+            formDeviations: formDeviations,
+            onKneesJudged: { kneesJudged.insert($0) }
         )
 
         if let quality = captureQualityFeedback(poses: poseHistory, reps: reps, cameraAngle: cameraAngle) {
@@ -455,12 +459,57 @@ struct SquatAnalyzer {
             overallScore: score,
             feedback: feedback,
             cameraAngle: cameraAngle,
-            depthJudged: depthJudged
+            depthJudged: depthJudged,
+            checks: formChecks(
+                feedback: feedback, reps: reps, poses: validPoses, cameraAngle: cameraAngle,
+                depthReps: Set((depthMetricsWithReps.isEmpty ? depthMetrics : depthMetricsWithReps).compactMap(\.repNumber)),
+                depthJudged: depthJudged, kneesJudged: kneesJudged, leanReps: leanReps
+            )
         )
         
         return .success(result)
     }
     
+    // MARK: - Checks
+
+    /// Which checks this set passed, and which it could not show. A check passes when most
+    /// reps could be judged and none had the fault.
+    static func formChecks(
+        feedback: [FormFeedback], reps: [SquatRep], poses: [PoseDetectionResult], cameraAngle: CameraAngle,
+        depthReps: Set<Int>, depthJudged: Bool, kneesJudged: Set<Int>, leanReps: Set<Int>
+    ) -> FormChecks {
+        guard !reps.isEmpty else { return FormChecks() }
+        let angleLimited = feedback.contains { $0.issueKind == .squatCameraAngleLimited }
+        let faults = Set(feedback.filter { $0.severity == .warning || $0.severity == .critical }.compactMap(\.issueKind))
+        func most(_ judged: Int) -> Bool { Double(judged) >= 0.6 * Double(reps.count) }
+
+        let seesDepth = !angleLimited && depthJudged && cameraAngle != .front
+        // The lean measurement also accepts joints that were barely seen, and a weight plate
+        // can hide the shoulder.
+        let clearLeanReps = reps.filter { rep in
+            guard leanReps.contains(rep.repNumber) else { return false }
+            let frames = poses.filter { (rep.startTime...max(rep.startTime, rep.endTime)).contains($0.timestamp.timeIntervalSince1970) }
+            let seen = frames.filter { pose in
+                ["left", "right"].contains { side in
+                    ["Shoulder", "Hip"].allSatisfy { (PoseAnalysisHelpers.extractKeypoint(side + $0, from: pose)?.confidence ?? 0) >= 0.3 }
+                }
+            }
+            return !frames.isEmpty && Double(seen.count) >= 0.6 * Double(frames.count)
+        }
+
+        let judged: [(kind: MovementIssueKind, isJudged: Bool)] = [
+            (.squatDepthTooShallow, seesDepth && most(depthReps.intersection(reps.map(\.repNumber)).count)),
+            (.squatIncompleteROM, seesDepth),
+            (.squatKneeValgus, most(kneesJudged.count)),
+            (.squatForwardLean, cameraAngle == .side && most(clearLeanReps.count)),
+        ]
+        var checks = FormChecks()
+        for (kind, isJudged) in judged where !faults.contains(kind) {
+            if isJudged { checks.passed.append(kind) } else { checks.notJudged.append(kind) }
+        }
+        return checks
+    }
+
     // MARK: - Capture Quality
 
     /// Whether enough of the clip shows the joints a score needs. Uses the original sampled
@@ -2231,7 +2280,8 @@ struct SquatAnalyzer {
         startTime: Date,
         camera: (angle: CameraAngle, confidence: Double, medianKneeSeparation: Double, bothSidesFrameRatio: Double),
         segmentLengths: AnthropometryEstimator.SegmentLengths?,
-        formDeviations: [FormDeviationAnalyzer.FormDeviation] = []
+        formDeviations: [FormDeviationAnalyzer.FormDeviation] = [],
+        onKneesJudged: (Int) -> Void = { _ in }
     ) -> [FormFeedback] {
         var feedback: [FormFeedback] = []
         
@@ -2684,6 +2734,7 @@ struct SquatAnalyzer {
                 }
 
                 guard ratios.count >= 5 else { continue }
+                onKneesJudged(rep.repNumber)
 
                 let triggerThreshold = diagonalEligible ? 0.75 : 0.85
                 let belowCount = ratios.filter { $0.ratio < triggerThreshold }.count
@@ -3172,6 +3223,7 @@ struct SquatAnalysisResult: Codable {
     /// field existed still decode.
     var cameraAngle: CameraAngle? = nil
     var depthJudged: Bool = true
+    var checks: FormChecks? = nil
 }
 
 struct SquatRep: Codable, Identifiable {

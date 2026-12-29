@@ -7,5 +7,6 @@ for(const c of cs){const fr=c.frames.map(f=>({frameIndex:f.i,timestamp:Math.roun
  r.score=s.overallScore;r.view=s.camera.angle;r.conf=s.camera.confidence;
  r.reps=s.reps.map(p=>{const d=s.depthMetrics.filter(m=>m.repNumber===p.repNumber);const k=s.kneeMetrics.filter(m=>m.repNumber===p.repNumber);return{n:p.repNumber,start:p.startFrame,bottom:p.bottomFrame,end:p.endFrame,full:p.isFullRep,atDepth:d.some(m=>m.isAtDepth),maxDepth:Math.max(-1,...d.map(m=>m.depthPercentage)),minKnee:Math.min(...k.map(m=>m.minAngle)),bias:p.deviations.find(d=>d.type==='torsoBias')?.magnitude??null}});
  r.fb=s.feedback.filter(f=>f.severity!=='good').map(f=>({kind:f.issueKind,sev:f.severity,rep:f.repNumber??0}));
+ r.passed=s.checks?.passed??[];r.notJudged=s.checks?.notJudged??[];
  }catch(e){r.error=`${e.kind??e.code??''} ${e.message}`}out.push(r)}
 fs.writeFileSync(process.argv[3],JSON.stringify(out));

@@ -21,6 +21,7 @@ struct ReviewDetailsView: View {
     private static let notesSection = "notes"
     private static let clipSection = "clip"
     private static let winsSection = "wins"
+    private static let checksSection = "checks"
 
     init(
         session: Session,
@@ -39,7 +40,7 @@ struct ReviewDetailsView: View {
         self.onSaveNotes = onSaveNotes
         self.onChangeTechnique = onChangeTechnique
         _notes = State(initialValue: session.notes ?? "")
-        _openSection = State(initialValue: opensNotes ? Self.notesSection : openFault ?? faults.first?.id)
+        _openSection = State(initialValue: opensNotes ? Self.notesSection : openFault ?? faults.first?.id ?? Self.checksSection)
     }
 
     var body: some View {
@@ -52,11 +53,14 @@ struct ReviewDetailsView: View {
                         faultSection(fault)
                     }
                     if faults.isEmpty && result.reliableScore != nil {
-                        Text(FormFault.clipProblem(in: result)?.cue ?? "Nothing to fix in this clip.")
+                        Text(FormFault.checksSummary(in: result) != nil
+                             ? "No faults found. A check that couldn't be judged isn't a pass."
+                             : FormFault.clipProblem(in: result)?.cue ?? "Nothing to fix in this clip.")
                             .font(.body)
                             .foregroundColor(CoachTheme.Palette.muted)
                             .padding(.bottom, 20)
                             .accessibilityIdentifier(AccessibilityID.ReviewDetails.noFaults)
+                        checksSection(result.checks)
                     }
                     let wins = result.reliableScore != nil ? result.feedback.filter { $0.severity == .good || $0.severity == .excellent } : []
                     if !wins.isEmpty {
@@ -189,6 +193,44 @@ struct ReviewDetailsView: View {
         let reps = fault.repNumbers.count
         if reps > 0 { return reps == 1 ? "1 rep" : "\(reps) reps" }
         return fault.moments.count == 1 ? "Once" : "\(fault.moments.count) times"
+    }
+
+    // MARK: - Checks
+
+    /// Passed checks and checks that couldn't be judged, kept apart so that a skipped check
+    /// never reads as a pass.
+    @ViewBuilder
+    private func checksSection(_ checks: FormChecks?) -> some View {
+        let passed = (checks?.passed ?? []).compactMap(CheckLines.passed)
+        let notJudged = (checks?.notJudged ?? []).compactMap(CheckLines.topic)
+        if !passed.isEmpty || !notJudged.isEmpty {
+            section(Self.checksSection, title: "What was checked", trailing: passed.isEmpty ? nil : "\(passed.count) passed") {
+                ForEach(passed, id: \.self) { checkRow($0, symbol: "checkmark", isMuted: false) }
+                if !notJudged.isEmpty {
+                    Text("Couldn't be judged from this clip")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundColor(CoachTheme.Palette.muted)
+                        .padding(.top, passed.isEmpty ? 0 : 8)
+                    ForEach(notJudged, id: \.self) { checkRow($0, symbol: "minus", isMuted: true) }
+                }
+            }
+            .accessibilityIdentifier(AccessibilityID.ReviewDetails.checks)
+        }
+    }
+
+    private func checkRow(_ text: String, symbol: String, isMuted: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Image(systemName: symbol)
+                .font(.subheadline.weight(.bold))
+                .foregroundColor(isMuted ? CoachTheme.Palette.muted : CoachTheme.Palette.success)
+                .frame(width: 20)
+                .accessibilityHidden(true)
+            Text(text)
+                .font(.body)
+                .foregroundColor(isMuted ? CoachTheme.Palette.muted : CoachTheme.Palette.ink)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: - Notes

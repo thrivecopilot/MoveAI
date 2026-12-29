@@ -46,6 +46,23 @@ struct FormFault: Identifiable {
         }
     }
 
+    /// What to say when a clip has no faults: which checks passed, and how many could not be
+    /// judged. Nil when a problem with the clip matters more, and for sessions saved before
+    /// checks were recorded.
+    static func checksSummary(in result: AnalysisResult) -> (headline: String, detail: String)? {
+        guard result.reliableScore != nil, all(in: result).isEmpty, let checks = result.checks,
+              !result.feedback.contains(where: { $0.issueKind == .squatCameraAngleLimited }) else { return nil }
+        let passed = checks.passed.compactMap(CheckLines.passed)
+        let skipped = checks.notJudged.compactMap(CheckLines.topic).count
+        let skippedText = skipped == 0 ? nil : "\(skipped) \(skipped == 1 ? "check" : "checks") couldn't be judged."
+        guard !passed.isEmpty else {
+            guard let skippedText, clipProblem(in: result) == nil else { return nil }
+            return ("No faults seen", skippedText)
+        }
+        let detail = [passed.joined(separator: ". ") + ".", skippedText].compactMap { $0 }.joined(separator: " ")
+        return ("\(passed.count) \(passed.count == 1 ? "check" : "checks") passed", detail)
+    }
+
     static func wasTooFarAway(_ result: AnalysisResult) -> Bool {
         result.feedback.contains {
             $0.issueKind == .muayThaiCaptureQualityLimited && $0.severity == .critical

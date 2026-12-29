@@ -608,6 +608,13 @@ final class MuayThaiAnalyzerTests: XCTestCase {
         XCTAssertEqual(quick.detectedStrikeName, "Jab-Cross")
         let note = try XCTUnwrap(quick.feedback.first { $0.issueKind == .muayThaiAnalysisCoverageLimited })
         XCTAssertTrue(note.message.contains("weren't checked on 3 jabs"), note.message)
+
+        // A check that was skipped is never listed as passed.
+        let skipped: Set<MovementIssueKind> = [.muayThaiJabRearHandDropping, .muayThaiJabPoorRetraction, .muayThaiCrossRearHeelNotPivoting]
+        let checks = try XCTUnwrap(quick.checks)
+        XCTAssertTrue(skipped.isSubset(of: checks.notJudged), "\(checks)")
+        XCTAssertTrue(skipped.isDisjoint(with: checks.passed), "\(checks)")
+        XCTAssertTrue(checks.passed.contains(.muayThaiPostureForwardOverBase), "\(checks)")
     }
 
     func testAStrayStrikeDoesNotRenameTheClip() {

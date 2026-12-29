@@ -87,6 +87,20 @@ final class SquatCameraNormalizationTests: XCTestCase {
         XCTAssertEqual(result.overallScore, 100, accuracy: 0.001, "No depth penalty from the front")
     }
 
+    func testPassedChecksAreOnlyThoseTheViewCanShow() throws {
+        let depth: [MovementIssueKind] = [.squatDepthTooShallow, .squatIncompleteROM]
+        for (name, passed, notJudged) in [
+            ("front_squat_side", depth + [.squatForwardLean], [.squatKneeValgus]),
+            ("front_squat_diagonal", depth + [.squatKneeValgus], [.squatForwardLean]),
+            ("front_squat_front", [.squatKneeValgus], depth + [.squatForwardLean]),
+        ] as [(String, [MovementIssueKind], [MovementIssueKind])] {
+            guard case .success(let result) = try analyze(name) else { return XCTFail("\(name): analysis failed") }
+            let faults = Set(result.feedback.filter { $0.severity == .warning || $0.severity == .critical }.compactMap(\.issueKind))
+            XCTAssertEqual(Set(try XCTUnwrap(result.checks).passed), Set(passed).subtracting(faults), name)
+            XCTAssertEqual(Set(try XCTUnwrap(result.checks).notJudged), Set(notJudged), name)
+        }
+    }
+
     func testDiagonalViewIgnoresTheWalkOutAndCameraMovement() throws {
         try assertSquats("front_squat_diagonal", reps: 3, view: .diagonal)
     }

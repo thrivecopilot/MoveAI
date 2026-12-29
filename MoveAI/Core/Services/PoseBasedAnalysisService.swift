@@ -66,7 +66,8 @@ class PoseBasedAnalysisService: AnalysisServiceProtocol {
                 reps: reps,
                 depthMetrics: depthMetrics,
                 analysisSummary: summary,
-                cameraAngle: analysisResult.cameraAngle
+                cameraAngle: analysisResult.cameraAngle,
+                checks: analysisResult.checks
             )
 
         case .failure(let error):
@@ -234,6 +235,18 @@ class PoseBasedAnalysisService: AnalysisServiceProtocol {
             )
         }
 
+        var checks = FormChecks()
+        let measured: [(kind: MovementIssueKind, value: Double?)] = [
+            (.runningLowCadence, cadence),
+            (.runningExcessiveForwardLean, averageTorsoLeanDegrees(validFrames)),
+            (.runningExcessiveVerticalOscillation, verticalOscillationRatio(validFrames)),
+            (.runningAsymmetricStride, strideSymmetryRatio(validFrames)),
+            (.runningOverstriding, overstrideRatio(validFrames)),
+        ]
+        for (kind, value) in measured where !feedback.contains(where: { $0.issueKind == kind }) {
+            if value == nil { checks.notJudged.append(kind) } else { checks.passed.append(kind) }
+        }
+
         if feedback.isEmpty {
             feedback.append(
                 FormFeedback(
@@ -254,7 +267,7 @@ class PoseBasedAnalysisService: AnalysisServiceProtocol {
             depthMetrics: nil
         )
 
-        return AnalysisResult(score: score, feedback: feedback, analysisSummary: summary)
+        return AnalysisResult(score: score, feedback: feedback, analysisSummary: summary, checks: checks)
     }
 
     private func averageTimestamp(_ poses: [PoseDetectionResult]) -> TimeInterval {

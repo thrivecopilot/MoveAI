@@ -253,6 +253,9 @@ private struct LastClipCard: View {
         if let fault = FormFault.all(in: result).first {
             return Message(headline: fault.lines.action, detail: fault.lines.cue, isQuote: true)
         }
+        if let checks = FormFault.checksSummary(in: result) {
+            return Message(headline: checks.headline, detail: "No faults found. Open it to see what was checked.", isQuote: false)
+        }
         if let problem = FormFault.clipProblem(in: result) {
             return Message(headline: problem.action, detail: problem.cue, isQuote: false)
         }

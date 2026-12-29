@@ -17,6 +17,12 @@ enum AnalysisUnitKind: String, Codable {
     }
 }
 
+/// Which form checks a clip passed, and which could not be judged. A fault is in neither list.
+struct FormChecks: Codable, Equatable {
+    var passed: [MovementIssueKind] = []
+    var notJudged: [MovementIssueKind] = []
+}
+
 struct AnalysisSummary: Codable {
     let unitKind: AnalysisUnitKind
     let totalUnits: Int

@@ -49,6 +49,7 @@ enum AccessibilityID {
         static let personalBest = "ReviewDetails.PersonalBest"
         static let fault = "ReviewDetails.Fault"                 // append ".\(fault id)"
         static let noFaults = "ReviewDetails.NoFaults"
+        static let checks = "ReviewDetails.Checks"
         static let metric = "ReviewDetails.Metric"
         static let notes = "ReviewDetails.Notes"
         static let notesField = "ReviewDetails.Notes.Field"

@@ -17,6 +17,7 @@ for c in cases {
       let k=s.kneeMetrics.filter{$0.repNumber==rep.repNumber}
       return ["n":rep.repNumber,"start":rep.startFrame,"bottom":rep.bottomFrame,"end":rep.endFrame,"startT":rep.startTime,"bottomT":rep.bottomTime,"endT":rep.endTime,"full":rep.isFullRep,"atDepth":d.contains{$0.isAtDepth},"maxDepth":d.map{$0.depthPercentage}.max() ?? -1,"minKnee":k.map{$0.minAngle}.min() ?? -1]}
     r["fb"]=s.feedback.map{["kind":$0.issueKind?.rawValue ?? "-","sev":$0.severity.rawValue,"rep":$0.repNumber ?? 0,"t":$0.timestamp,"bias":$0.metrics?.first?.value ?? -1]}
+    r["passed"]=s.checks?.passed.map(\.rawValue) ?? []; r["notJudged"]=s.checks?.notJudged.map(\.rawValue) ?? []
   }
   out.append(r)
 }

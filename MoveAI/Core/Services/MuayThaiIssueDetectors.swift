@@ -7,7 +7,12 @@ struct MuayThaiDetectionOutcome {
     let attemptsWithIssues: Int
     /// Strikes with no fault found, but where some checks could not run.
     var attemptsNotFullyChecked = 0
+    /// What was checked and found fine, and what could not be judged.
+    var checks: FormChecks?
 }
+
+/// A check could not be made on this strike, which is not the same as passing it.
+private struct CheckSkipped: Error {}
 
 enum MuayThaiIssueDetectors {
     static func evaluate(
@@ -47,6 +52,7 @@ enum MuayThaiIssueDetectors {
         var feedback: [FormFeedback] = []
         var attemptsWithIssues = 0
         var partlyCheckedTimestamps: Set<Int> = []
+        var tallies: [MovementIssueKind: CheckTally] = [:]
 
         for (attemptIndex, classifiedAttempt) in classifiedAttempts.enumerated() {
             let entries = MuayThaiIssueCatalog.entries(for: classifiedAttempt.technique)
@@ -83,8 +89,25 @@ enum MuayThaiIssueDetectors {
                 partlyCheckedTimestamps.insert(Int((context.peakTime * 100).rounded()))
             }
             for entry in activeEntries {
+                tallies[entry.issueKind, default: CheckTally()].strikes += 1
                 if runsIntoNextStrike, [.muayThaiJabRearHandDropping, .muayThaiJabPoorRetraction].contains(entry.issueKind) { continue }
-                guard let detection = detect(entry: entry, context: context) else { continue }
+                let result: Detection?
+                do { result = try detect(entry: entry, context: context) } catch { continue }
+                tallies[entry.issueKind]?.judged += 1
+                guard let detection = result else {
+                    // The guard check is less strict when the stance is a guess. If the strict
+                    // version would find a fault, the guard is unclear, not fine.
+                    if entry.issueKind == .muayThaiJabRearHandDropping, stanceSource != .userSelected,
+                       let strict = AttemptContext(
+                           poses: poses, attempt: classifiedAttempt.attempt, attemptTechnique: classifiedAttempt.technique,
+                           attemptConfidence: classifiedAttempt.confidence, mixedTechniques: mixedTechniques,
+                           stance: stance, stanceSource: .userSelected
+                       ), (try? detect(entry: entry, context: strict)) != nil {
+                        tallies[entry.issueKind]?.triggered += 1
+                    }
+                    continue
+                }
+                tallies[entry.issueKind]?.triggered += 1
 
                 issueDetectedForAttempt = true
                 let metrics = detection.metrics.isEmpty ? nil : detection.metrics
@@ -154,7 +177,8 @@ enum MuayThaiIssueDetectors {
             feedback: filteredFeedback.sorted { $0.timestamp < $1.timestamp },
             blockedEntries: blockedEntries,
             attemptsWithIssues: filteredAttemptsWithIssues,
-            attemptsNotFullyChecked: partlyCheckedTimestamps.subtracting(survivingWarningTimestamps).count
+            attemptsNotFullyChecked: partlyCheckedTimestamps.subtracting(survivingWarningTimestamps).count,
+            checks: formChecks(tallies: tallies, blocked: blockedEntries.map(\.issueKind), feedback: filteredFeedback)
         )
     }
 
@@ -241,6 +265,43 @@ enum MuayThaiIssueDetectors {
     }
 
     private static let quickFollowUpFrames = 15
+
+    private struct CheckTally {
+        var strikes = 0
+        var judged = 0
+        var triggered = 0
+    }
+
+    /// Checks that tell good strikes from bad ones on the labelled clips. The others may still
+    /// find a fault, but finding none doesn't show that the form was good. The hip check on the
+    /// cross is left out: it measures tilt, so it misses hips that stop short of a full turn.
+    private static let checksThatCanPass: Set<MovementIssueKind> = [
+        .muayThaiJabRearHandDropping, .muayThaiJabPoorRetraction,
+        .muayThaiPostureForwardOverBase,
+    ]
+
+    private static func formChecks(
+        tallies: [MovementIssueKind: CheckTally],
+        blocked: [MovementIssueKind],
+        feedback: [FormFeedback]
+    ) -> FormChecks {
+        let faults = Set(feedback.compactMap(\.issueKind))
+        var checks = FormChecks()
+        for (kind, tally) in tallies where !faults.contains(kind) {
+            let judgedEnough = Double(tally.judged) >= 0.6 * Double(tally.strikes)
+            // A check that keeps firing but was filtered out as noise is unclear, not passed.
+            let isClear = tally.triggered * 5 <= tally.judged
+            if checksThatCanPass.contains(kind), tally.judged > 0, judgedEnough, isClear {
+                checks.passed.append(kind)
+            } else {
+                checks.notJudged.append(kind)
+            }
+        }
+        checks.notJudged += blocked.filter { !faults.contains($0) && !checks.notJudged.contains($0) }
+        checks.passed.sort { $0.rawValue < $1.rawValue }
+        checks.notJudged.sort { $0.rawValue < $1.rawValue }
+        return checks
+    }
 
     private static func applyMixedTechniqueJabNoiseGate(
         feedback: [FormFeedback],
@@ -540,23 +601,23 @@ enum MuayThaiIssueDetectors {
         }
     }
 
-    private static func detect(entry: MuayThaiIssueCatalogEntry, context: AttemptContext) -> Detection? {
+    private static func detect(entry: MuayThaiIssueCatalogEntry, context: AttemptContext) throws -> Detection? {
         switch entry.issueKind {
         case .muayThaiJabRearHandDropping:
-            return detectRearHandDropping(entry: entry, context: context)
+            return try detectRearHandDropping(entry: entry, context: context)
         case .muayThaiPostureForwardOverBase:
             switch entry.technique {
             case .jab:
-                return detectForwardOverBaseForJab(entry: entry, context: context)
+                return try detectForwardOverBaseForJab(entry: entry, context: context)
             case .cross:
-                return detectForwardOverBaseForCross(entry: entry, context: context)
+                return try detectForwardOverBaseForCross(entry: entry, context: context)
             default:
                 return nil
             }
         case .muayThaiJabPoorRetraction:
-            return detectPoorRetraction(entry: entry, context: context)
+            return try detectPoorRetraction(entry: entry, context: context)
         case .muayThaiCrossNoHipRotation:
-            return detectNoHipRotation(entry: entry, context: context)
+            return try detectNoHipRotation(entry: entry, context: context)
         case .muayThaiLeadHookArmOnly:
             return detectArmOnlyHook(entry: entry, context: context)
         case .muayThaiLeadHookTooWide:
@@ -588,7 +649,7 @@ enum MuayThaiIssueDetectors {
         entry: MuayThaiIssueCatalogEntry,
         context: AttemptContext,
         allowClipFallback: Bool = true
-    ) -> Detection? {
+    ) throws -> Detection? {
         var roles = MuayThaiAttemptRoleResolver.resolvePunchRoles(
             technique: .jab,
             startPose: context.startPose,
@@ -632,21 +693,21 @@ enum MuayThaiIssueDetectors {
         let allowFallbackRoles = context.stanceSource == .userSelected
         if roles.source != .motionInferred && !allowFallbackRoles {
             MuayThaiDebug.log("RearHandDrop: skipped (role source \(String(describing: roles.source)) is not motionInferred)")
-            return nil
+            throw CheckSkipped()
         }
 
         // Low-confidence role inference is a common source of false positives where
         // the jabbing hand gets mistaken for the rear guard hand.
         if roles.source == .motionInferred && roles.confidence < 0.35 {
             MuayThaiDebug.log("RearHandDrop: skipped (low role confidence=\(MuayThaiDebug.format(roles.confidence)))")
-            return nil
+            throw CheckSkipped()
         }
 
         if context.mixedTechniques && context.attemptConfidence < 0.60 {
             MuayThaiDebug.log(
                 "RearHandDrop: skipped (mixed-technique low attempt confidence=\(MuayThaiDebug.format(context.attemptConfidence)))"
             )
-            return nil
+            throw CheckSkipped()
         }
 
         let baselineSignal = rearHandDropSignal(
@@ -742,12 +803,12 @@ enum MuayThaiIssueDetectors {
 
         guard extensionFrames >= 2 || archerLikeDetected else {
             MuayThaiDebug.log("RearHandDrop: skipped (insufficient extension frames=\(extensionFrames))")
-            return nil
+            throw CheckSkipped()
         }
 
         guard maxExtensionRatio >= 1.20 || archerLikeDetected else {
             MuayThaiDebug.log("RearHandDrop: skipped (insufficient jab extension maxExtensionRatio=\(MuayThaiDebug.format(maxExtensionRatio)))")
-            return nil
+            throw CheckSkipped()
         }
 
         let droppedRatio = Double(droppedFrames) / Double(extensionFrames)
@@ -786,7 +847,7 @@ enum MuayThaiIssueDetectors {
                (context.attempt.startFrame > 0 || context.attempt.endFrame < context.poses.count - 1),
                let clipContext = clipWideAttemptContext(from: context) {
                 MuayThaiDebug.log("RearHandDrop: retrying with clip-wide window")
-                return detectRearHandDropping(
+                return try detectRearHandDropping(
                     entry: entry,
                     context: clipContext,
                     allowClipFallback: false
@@ -1039,7 +1100,7 @@ enum MuayThaiIssueDetectors {
         return armReach / max(shoulderWidth, 0.001)
     }
 
-    private static func detectForwardOverBaseForJab(entry: MuayThaiIssueCatalogEntry, context: AttemptContext) -> Detection? {
+    private static func detectForwardOverBaseForJab(entry: MuayThaiIssueCatalogEntry, context: AttemptContext) throws -> Detection? {
         let roles = MuayThaiAttemptRoleResolver.resolvePunchRoles(
             technique: .jab,
             startPose: context.startPose,
@@ -1099,9 +1160,8 @@ enum MuayThaiIssueDetectors {
             maxNoseAdvance = max(maxNoseAdvance, noseAdvance)
         }
 
-        let triggeredRatio = extensionFrames > 0
-            ? Double(triggeredFrames) / Double(extensionFrames)
-            : 0
+        guard extensionFrames >= 2 else { throw CheckSkipped() }
+        let triggeredRatio = Double(triggeredFrames) / Double(extensionFrames)
         MuayThaiDebug.log("JabLean: extensionFrames=\(extensionFrames) triggeredFrames=\(triggeredFrames) triggeredRatio=\(MuayThaiDebug.format(triggeredRatio)) maxTorsoAngle=\(MuayThaiDebug.format(maxTorsoAngle)) maxNoseAdvance=\(MuayThaiDebug.format(maxNoseAdvance))")
         guard triggeredFrames >= 2,
               triggeredRatio >= 0.55,
@@ -1231,7 +1291,7 @@ enum MuayThaiIssueDetectors {
         )
     }
 
-    private static func detectPoorRetraction(entry: MuayThaiIssueCatalogEntry, context: AttemptContext) -> Detection? {
+    private static func detectPoorRetraction(entry: MuayThaiIssueCatalogEntry, context: AttemptContext) throws -> Detection? {
         let roles = MuayThaiAttemptRoleResolver.resolvePunchRoles(
             technique: .jab,
             startPose: context.startPose,
@@ -1269,7 +1329,7 @@ enum MuayThaiIssueDetectors {
 
         let extensionAmplitude = peakExtension - baselineExtension
         guard extensionAmplitude > 0.22 || peakExtension > 1.28 else {
-            return nil
+            throw CheckSkipped()
         }
 
         var retractionFrames = 0
@@ -1295,7 +1355,7 @@ enum MuayThaiIssueDetectors {
             }
         }
 
-        guard retractionFrames >= 3 else { return nil }
+        guard retractionFrames >= 3 else { throw CheckSkipped() }
 
         let endLagRatio = max(0, (endExtension - baselineExtension) / max(extensionAmplitude, 0.001))
         let lagPersistenceRatio = Double(lagFrames) / Double(retractionFrames)
@@ -1314,7 +1374,7 @@ enum MuayThaiIssueDetectors {
         )
     }
 
-    private static func detectNoHipRotation(entry: MuayThaiIssueCatalogEntry, context: AttemptContext) -> Detection? {
+    private static func detectNoHipRotation(entry: MuayThaiIssueCatalogEntry, context: AttemptContext) throws -> Detection? {
         let roles = MuayThaiAttemptRoleResolver.resolvePunchRoles(
             technique: .cross,
             startPose: context.startPose,
@@ -1398,10 +1458,10 @@ enum MuayThaiIssueDetectors {
 
         let extensionDelta = maxExtension - startExtension
         guard extensionDelta > 0.10 || maxExtension > 1.18 else {
-            return nil
+            throw CheckSkipped()
         }
 
-        guard !rotationSamples.isEmpty else { return nil }
+        guard !rotationSamples.isEmpty else { throw CheckSkipped() }
 
         let nearPeakFloor = max(startExtension + 0.08, maxExtension - 0.18)
         let nearPeakSamples = rotationSamples.filter { $0.extensionRatio >= nearPeakFloor }
@@ -1425,7 +1485,7 @@ enum MuayThaiIssueDetectors {
             endA: point(.leftShoulder, in: context.endPose),
             endB: point(.rightShoulder, in: context.endPose)
         ) else {
-            return nil
+            throw CheckSkipped()
         }
 
         MuayThaiDebug.log(
@@ -1450,11 +1510,11 @@ enum MuayThaiIssueDetectors {
         )
     }
 
-    private static func detectForwardOverBaseForCross(entry: MuayThaiIssueCatalogEntry, context: AttemptContext) -> Detection? {
+    private static func detectForwardOverBaseForCross(entry: MuayThaiIssueCatalogEntry, context: AttemptContext) throws -> Detection? {
         guard let startNose = point(.nose, in: context.startPose),
               let startLeadAnkle = point(context.joints.leadAnkle, in: context.startPose),
               let startRearAnkle = point(context.joints.rearAnkle, in: context.startPose) else {
-            return nil
+            throw CheckSkipped()
         }
 
         let roles = MuayThaiAttemptRoleResolver.resolvePunchRoles(
@@ -1517,9 +1577,8 @@ enum MuayThaiIssueDetectors {
             }
         }
 
-        let triggeredRatio = extensionFrames > 0
-            ? Double(triggeredFrames) / Double(extensionFrames)
-            : 0
+        guard extensionFrames >= 2 else { throw CheckSkipped() }
+        let triggeredRatio = Double(triggeredFrames) / Double(extensionFrames)
         guard triggeredFrames >= 2, triggeredRatio >= 0.45, maxOverreachRatio > 0.16 else { return nil }
 
         return Detection(

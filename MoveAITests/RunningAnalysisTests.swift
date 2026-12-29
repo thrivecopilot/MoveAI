@@ -20,6 +20,13 @@ final class RunningAnalysisTests: XCTestCase {
         XCTAssertNotNil(lowCadence)
         XCTAssertEqual(lowCadence?.metrics?.first?.kind, .runningCadenceSpm)
         XCTAssertEqual(lowCadence?.metrics?.first?.unit, .count)
+
+        // Each of the five checks is a fault, passed or not judged, and only one of them.
+        let checks = try XCTUnwrap(result.checks)
+        let faults = result.feedback.filter { $0.severity == .warning }.compactMap(\.issueKind)
+        let all = checks.passed + checks.notJudged + faults
+        XCTAssertEqual(all.count, 5)
+        XCTAssertEqual(Set(all).count, 5)
     }
 
     func testAnalyzeRunningFallsBackToCaptureQualityIssueWhenPoseCoverageIsLow() async throws {
