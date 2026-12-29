@@ -23,6 +23,9 @@ struct ReviewDetailsView: View {
     private static let winsSection = "wins"
     private static let checksSection = "checks"
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .subheadline) private var checkMarkWidth: CGFloat = 20
+
     init(
         session: Session,
         faults: [FormFault],
@@ -223,7 +226,7 @@ struct ReviewDetailsView: View {
             Image(systemName: symbol)
                 .font(.subheadline.weight(.bold))
                 .foregroundColor(isMuted ? CoachTheme.Palette.muted : CoachTheme.Palette.success)
-                .frame(width: 20)
+                .frame(width: checkMarkWidth)
                 .accessibilityHidden(true)
             Text(text)
                 .font(.body)
@@ -326,16 +329,23 @@ struct ReviewDetailsView: View {
                             .frame(width: 10, height: 10)
                             .accessibilityHidden(true)
                     }
-                    Text(title)
-                        .font(.headline)
-                        .foregroundColor(CoachTheme.Palette.ink)
-                        .multilineTextAlignment(.leading)
-                    Spacer(minLength: 8)
-                    if let trailing {
-                        Text(trailing)
-                            .font(.subheadline)
-                            .foregroundColor(CoachTheme.Palette.muted)
+                    // Side by side, very large text would break inside words.
+                    let layout = dynamicTypeSize.isAccessibilitySize
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                        : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+                    layout {
+                        Text(title)
+                            .font(.headline)
+                            .foregroundColor(CoachTheme.Palette.ink)
+                            .multilineTextAlignment(.leading)
+                        if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 8) }
+                        if let trailing {
+                            Text(trailing)
+                                .font(.subheadline)
+                                .foregroundColor(CoachTheme.Palette.muted)
+                        }
                     }
+                    if dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 8) }
                     Image(systemName: "chevron.down")
                         .font(.footnote.weight(.semibold))
                         .foregroundColor(CoachTheme.Palette.muted)
