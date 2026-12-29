@@ -278,6 +278,9 @@ struct VideoReviewLayoutView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity)
+                // The smaller video puts the athlete's head where the title is.
+                .opacity(showingDetails ? 0 : 1)
+                .accessibilityHidden(showingDetails)
                 .accessibilityIdentifier(AccessibilityID.VideoReview.sessionTitle)
 
             if showingDetails {
@@ -288,6 +291,8 @@ struct VideoReviewLayoutView: View {
         }
         .padding(.horizontal, 14)
         .padding(.top, 4)
+        // Like a navigation bar, the title stops growing before it covers the video.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AccessibilityID.VideoReview.topBar)
     }
