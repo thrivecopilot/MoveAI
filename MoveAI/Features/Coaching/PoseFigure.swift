@@ -6,11 +6,14 @@ import SwiftUI
 struct PoseProjection {
     let size: CGSize
     let isRecordedLive: Bool
+    /// The front camera's live preview is a mirror image. Recordings never are.
+    var isMirrored = false
 
     func point(_ position: CGPoint) -> CGPoint {
-        isRecordedLive
+        let point = isRecordedLive
             ? CGPoint(x: position.y * size.width, y: position.x * size.height)
             : CGPoint(x: position.x * size.width, y: (1 - position.y) * size.height)
+        return isMirrored ? CGPoint(x: size.width - point.x, y: point.y) : point
     }
 }
 

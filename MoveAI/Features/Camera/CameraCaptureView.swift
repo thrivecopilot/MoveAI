@@ -57,7 +57,10 @@ struct CameraCaptureView: View {
                 CameraPreviewView(previewLayer: previewLayer)
                     .ignoresSafeArea()
                 if cameraService.isPoseDetectionEnabled {
-                    LiveFigure(poses: cameraService.poseAnalysisService)
+                    LiveFigure(
+                        poses: cameraService.poseAnalysisService,
+                        isMirrored: cameraService.currentCameraPosition == .front
+                    )
                         .ignoresSafeArea()
                 }
             }
@@ -335,16 +338,20 @@ struct CameraCaptureView: View {
 /// The body lines while filming. Its own view, so that a new pose redraws only this.
 private struct LiveFigure: View {
     @ObservedObject var poses: PoseAnalysisService
+    let isMirrored: Bool
 
     var body: some View {
         GeometryReader { geometry in
+            // The preview fills the screen with a 9:16 picture, so part of it is cut off.
+            let scale = max(geometry.size.width / 9, geometry.size.height / 16)
+            let picture = CGSize(width: 9 * scale, height: 16 * scale)
             PoseFigure(
                 pose: poses.currentPose,
-                projection: PoseProjection(size: geometry.size, isRecordedLive: true),
+                projection: PoseProjection(size: picture, isRecordedLive: true, isMirrored: isMirrored),
                 nearSide: nil
             )
-            // The live preview is the mirror image of the recording that the projection is made for.
-            .scaleEffect(x: -1)
+            .frame(width: picture.width, height: picture.height)
+            .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
         }
     }
 }
