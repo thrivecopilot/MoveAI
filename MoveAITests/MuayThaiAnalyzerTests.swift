@@ -374,6 +374,25 @@ final class MuayThaiAnalyzerTests: XCTestCase {
         XCTAssertEqual(result.score, 100, accuracy: 0.0001)
     }
 
+    func testLosingTheBodyDuringTheSetWithholdsTheScore() {
+        let poses = repeatedRightHandJabPoses(frameCount: 120, strikeCenters: [10, 30, 50, 70, 90, 110], leftGuardDropped: false, hipRotationScale: 0)
+        func score(hiding hidden: (Int) -> Bool) -> Double? {
+            let clip = poses.enumerated().map { index, pose in
+                hidden(index) ? PoseDetectionResult(keypoints: [], frameIndex: pose.frameIndex, timestamp: pose.timestamp) : pose
+            }
+            return MuayThaiAnalyzer.analyze(poses: clip, technique: .jab, fightStance: .orthodox).reliableScore
+        }
+        XCTAssertNotNil(score { _ in false })
+        XCTAssertNotNil(score { $0 >= 60 }, "Walking out of the picture is not losing the body")
+        XCTAssertNil(score { (40..<85).contains($0) })
+    }
+
+    func testSteadyVisibilityIgnoresFramesBeforeAndAfter() {
+        XCTAssertEqual(MuayThaiAnalyzer.steadyVisibility([]), 0)
+        XCTAssertEqual(MuayThaiAnalyzer.steadyVisibility(Array(50..<60)), 1)
+        XCTAssertEqual(MuayThaiAnalyzer.steadyVisibility([10, 11, 18, 19]), 0.4, accuracy: 0.0001)
+    }
+
     private func stableMovementPoses(frameCount: Int) -> [PoseDetectionResult] {
         (0..<frameCount).map { frame in
             makePose(
