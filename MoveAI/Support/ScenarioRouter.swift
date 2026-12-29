@@ -11,6 +11,7 @@ import UIKit
 
 enum UIScenario: String, CaseIterable {
     case sessionHistoryLoaded = "SessionHistory_loaded"
+    case sessionHistorySkippedChecks = "SessionHistory_skippedChecks"
     case sessionHistoryEmpty = "SessionHistory_empty"
     case sessionHistoryError = "SessionHistory_error"
     case sessionHistoryLongText = "SessionHistory_longText"
@@ -162,7 +163,7 @@ struct ScenarioHostView: View {
 private enum ScenarioViews {
     static func view(for scenario: UIScenario, sessionManager: SessionManager) -> AnyView {
         switch scenario {
-        case .sessionHistoryLoaded:
+        case .sessionHistoryLoaded, .sessionHistorySkippedChecks:
             return AnyView(SessionHistoryView(sessionManager: sessionManager))
         case .sessionHistoryEmpty:
             return AnyView(SessionHistoryView(sessionManager: sessionManager))
@@ -331,6 +332,8 @@ private enum ScenarioViews {
 private enum ScenarioFixtures {
     static func sessions(for scenario: UIScenario) -> [Session] {
         switch scenario {
+        case .sessionHistorySkippedChecks:
+            return [cleanSquatVideoReviewSession(cameraAngle: .front)]
         case .sessionHistoryLoaded, .homeLoaded:
             return loadedSessions()
         case .profileLoaded:

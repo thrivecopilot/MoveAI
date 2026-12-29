@@ -67,6 +67,36 @@ final class CoachingTests: XCTestCase {
         XCTAssertNil(try JSONDecoder().decode(AnalysisResult.self, from: JSONSerialization.data(withJSONObject: old)).checks)
     }
 
+    func testHistoryCardReportsPassedAndSkippedChecks() {
+        func card(_ passed: [MovementIssueKind], _ skipped: [MovementIssueKind]) -> (headline: String, skipped: String?) {
+            FormFault.historyCardMessage(in: AnalysisResult(
+                score: 100, feedback: [], checks: FormChecks(passed: passed, notJudged: skipped)))
+        }
+        let partial = card([.squatDepthTooShallow], [.squatForwardLean, .squatKneeValgus])
+        XCTAssertEqual(partial.headline, "1 check passed")
+        XCTAssertEqual(partial.skipped, "2 checks couldn't be judged.")
+
+        let noneJudged = card([], [.squatKneeValgus])
+        XCTAssertEqual(noneJudged.headline, "No faults seen")
+        XCTAssertEqual(noneJudged.skipped, "1 check couldn't be judged.")
+
+        let complete = card([.squatDepthTooShallow, .squatForwardLean], [])
+        XCTAssertEqual(complete.headline, "2 checks passed")
+        XCTAssertNil(complete.skipped)
+    }
+
+    func testHistoryCardPreservesFaultsFilmingAdviceAndLegacyFallbacks() {
+        let checks = FormChecks(passed: [.squatDepthTooShallow], notJudged: [.squatKneeValgus])
+        for kind in [MovementIssueKind.squatForwardLean, .squatCameraAngleLimited] {
+            let result = AnalysisResult(score: 80, feedback: [item(kind)], checks: checks)
+            let card = FormFault.historyCardMessage(in: result)
+            XCTAssertEqual(card.headline, CoachLines.lines(for: kind)?.fault)
+            XCTAssertNil(card.skipped)
+        }
+        XCTAssertEqual(FormFault.historyCardMessage(in: AnalysisResult(score: 100, feedback: [])).headline, "Looked good")
+        XCTAssertEqual(FormFault.historyCardMessage(in: nil).headline, "Not reviewed yet")
+    }
+
     // MARK: - Faults
 
     func testFaultsAreGroupedAndCriticalComesFirst() {

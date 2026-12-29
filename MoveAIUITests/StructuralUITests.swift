@@ -147,6 +147,11 @@ final class StructuralUITests: XCTestCase {
         XCTAssertFalse(card(containing: ["Squat", "92"]).exists, "Filtering must hide other movements")
     }
 
+    func testSessionHistoryShowsPassedAndSkippedChecksOnTheSameCard() throws {
+        app = launchScenario("SessionHistory_skippedChecks")
+        assertCard(containing: ["1 check passed", "3 checks couldn't be judged."])
+    }
+
     private func card(containing texts: [String]) -> XCUIElement {
         let parts = [NSPredicate(format: "identifier BEGINSWITH %@", AID.SessionHistory.sessionCard)]
             + texts.map { NSPredicate(format: "label CONTAINS %@", $0) }
