@@ -17,7 +17,7 @@ import CoreGraphics
 /// tests a squat always passes and those movements do not:
 ///
 /// - the hips drop by at least `minHipDrop` shin lengths, and
-/// - a knee bends past `maxKneeAngle`.
+/// - a knee bends past `maxKneeAngle`, or a front view shows bilateral thigh shortening.
 ///
 /// It also re-judges "came back up" against the rep's own start, which is
 /// steadier than comparing with the first frames of the clip.
@@ -29,7 +29,7 @@ enum SquatRepFilter {
     static let maxKneeAngle: Double = 130
     static let minReturnFraction: Double = 0.8
 
-    static func keepSquatReps(_ reps: [SquatRep], poses: [PoseDetectionResult], smoothedHeights: [Double]) -> [SquatRep] {
+    static func keepSquatReps(_ reps: [SquatRep], poses: [PoseDetectionResult], smoothedHeights: [Double], cameraAngle: CameraAngle = .side) -> [SquatRep] {
         guard !smoothedHeights.isEmpty else { return [] }
         var kept: [SquatRep] = []
         for rep in reps {
@@ -40,7 +40,12 @@ enum SquatRepFilter {
             let end = smoothedHeights[min(max(rep.endFrame, 0), smoothedHeights.count - 1)]
             let drop = top - bottom
             if drop / PoseNormalizer.shinRef < minHipDrop { continue }
-            if minKneeAngle(in: poses, rep: rep) > maxKneeAngle { continue }
+            // An edge candidate lacks a standing peak. A large stance-width change
+            // before its bottom is evidence of a walk-out, not an immediate first rep.
+            if rep.startFrame == 0, let change = stanceWidthChange(in: poses, rep: rep),
+               change > 0.2 * PoseNormalizer.shinRef { continue }
+            if minKneeAngle(in: poses, rep: rep) > maxKneeAngle,
+               !(cameraAngle == .front && hasFrontBend(in: poses, rep: rep)) { continue }
             let returnedToStart = end - bottom >= minReturnFraction * drop
             kept.append(SquatRep(
                 repNumber: kept.count + 1,
@@ -56,6 +61,38 @@ enum SquatRepFilter {
             ))
         }
         return kept
+    }
+
+    // Flexion into the image plane can leave the projected knee almost straight.
+    // Look for both thighs shortening while the feet stay level and the stance stable.
+    private static func hasFrontBend(in poses: [PoseDetectionResult], rep: SquatRep) -> Bool {
+        guard poses.indices.contains(rep.startFrame), poses.indices.contains(rep.bottomFrame) else { return false }
+        let top = poses[rep.startFrame], bottom = poses[rep.bottomFrame]
+        let shin = CGFloat(PoseNormalizer.shinRef)
+        for side in ["left", "right"] {
+            guard let topHip = position(top, side + "Hip"), let topKnee = position(top, side + "Knee"),
+                  let lowHip = position(bottom, side + "Hip"), let lowKnee = position(bottom, side + "Knee"),
+                  (topHip.y - topKnee.y) - (lowHip.y - lowKnee.y) >= 0.25 * shin else { return false }
+        }
+        guard let topLeft = position(top, "leftAnkle"), let topRight = position(top, "rightAnkle"),
+              let lowLeft = position(bottom, "leftAnkle"), let lowRight = position(bottom, "rightAnkle") else { return false }
+        let widthChange = abs(abs(topLeft.x - topRight.x) - abs(lowLeft.x - lowRight.x))
+        return abs(topLeft.y - topRight.y) <= 0.15 * shin && abs(lowLeft.y - lowRight.y) <= 0.15 * shin
+            && widthChange <= 0.2 * shin
+    }
+
+    private static func position(_ pose: PoseDetectionResult, _ name: String) -> CGPoint? {
+        pose.keypoints.first { $0.name == name && $0.confidence >= 0.3 }?.position
+    }
+
+    private static func stanceWidthChange(in poses: [PoseDetectionResult], rep: SquatRep) -> Double? {
+        guard poses.indices.contains(rep.startFrame), poses.indices.contains(rep.bottomFrame) else { return nil }
+        func width(_ pose: PoseDetectionResult) -> Double? {
+            guard let left = position(pose, "leftAnkle"), let right = position(pose, "rightAnkle") else { return nil }
+            return Double(abs(left.x - right.x))
+        }
+        guard let top = width(poses[rep.startFrame]), let bottom = width(poses[rep.bottomFrame]) else { return nil }
+        return abs(top - bottom)
     }
 
     private static func minKneeAngle(in poses: [PoseDetectionResult], rep: SquatRep) -> Double {
