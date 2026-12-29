@@ -131,7 +131,10 @@ struct ReviewDetailsView: View {
         guard let summary = AnalysisSummaryBuilder.buildLegacy(from: result), summary.totalUnits > 0 else { return nil }
         switch summary.unitKind {
         case .rep: return "\(summary.goodUnits) of \(summary.totalUnits) reps looked good"
-        case .strike: return "\(summary.goodUnits) of \(summary.totalUnits) strikes looked good"
+        case .strike:
+            let good = "\(summary.goodUnits) of \(summary.totalUnits) strikes looked good"
+            guard let unchecked = summary.uncheckedUnits, unchecked > 0 else { return good }
+            return good + ". \(unchecked) not fully checked."
         case .attempt: return nil
         }
     }
@@ -224,9 +227,9 @@ struct ReviewDetailsView: View {
     private var clipSection: some View {
         section(Self.clipSection, title: "About this clip") {
             ForEach(clipNotes, id: \.self) { paragraph($0) }
-            if let detected = session.analysisResult?.detectedTechnique {
+            if let detected = session.analysisResult?.detectedStrikeName {
                 HStack {
-                    Text("Read as \(detected.displayName.lowercased())")
+                    Text("Read as \(detected.lowercased())")
                         .font(.body)
                         .foregroundColor(CoachTheme.Palette.ink)
                     Spacer()

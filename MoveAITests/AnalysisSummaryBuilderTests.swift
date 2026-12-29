@@ -467,4 +467,12 @@ final class AnalysisSummaryBuilderTests: XCTestCase {
         XCTAssertEqual(decoded.score, 85.0, accuracy: 0.0001)
         XCTAssertNil(decoded.cameraAngle)
     }
+
+    func testSummariesSavedBeforeUncheckedUnitsStillLoad() throws {
+        let old = #"{"unitKind":"strike","totalUnits":5,"goodUnits":4,"unitsNeedingAttention":1,"warningEvents":1}"#
+        let summary = try JSONDecoder().decode(AnalysisSummary.self, from: Data(old.utf8))
+
+        XCTAssertNil(summary.uncheckedUnits)
+        XCTAssertEqual(summary.checkedUnits, 5)
+    }
 }

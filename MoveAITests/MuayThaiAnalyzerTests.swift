@@ -576,6 +576,56 @@ final class MuayThaiAnalyzerTests: XCTestCase {
         XCTAssertEqual(detection?.attempts.map(\.technique), [.jab, .cross, .jab, .cross])
     }
 
+    func testJabThatRunsIntoACrossIsNotCalledGood() throws {
+        func attempt(_ technique: MuayThaiTechnique, at peak: Int) -> MuayThaiClassifiedAttempt {
+            MuayThaiClassifiedAttempt(
+                attempt: TechniqueAttempt(startFrame: peak - 6, endFrame: peak + 6, peakFrame: peak, peakTimestamp: Double(peak) / 30),
+                technique: technique, confidence: 0.8
+            )
+        }
+        let stance = FightStanceResolution(stance: .orthodox, confidence: 1, source: .userSelected)
+        // Standing still apart from a step, so the clip is accepted.
+        let poses = stableMovementPoses(frameCount: 170).enumerated().map { index, pose in
+            PoseDetectionResult(keypoints: pose.keypoints.map {
+                PoseKeypoint(name: $0.name, position: CGPoint(x: $0.position.x + (index < 85 ? 0 : 0.1), y: $0.position.y), confidence: 1, timestamp: $0.timestamp)
+            }, frameIndex: index, timestamp: pose.timestamp)
+        }
+        func result(gap: Int) -> AnalysisResult {
+            let attempts = [30, 80, 130].flatMap { [attempt(.jab, at: $0), attempt(.cross, at: $0 + gap)] }
+            return MuayThaiAnalyzer.analyzeCombo(
+                poses: poses,
+                comboDetection: MuayThaiComboDetection(attempts: attempts, stanceResolution: stance)
+            )
+        }
+
+        let quick = result(gap: 8), slow = result(gap: 25)
+
+        XCTAssertEqual(quick.analysisSummary?.totalUnits, 6)
+        XCTAssertEqual(quick.analysisSummary?.uncheckedUnits, 3)
+        let summary = try XCTUnwrap(quick.analysisSummary)
+        XCTAssertEqual(summary.goodUnits + summary.unitsNeedingAttention, 3, "only the crosses were judged")
+        XCTAssertEqual(slow.analysisSummary?.uncheckedUnits, 0)
+        XCTAssertEqual(quick.detectedStrikeName, "Jab-Cross")
+        let note = try XCTUnwrap(quick.feedback.first { $0.issueKind == .muayThaiAnalysisCoverageLimited })
+        XCTAssertTrue(note.message.contains("weren't checked on 3 jabs"), note.message)
+    }
+
+    func testAStrayStrikeDoesNotRenameTheClip() {
+        let kinds: [MuayThaiTechnique] = [.jab, .jab, .cross, .jab, .jab, .jab, .jab]
+        let attempts = kinds.enumerated().map { index, kind in
+            MuayThaiClassifiedAttempt(
+                attempt: TechniqueAttempt(startFrame: index * 25, endFrame: index * 25 + 12, peakFrame: index * 25 + 6, peakTimestamp: Double(index * 25 + 6) / 30),
+                technique: kind, confidence: 0.8
+            )
+        }
+        let result = MuayThaiAnalyzer.analyzeCombo(
+            poses: stableMovementPoses(frameCount: 180),
+            comboDetection: MuayThaiComboDetection(attempts: attempts, stanceResolution: FightStanceResolution(stance: .orthodox, confidence: 1, source: .userSelected))
+        )
+
+        XCTAssertEqual(result.detectedStrikeName, "Jab")
+    }
+
     func testHandHeldOutIsNotAPunch() {
         XCTAssertTrue(MuayThaiStrikeFinder.find(in: stableMovementPoses(frameCount: 60), aspect: nil).isEmpty)
     }

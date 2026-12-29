@@ -98,11 +98,11 @@ enum AthleteMemoryEngine {
         for session in analyzed {
             guard let result = session.analysisResult,
                   let summary = AnalysisSummaryBuilder.buildLegacy(from: result),
-                  summary.totalUnits > 0 else {
+                  summary.checkedUnits > 0 else {
                 continue
             }
             totalGoodUnits += summary.goodUnits
-            totalUnits += summary.totalUnits
+            totalUnits += summary.checkedUnits
         }
         let personalGoodUnitRate: Double? = totalUnits > 0
             ? Double(totalGoodUnits) / Double(totalUnits)
@@ -435,10 +435,10 @@ enum AthleteMemoryEngine {
 
     private static func goodUnitRate(for result: AnalysisResult) -> Double? {
         guard let summary = AnalysisSummaryBuilder.buildLegacy(from: result),
-              summary.totalUnits > 0 else {
+              summary.checkedUnits > 0 else {
             return nil
         }
-        return Double(summary.goodUnits) / Double(summary.totalUnits)
+        return Double(summary.goodUnits) / Double(summary.checkedUnits)
     }
 
     private static func actionableIssueKinds(in result: AnalysisResult) -> Set<MovementIssueKind> {

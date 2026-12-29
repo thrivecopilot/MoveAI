@@ -224,7 +224,8 @@ enum MuayThaiAnalyzer {
             detectedTechnique: resolvedDetectedTechnique,
             detectionConfidence: resolvedConfidence,
             preflight: preflight,
-            debugContext: "combo=\(techniquesLabel)"
+            debugContext: "combo=\(techniquesLabel)",
+            detectedCombination: combination(in: classifiedAttempts)
         )
     }
 
@@ -235,7 +236,8 @@ enum MuayThaiAnalyzer {
         detectedTechnique: MuayThaiTechnique?,
         detectionConfidence: Double?,
         preflight: PreflightAssessment,
-        debugContext: String
+        debugContext: String,
+        detectedCombination: [MuayThaiTechnique]? = nil
     ) -> AnalysisResult {
         var feedback = outcome.feedback
 
@@ -245,7 +247,8 @@ enum MuayThaiAnalyzer {
 
         let coverageNote = coverageNote(
             stanceResolution: stanceResolution,
-            blockedEntries: outcome.blockedEntries
+            blockedEntries: outcome.blockedEntries,
+            quickJabCount: outcome.attemptsNotFullyChecked
         )
 
         if let coverageNote {
@@ -263,14 +266,19 @@ enum MuayThaiAnalyzer {
             )
         }
 
-        let score = MuayThaiScoring.score(feedback: feedback, attemptsCount: attemptCount)
+        let score = MuayThaiScoring.score(
+            feedback: feedback,
+            // A strike that wasn't fully checked must not lift the score.
+            attemptsCount: attemptCount - outcome.attemptsNotFullyChecked
+        )
         let analysisSummary = AnalysisSummaryBuilder.build(
             movementType: .muayThai,
             feedback: feedback,
             reps: nil,
             depthMetrics: nil,
             attemptsCount: attemptCount,
-            attemptsNeedingAttention: outcome.attemptsWithIssues
+            attemptsNeedingAttention: outcome.attemptsWithIssues,
+            attemptsNotFullyChecked: outcome.attemptsNotFullyChecked
         )
 
         let triggered = feedback.compactMap { $0.issueKind?.rawValue }.joined(separator: ", ")
@@ -283,8 +291,21 @@ enum MuayThaiAnalyzer {
             feedback: feedback.sorted { $0.timestamp < $1.timestamp },
             analysisSummary: analysisSummary,
             detectedTechnique: detectedTechnique,
-            detectionConfidence: detectionConfidence
+            detectionConfidence: detectionConfidence,
+            detectedCombination: detectedCombination
         )
+    }
+
+    /// The strikes a mixed clip is made of, in the order they first appear. Nil when one strike
+    /// clearly dominates, so a stray misread strike doesn't change the clip's name.
+    private static func combination(in attempts: [MuayThaiClassifiedAttempt]) -> [MuayThaiTechnique]? {
+        let counts = Dictionary(grouping: attempts, by: \.technique).mapValues(\.count)
+        let most = counts.values.max() ?? 0
+        var strikes: [MuayThaiTechnique] = []
+        for technique in attempts.map(\.technique) where !strikes.contains(technique) && (counts[technique] ?? 0) * 2 > most {
+            strikes.append(technique)
+        }
+        return strikes.count > 1 ? strikes : nil
     }
 
     private static func blockedEntries(for techniques: Set<MuayThaiTechnique>) -> [MuayThaiIssueCatalogEntry] {
@@ -522,26 +543,40 @@ enum MuayThaiAnalyzer {
         keypoint(joint, in: pose)?.position
     }
 
+    /// What a check looks at, so that a missing check doesn't read like a fault.
+    private static let checkNames: [MovementIssueKind: String] = [
+        .muayThaiCrossRearHeelNotPivoting: "rear heel pivot",
+        .muayThaiRoundhouseNoSupportFootPivot: "support foot pivot",
+        .muayThaiRoundhouseKickingWithFoot: "shin or foot contact",
+        .muayThaiMovementFlatFooted: "weight on the balls of the feet",
+    ]
+
     private static func coverageNote(
         stanceResolution: FightStanceResolution,
-        blockedEntries: [MuayThaiIssueCatalogEntry]
+        blockedEntries: [MuayThaiIssueCatalogEntry],
+        quickJabCount: Int
     ) -> String? {
         var notes: [String] = []
 
         if stanceResolution.stance == .unknown {
-            notes.append("stance could not be inferred")
+            notes.append("It wasn't clear which foot is in front.")
         }
 
         if !blockedEntries.isEmpty {
             let blockedNames = blockedEntries
-                .map { humanReadableIssueName($0.issueKind) }
+                .map { checkNames[$0.issueKind] ?? humanReadableIssueName($0.issueKind).lowercased() }
                 .sorted()
                 .joined(separator: ", ")
-            notes.append("blocked checks: \(blockedNames)")
+            notes.append("Not checked, because video can't show it yet: \(blockedNames).")
+        }
+
+        if quickJabCount > 0 {
+            let jabs = quickJabCount == 1 ? "1 jab" : "\(quickJabCount) jabs"
+            notes.append("The guard and the return weren't checked on \(jabs), because the cross came right after.")
         }
 
         guard !notes.isEmpty else { return nil }
-        return "Analysis coverage limited (\(notes.joined(separator: "; ")))."
+        return notes.joined(separator: " ")
     }
 
     private static func humanReadableIssueName(_ kind: MovementIssueKind) -> String {
