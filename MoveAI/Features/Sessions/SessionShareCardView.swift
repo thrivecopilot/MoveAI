@@ -2,7 +2,7 @@
 //  SessionShareCardView.swift
 //  MoveAI
 //
-//  Dark-athletic shareable telemetry card (WHOOP × Strava style) rendered via
+//  Shareable score card, black in light and dark mode, rendered via
 //  ImageRenderer for 1-tap sharing to iMessage, WhatsApp, X, Instagram, etc.
 //
 
@@ -14,20 +14,15 @@ struct SessionShareCardView: View {
     let session: Session
     let analysisResult: AnalysisResult
 
-    private let obsidianCanvas = Color(red: 0.04, green: 0.047, blue: 0.063)    // #0A0C10
-    private let carbonSurface = Color(red: 0.082, green: 0.094, blue: 0.122)    // #15181F
-    private let elevatedSurface = Color(red: 0.106, green: 0.125, blue: 0.165)  // #1B202A
+    private let obsidianCanvas = Color.black
+    private let carbonSurface = Color(white: 0.11)
+    private let elevatedSurface = Color(white: 0.11)
 
     private var summary: AnalysisSummary? {
         AnalysisSummaryBuilder.buildLegacy(from: analysisResult)
     }
 
-    private var scoreTier: String {
-        if analysisResult.score >= 85 { return "ELITE FORM" }
-        if analysisResult.score >= 75 { return "SOLID FORM" }
-        if analysisResult.score >= 60 { return "BUILDING" }
-        return "FOCUS AREA"
-    }
+    private var scoreTier: String { ShareWording.grade(analysisResult.score) }
 
     private var unitPluralLabel: String {
         guard let summary else { return "REPS" }
@@ -38,50 +33,17 @@ struct SessionShareCardView: View {
         }
     }
 
-    private var telemetryPillText: String? {
-        guard let summary, summary.totalUnits > 0 else { return nil }
-        switch summary.unitKind {
-        case .rep:
-            return "\(summary.goodUnits)/\(summary.totalUnits) GOOD"
-        case .strike:
-            return "\(summary.totalUnits) \(summary.totalUnits == 1 ? "STRIKE" : "STRIKES")"
-        case .attempt:
-            return "\(summary.goodUnits)/\(summary.totalUnits) CLEAN"
-        }
-    }
+    private var telemetryPillText: String? { ShareWording.count(summary) }
 
-    private var topFeedback: [FormFeedback] {
-        Array(
-            analysisResult.feedback
-                .filter { $0.severity == .critical || $0.severity == .warning }
-                .prefix(2)
-        )
+    /// The same words as in the app, one line for each fault.
+    private var topFaults: [FormFault] {
+        Array(FormFault.all(in: analysisResult).prefix(2))
     }
 
     var body: some View {
         ZStack {
-            // Obsidian base + subtle WHOOP × Strava diagonal telemetry glow
+            // Flat black, like the video screen
             obsidianCanvas
-
-            LinearGradient(
-                colors: [
-                    CoachTheme.Palette.accent.opacity(0.14),
-                    Color.clear,
-                    CoachTheme.Palette.energy.opacity(0.10)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-
-            RadialGradient(
-                colors: [
-                    CoachTheme.Palette.scoreColor(analysisResult.score).opacity(0.14),
-                    Color.clear
-                ],
-                center: .topTrailing,
-                startRadius: 12,
-                endRadius: 240
-            )
 
             VStack(alignment: .leading, spacing: 18) {
                 // Top bar: MOVEAI wordmark + date
@@ -90,9 +52,8 @@ struct SessionShareCardView: View {
                         Circle()
                             .fill(CoachTheme.Palette.accent)
                             .frame(width: 8, height: 8)
-                            .shadow(color: CoachTheme.Palette.accent.opacity(0.75), radius: 5)
                         Text("MOVEAI")
-                            .font(.system(size: 13.5, weight: .black, design: .rounded))
+                            .font(.system(size: 13.5, weight: .black))
                             .tracking(2.2)
                             .foregroundColor(.white)
                     }
@@ -112,7 +73,7 @@ struct SessionShareCardView: View {
                 // Movement title + discipline eyebrow
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 6) {
-                        Text("FORM TELEMETRY")
+                        Text("FORM CHECK")
                             .font(.system(size: 10.5, weight: .heavy))
                             .tracking(1.6)
                             .foregroundColor(CoachTheme.Palette.accent)
@@ -122,14 +83,14 @@ struct SessionShareCardView: View {
                                 .font(.system(size: 11, weight: .bold))
                                 .foregroundColor(.white.opacity(0.35))
                             Text(telemetryPillText)
-                                .font(.system(size: 10.5, weight: .heavy, design: .rounded))
+                                .font(.system(size: 10.5, weight: .heavy))
                                 .tracking(1.1)
                                 .foregroundColor(CoachTheme.Palette.energy)
                         }
                     }
 
                     Text(session.displayName)
-                        .font(.system(size: 27, weight: .bold, design: .rounded))
+                        .font(.system(size: 27, weight: .bold))
                         .foregroundColor(.white)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
@@ -170,7 +131,7 @@ struct SessionShareCardView: View {
                         } else {
                             statColumn(
                                 value: "\(Int(analysisResult.score.rounded()))%",
-                                label: "MECHANICS INDEX",
+                                label: "FORM SCORE",
                                 accent: CoachTheme.Palette.scoreColor(analysisResult.score)
                             )
                         }
@@ -187,20 +148,20 @@ struct SessionShareCardView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
 
                 // Top coaching takeaway
-                if !topFeedback.isEmpty {
+                if !topFaults.isEmpty {
                     VStack(alignment: .leading, spacing: 9) {
-                        Text(topFeedback.count == 1 ? "TOP TAKEAWAY" : "TOP COACHING CUES")
+                        Text("WORKING ON")
                             .font(.system(size: 10, weight: .heavy))
                             .tracking(1.3)
                             .foregroundColor(.white.opacity(0.54))
 
-                        ForEach(topFeedback, id: \.id) { item in
+                        ForEach(topFaults) { fault in
                             HStack(alignment: .top, spacing: 9) {
                                 Circle()
-                                    .fill(item.severity == .critical ? CoachTheme.Palette.danger : CoachTheme.Palette.warning)
+                                    .fill(CoachTheme.Palette.fix)
                                     .frame(width: 7, height: 7)
                                     .padding(.top, 5)
-                                Text(item.message)
+                                Text(fault.lines.fault)
                                     .font(.system(size: 13, weight: .semibold))
                                     .foregroundColor(.white.opacity(0.92))
                                     .fixedSize(horizontal: false, vertical: true)
@@ -220,7 +181,7 @@ struct SessionShareCardView: View {
                         Circle()
                             .fill(CoachTheme.Palette.success)
                             .frame(width: 7, height: 7)
-                        Text("CLEAN MECHANICS · NO CRITICAL FORM FLAGS")
+                        Text("NOTHING TO FIX")
                             .font(.system(size: 10.5, weight: .bold))
                             .tracking(0.9)
                             .foregroundColor(CoachTheme.Palette.success)
@@ -241,7 +202,7 @@ struct SessionShareCardView: View {
 
                 // Footer attribution
                 HStack {
-                    Text("ON-DEVICE BIOMECHANICAL ANALYSIS")
+                    Text("ANALYZED ON IPHONE")
                         .font(.system(size: 9.5, weight: .bold))
                         .tracking(1.1)
                         .foregroundColor(.white.opacity(0.45))
@@ -262,7 +223,7 @@ struct SessionShareCardView: View {
     private func statColumn(value: String, label: String, accent: Color = .white) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(value)
-                .font(.system(size: 22, weight: .bold, design: .rounded))
+                .font(.system(size: 22, weight: .bold))
                 .monospacedDigit()
                 .foregroundColor(accent)
             Text(label)

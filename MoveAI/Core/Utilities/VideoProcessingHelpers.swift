@@ -138,9 +138,9 @@ public enum VideoProcessingHelpers {
         case (1, 0, 0, -1):
             return .downMirrored
         case (0, 1, 1, 0):
-            return .rightMirrored
-        case (0, -1, -1, 0):
             return .leftMirrored
+        case (0, -1, -1, 0):
+            return .rightMirrored
         default:
             return .up
         }
@@ -195,6 +195,7 @@ public enum VideoProcessingHelpers {
         
         // Extract frames
         for i in 0..<totalFrames {
+            try Task.checkCancellation()
             let time = CMTime(seconds: Double(i) * frameInterval, preferredTimescale: 600)
             
             do {

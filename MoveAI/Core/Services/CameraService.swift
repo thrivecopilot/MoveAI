@@ -31,6 +31,11 @@ class CameraService: NSObject, ObservableObject {
     private var recordingTimer: Timer?
     private var recordingStartTime: Date?
     private var discardedRecordingURL: URL?
+    /// Set when a recording ended by itself, such as when a call came in or the phone was full.
+    private var hasRecordingEnded = false
+    /// The video of a recording that ended by itself, if it can be used.
+    private var endedRecordingURL: URL?
+    private var finishContinuation: CheckedContinuation<URL?, Never>?
     @Published var currentCameraPosition: AVCaptureDevice.Position = .back
     private var videoInput: AVCaptureDeviceInput?
     
@@ -156,6 +161,8 @@ class CameraService: NSObject, ObservableObject {
         let fileName = "\(movementType.rawValue)_\(Date().timeIntervalSince1970).mov"
         let fileURL = documentsPath.appendingPathComponent(fileName)
         
+        hasRecordingEnded = false
+        endedRecordingURL = nil
         videoOutput.startRecording(to: fileURL, recordingDelegate: self)
         
         isRecording = true
@@ -182,10 +189,32 @@ class CameraService: NSObject, ObservableObject {
         return videoOutput.outputFileURL
     }
     
+    /// Stops the recording and waits until its file is complete and can be read.
+    /// Returns nil when there is no usable video.
+    func finishRecording() async -> URL? {
+        guard isRecording, finishContinuation == nil else { return nil }
+        if hasRecordingEnded {
+            _ = stopRecording()
+            return endedRecordingURL
+        }
+        return await withCheckedContinuation { continuation in
+            finishContinuation = continuation
+            if stopRecording() == nil {
+                finishContinuation = nil
+                continuation.resume(returning: nil)
+            }
+        }
+    }
+    
     /// Stop an in-progress recording and delete its file (the camera was closed).
     func cancelRecording() {
         guard isRecording else { return }
-        discardedRecordingURL = stopRecording()
+        let url = stopRecording()
+        if hasRecordingEnded {
+            if let url { try? FileManager.default.removeItem(at: url) }
+        } else {
+            discardedRecordingURL = url
+        }
     }
     
     // MARK: - Preview Layer
@@ -279,8 +308,20 @@ extension CameraService: AVCaptureFileOutputRecordingDelegate {
                 try? FileManager.default.removeItem(at: outputFileURL)
                 return
             }
-            if let error = error {
+            // Some errors only say why the recording ended. The video is still good.
+            let isUsable = error.map {
+                ($0 as NSError).userInfo[AVErrorRecordingSuccessfullyFinishedKey] as? Bool ?? false
+            } ?? true
+            if let error, !isUsable {
                 self.errorMessage = "Recording failed: \(error.localizedDescription)"
+            }
+            let usableURL = isUsable ? outputFileURL : nil
+            if let continuation = self.finishContinuation {
+                self.finishContinuation = nil
+                continuation.resume(returning: usableURL)
+            } else {
+                self.hasRecordingEnded = true
+                self.endedRecordingURL = usableURL
             }
         }
     }

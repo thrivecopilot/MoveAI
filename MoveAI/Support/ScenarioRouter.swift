@@ -26,7 +26,6 @@ enum UIScenario: String, CaseIterable {
     case videoReviewOverviewExpanded = "VideoReview_overview_expanded"
     case videoReviewRunningCollapsed = "VideoReview_running_collapsed"
     case videoReviewRunningMedium = "VideoReview_running_medium"
-    case workoutSummaryDefault = "WorkoutSummary_default"
     case poseOverlayDetected = "PoseOverlay_detected"
     case poseOverlayHighlights = "PoseOverlay_highlights"
     case poseOverlayNoPose = "PoseOverlay_noPose"
@@ -150,8 +149,12 @@ struct ScenarioHostView: View {
                     transaction.animation = nil
                 }
             }
-            .accessibilityIdentifier("ScenarioRoot_\(scenario.rawValue)")
-            .accessibilityElement(children: .contain)
+            // Beside the screen, not around it: a name around it replaces the name of the screen's own root.
+            .background {
+                Color.clear
+                    .accessibilityElement()
+                    .accessibilityIdentifier("ScenarioRoot_\(scenario.rawValue)")
+            }
     }
 }
 
@@ -187,21 +190,19 @@ private enum ScenarioViews {
         case .onboardingSignin:
             return AnyView(AppleSignInStepView(appleAuthManager: AppleAuthManager(), onSignInSuccess: {}))
         case .onboardingHealth:
-            return AnyView(HealthPermissionStepView(healthManager: HealthManager(), onPermissionGranted: {}))
+            return AnyView(HealthPermissionStepView(onPermissionGranted: {}))
         case .onboardingPersonalInfo:
             return AnyView(PersonalInfoStepView(onComplete: {}))
         case .videoReviewOverviewCollapsed:
-            return videoReviewView(sessionManager: sessionManager, sheetState: .collapsed)
+            return videoReviewView(sessionManager: sessionManager, details: nil)
         case .videoReviewOverviewMedium:
-            return videoReviewView(sessionManager: sessionManager, sheetState: .medium)
+            return videoReviewView(sessionManager: sessionManager, details: .half)
         case .videoReviewOverviewExpanded:
-            return videoReviewView(sessionManager: sessionManager, sheetState: .expanded)
+            return videoReviewView(sessionManager: sessionManager, details: .full)
         case .videoReviewRunningCollapsed:
-            return videoReviewView(sessionManager: sessionManager, sheetState: .collapsed)
+            return videoReviewView(sessionManager: sessionManager, details: nil)
         case .videoReviewRunningMedium:
-            return videoReviewView(sessionManager: sessionManager, sheetState: .medium)
-        case .workoutSummaryDefault:
-            return AnyView(OverviewTabView(analysisResult: PreviewData.analysisResult()))
+            return videoReviewView(sessionManager: sessionManager, details: .half)
         case .poseOverlayDetected:
             return poseOverlayView(pose: ScenarioFixtures.poseOverlayDetected())
         case .poseOverlayHighlights:
@@ -240,19 +241,19 @@ private enum ScenarioViews {
                 )
             )
         case .videoReviewIssuesEmptyMedium:
-            return videoReviewView(sessionManager: sessionManager, sheetState: .medium, tab: .issues)
+            return videoReviewView(sessionManager: sessionManager, details: .half)
         case .videoReviewIssuesEmptyExpanded:
-            return videoReviewView(sessionManager: sessionManager, sheetState: .expanded, tab: .issues)
+            return videoReviewView(sessionManager: sessionManager, details: .full)
         case .videoReviewIssuesPopulatedMedium:
-            return videoReviewView(sessionManager: sessionManager, sheetState: .medium, tab: .issues)
+            return videoReviewView(sessionManager: sessionManager, details: .half)
         case .videoReviewIssuesPopulatedExpanded:
-            return videoReviewView(sessionManager: sessionManager, sheetState: .expanded, tab: .issues)
+            return videoReviewView(sessionManager: sessionManager, details: .full)
         case .videoReviewNotesMedium:
-            return videoReviewView(sessionManager: sessionManager, sheetState: .medium, tab: .notes)
+            return videoReviewView(sessionManager: sessionManager, details: .half, opensNotes: true)
         case .videoReviewNotesExpanded:
-            return videoReviewView(sessionManager: sessionManager, sheetState: .expanded, tab: .notes)
+            return videoReviewView(sessionManager: sessionManager, details: .full, opensNotes: true)
         case .videoReviewDiagonalExpanded:
-            return videoReviewView(sessionManager: sessionManager, sheetState: .expanded, tab: .overview)
+            return videoReviewView(sessionManager: sessionManager, details: .full)
         case .trendsEmpty:
             return AnyView(TrendsView().environmentObject(sessionManager))
         case .sessionShareCardSquat:
@@ -273,8 +274,8 @@ private enum ScenarioViews {
 
     private static func videoReviewView(
         sessionManager: SessionManager,
-        sheetState: AnalysisSheetState,
-        tab: AnalysisSheetTab = .overview
+        details: ReviewDetailsHeight?,
+        opensNotes: Bool = false
     ) -> AnyView {
         guard let session = sessionManager.sessions.first else {
             return AnyView(Text("Missing VideoReview fixture data"))
@@ -283,8 +284,8 @@ private enum ScenarioViews {
             VideoReviewLayoutView(
                 session: session,
                 sessionManager: sessionManager,
-                initialSheetState: sheetState,
-                initialTab: tab
+                initialDetails: details,
+                opensNotes: opensNotes
             )
             .environmentObject(TabBarVisibility())
         )
@@ -366,8 +367,7 @@ private enum ScenarioFixtures {
             return [runningVideoReviewSession()]
         case .trendsSquatFocus:
             return trendsSquatFocusSessions()
-        case .workoutSummaryDefault,
-             .poseOverlayDetected,
+        case .poseOverlayDetected,
              .poseOverlayHighlights,
              .poseOverlayNoPose,
              .dataInputPrefilled,
@@ -610,7 +610,10 @@ private enum ScenarioFixtures {
         notes: String?
     ) -> Session {
         let analysisResult = score.map { AnalysisResult(score: $0, feedback: []) }
+        // The same every time, because the id is part of the row's name in snapshots.
+        let id = UUID(uuidString: String(format: "00000000-0000-0000-0000-%012d", Int(timestamp.timeIntervalSince1970)))
         return Session(
+            id: id ?? UUID(),
             movementType: movementType,
             videoURL: URL(fileURLWithPath: "/dev/null"),
             timestamp: timestamp,

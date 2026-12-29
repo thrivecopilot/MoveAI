@@ -41,17 +41,3 @@ struct IssueSummary: Identifiable {
     
     var momentsCount: Int { occurrences.count }
 }
-
-struct CoachingCueOverlay {
-    let title: String
-    let severity: FeedbackSeverity
-    let cue: CoachingCue
-    let rationale: String?
-}
-
-struct ReviewMarker: Identifiable {
-    let id: UUID
-    let issueId: UUID
-    let time: TimeInterval
-    let severity: FeedbackSeverity
-}

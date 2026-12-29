@@ -1,138 +1,74 @@
 import SwiftUI
+import UIKit
 
 enum CoachTheme {
+    /// Black, white and grey, plus one color. Yellow always means "fix this" and nothing else.
     enum Palette {
-        // High-energy athletic telemetry accents (WHOOP / Strava inspired)
-        static let accent = Color(red: 0.13, green: 0.83, blue: 0.93)         // Electric telemetry cyan (#22D3EE)
-        static let energy = Color(red: 0.99, green: 0.30, blue: 0.01)         // Strava signal orange (#FC4C02)
-        static let success = Color(red: 0.13, green: 0.77, blue: 0.37)        // Optimal green (#22C55E)
-        static let warning = Color(red: 0.96, green: 0.62, blue: 0.04)        // Caution amber (#F59E0B)
-        static let danger = Color(red: 0.94, green: 0.27, blue: 0.27)         // Critical crimson (#EF4444)
+        static let background = dynamic(light: 0xFFFFFF, dark: 0x000000)
+        static let tile = dynamic(light: 0xF1F1F3, dark: 0x1A1A1C)
+        static let ink = dynamic(light: 0x0B0B0C, dark: 0xFFFFFF)
+        static let muted = dynamic(light: 0x5E5E66, dark: 0xA9A9B0)
+        /// Names of movements that are not selected. Large text only.
+        static let faint = dynamic(light: 0x8C8C94, dark: 0x6E6E76)
+        static let line = dynamic(light: 0xDEDEE2, dark: 0x303034)
+        /// Text and icons on top of `ink`.
+        static let inverse = dynamic(light: 0xFFFFFF, dark: 0x000000)
+        /// The thing to fix. For marks, not for text: it is too light to read on white.
+        static let fix = dynamic(light: 0xF0A400, dark: 0xFFD21F)
+        /// `fix` on top of video, in light and dark mode.
+        static let fixOnVideo = Color(uiColor: UIColor(hex: 0xFFD21F))
+        /// Recording and deleting only.
+        static let danger = dynamic(light: 0xD70015, dark: 0xFF453A)
 
-        /// Adaptive accent for text & icons so Light Mode stays legible.
-        static func accentForeground(for scheme: ColorScheme) -> Color {
-            scheme == .dark ? accent : Color(red: 0.03, green: 0.57, blue: 0.70)
-        }
+        static let accent = ink
+        static let energy = ink
+        static let success = ink
+        static let warning = fix
 
-        /// Deep matte obsidian canvas in dark mode; clean alabaster in light mode.
-        static func canvas(for scheme: ColorScheme) -> Color {
-            scheme == .dark
-                ? Color(red: 0.04, green: 0.047, blue: 0.063)   // #0A0C10
-                : Color(red: 0.96, green: 0.965, blue: 0.975)   // #F5F6F9
-        }
-
-        static func screenGradient(for scheme: ColorScheme) -> LinearGradient {
-            if scheme == .dark {
-                return LinearGradient(
-                    colors: [
-                        Color(red: 0.045, green: 0.055, blue: 0.075),
-                        Color(red: 0.035, green: 0.042, blue: 0.056),
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            }
-
-            return LinearGradient(
-                colors: [
-                    Color(red: 0.965, green: 0.97, blue: 0.98),
-                    Color(red: 0.945, green: 0.955, blue: 0.97),
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-        }
-
-        /// Matte carbon card surface — crisp, flat, zero muddy gradients.
-        static func surfaceColor(for scheme: ColorScheme) -> Color {
-            scheme == .dark
-                ? Color(red: 0.082, green: 0.094, blue: 0.122)  // #15181F
-                : Color.white
-        }
-
-        static func elevatedSurfaceColor(for scheme: ColorScheme) -> Color {
-            scheme == .dark
-                ? Color(red: 0.106, green: 0.125, blue: 0.165)  // #1B202A
-                : Color.white
-        }
-
-        static func surfaceFill(for scheme: ColorScheme) -> LinearGradient {
-            let base = surfaceColor(for: scheme)
-            return LinearGradient(
-                colors: [base, base],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        }
-
-        static func elevatedSurfaceFill(for scheme: ColorScheme) -> LinearGradient {
-            if scheme == .dark {
-                return LinearGradient(
-                    colors: [
-                        Color(red: 0.115, green: 0.138, blue: 0.185),
-                        Color(red: 0.086, green: 0.102, blue: 0.138),
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-            }
-
-            return LinearGradient(
-                colors: [
-                    Color.white,
-                    Color(red: 0.95, green: 0.97, blue: 0.99),
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        }
-
-        static func stroke(for scheme: ColorScheme) -> Color {
-            scheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.07)
-        }
-
-        static func elevatedStroke(for scheme: ColorScheme) -> Color {
-            scheme == .dark ? Color.white.opacity(0.13) : Color.black.opacity(0.09)
-        }
-
-        static func chromeBackground(for scheme: ColorScheme) -> Color {
-            scheme == .dark
-                ? Color(red: 0.045, green: 0.052, blue: 0.070).opacity(0.96)
-                : Color.white.opacity(0.96)
-        }
+        static func accentForeground(for scheme: ColorScheme) -> Color { ink }
+        static func canvas(for scheme: ColorScheme) -> Color { background }
+        static func surfaceColor(for scheme: ColorScheme) -> Color { tile }
+        static func surfaceFill(for scheme: ColorScheme) -> Color { tile }
+        static func elevatedSurfaceFill(for scheme: ColorScheme) -> Color { tile }
+        static func stroke(for scheme: ColorScheme) -> Color { line }
 
         static func secondarySurface(for scheme: ColorScheme) -> Color {
-            scheme == .dark ? Color.white.opacity(0.06) : Color.black.opacity(0.045)
+            ink.opacity(scheme == .dark ? 0.09 : 0.06)
         }
 
         static func chipBackground(_ tint: Color, for scheme: ColorScheme) -> Color {
-            scheme == .dark ? tint.opacity(0.16) : tint.opacity(0.13)
+            tint.opacity(scheme == .dark ? 0.16 : 0.10)
         }
 
-        static func scoreColor(_ score: Double) -> Color {
-            if score >= 80 { return success }
-            if score >= 60 { return warning }
-            return danger
-        }
+        /// A score is a number, not a verdict, so it has no color of its own.
+        static func scoreColor(_ score: Double) -> Color { ink }
 
-        static func scoreColor(_ score: Int) -> Color {
-            scoreColor(Double(score))
+        private static func dynamic(light: UInt32, dark: UInt32) -> Color {
+            Color(uiColor: UIColor { traits in
+                UIColor(hex: traits.userInterfaceStyle == .dark ? dark : light)
+            })
         }
     }
 
     enum Typography {
-        static let heroMetric = Font.system(size: 40, weight: .bold, design: .rounded)
-        static let metricValue = Font.system(size: 24, weight: .bold, design: .rounded)
-        static let screenTitle = Font.system(size: 30, weight: .bold, design: .rounded)
-        static let sectionTitle = Font.system(size: 24, weight: .bold)
-        static let cardTitle = Font.system(size: 20, weight: .bold)
+        static let heroMetric = display(40)
+        static let metricValue = display(24)
+        static let screenTitle = display(32)
+        static let sectionTitle = display(26)
+        static let cardTitle = display(22)
         static let title = Font.system(size: 18, weight: .bold)
         static let subtitle = Font.system(size: 16, weight: .semibold)
         static let body = Font.system(size: 15, weight: .regular)
         static let meta = Font.system(size: 13, weight: .medium)
         static let caption = Font.system(size: 12, weight: .semibold)
-        static let chip = Font.system(size: 12, weight: .semibold)
-        static let eyebrow = Font.system(size: 11, weight: .bold)
+        static let chip = Font.system(size: 13, weight: .semibold)
+        static let eyebrow = Font.system(size: 13, weight: .medium)
+
+        /// Condensed type for headlines and numbers. In views, prefer `coachDisplay(_:)`,
+        /// which also follows the reader's text size.
+        static func display(_ size: CGFloat) -> Font {
+            .system(size: size, weight: .heavy).width(.condensed)
+        }
     }
 
     enum Corners {
@@ -159,5 +95,35 @@ enum CoachTheme {
         static let difficultyChipMinWidth: CGFloat = 104
         static let cardPadding: CGFloat = 16
         static let cardSpacing: CGFloat = 12
+    }
+}
+
+extension UIColor {
+    convenience init(hex: UInt32) {
+        self.init(
+            red: CGFloat((hex >> 16) & 0xFF) / 255,
+            green: CGFloat((hex >> 8) & 0xFF) / 255,
+            blue: CGFloat(hex & 0xFF) / 255,
+            alpha: 1
+        )
+    }
+}
+
+private struct CoachDisplayModifier: ViewModifier {
+    @ScaledMetric private var size: CGFloat
+
+    init(size: CGFloat, relativeTo style: Font.TextStyle) {
+        _size = ScaledMetric(wrappedValue: size, relativeTo: style)
+    }
+
+    func body(content: Content) -> some View {
+        content.font(CoachTheme.Typography.display(size))
+    }
+}
+
+extension View {
+    /// Condensed headline type that grows with the reader's text size.
+    func coachDisplay(_ size: CGFloat, relativeTo style: Font.TextStyle = .largeTitle) -> some View {
+        modifier(CoachDisplayModifier(size: size, relativeTo: style))
     }
 }

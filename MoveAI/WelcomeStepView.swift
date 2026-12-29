@@ -7,98 +7,58 @@
 
 import SwiftUI
 
+/// The first screen: what the app does, in one line and three facts.
 struct WelcomeStepView: View {
-    @Environment(\.colorScheme) private var colorScheme
-    var onContinue: (() -> Void)? = nil
+    var onContinue: (() -> Void)?
 
     var body: some View {
-        VStack(spacing: 20) {
-            Spacer(minLength: 16)
-
-            CoachCard(elevated: true) {
-                VStack(alignment: .leading, spacing: 14) {
-                    CoachEyebrow(text: "AI Movement Telemetry", color: CoachTheme.Palette.accentForeground(for: colorScheme))
-
-                    Text("Welcome to MoveAI")
-                        .font(CoachTheme.Typography.screenTitle)
-
-                    Text("Film your training and get instant, frame-by-frame biomechanical coaching tailored to your proportions.")
-                        .font(CoachTheme.Typography.body)
-                        .foregroundColor(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+        OnboardingPage {
+            CoachHeadline(text: "Film a set. Fix one thing.", size: 64)
+            VStack(spacing: 0) {
+                CoachRow(title: "Prop up your phone", detail: "Side-on, with your whole body in frame")
+                CoachRow(title: "See the one thing to fix", detail: "At the moment it happens, with a cue for the next set")
+                CoachRow(title: "Watch it go away", detail: "Your first clip next to your latest")
             }
-
-            CoachCard {
-                VStack(spacing: 16) {
-                    FeatureRow(
-                        icon: "video.badge.waveform",
-                        title: "On-Device Pose Tracking",
-                        description: "Private, low-latency joint analysis right on your iPhone"
-                    )
-
-                    FeatureRow(
-                        icon: "target",
-                        title: "Actionable Coaching Cues",
-                        description: "Severity-ranked form fixes with timestamped playback"
-                    )
-
-                    FeatureRow(
-                        icon: "chart.xyaxis.line",
-                        title: "Measurable Progress",
-                        description: "Track form scores and movement trends across sessions"
-                    )
-                }
-            }
-
-            Spacer(minLength: 12)
-
+        } actions: {
             if let onContinue {
-                Button("Get Started", action: onContinue)
+                Button("Get started", action: onContinue)
                     .buttonStyle(CoachPrimaryButtonStyle())
                     .accessibilityIdentifier("Onboarding.Welcome.Continue")
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AccessibilityID.Onboarding.welcome)
     }
 }
 
-struct FeatureRow: View {
-    @Environment(\.colorScheme) private var colorScheme
-
-    let icon: String
-    let title: String
-    let description: String
+/// Words at the top, buttons at the bottom. Scrolls when large text needs the room.
+struct OnboardingPage<Content: View, Actions: View>: View {
+    @ViewBuilder var content: Content
+    @ViewBuilder var actions: Actions
 
     var body: some View {
-        HStack(spacing: 12) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(CoachTheme.Palette.secondarySurface(for: colorScheme))
-                    .frame(width: 38, height: 38)
-                Image(systemName: icon)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(CoachTheme.Palette.accentForeground(for: colorScheme))
+        ScrollView {
+            VStack(alignment: .leading, spacing: 32) {
+                content
             }
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(CoachTheme.Typography.subtitle)
-                Text(description)
-                    .font(CoachTheme.Typography.meta)
-                    .foregroundColor(.secondary)
-            }
-
-            Spacer()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 20)
+            .padding(.top, 40)
+            .padding(.bottom, 20)
         }
+        .scrollBounceBehavior(.basedOnSize)
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 12) {
+                actions
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+            .background(CoachTheme.Palette.background)
+        }
+        .background(CoachTheme.Palette.background)
     }
 }
 
 #Preview {
     WelcomeStepView(onContinue: {})
-        .preferredColorScheme(.dark)
 }

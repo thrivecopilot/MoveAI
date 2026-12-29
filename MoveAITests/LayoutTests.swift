@@ -19,12 +19,7 @@ final class LayoutTests: XCTestCase {
         // Given: A VideoPlayerView in normal mode
         let videoURL = URL(fileURLWithPath: "/test/video.mp4")
         let playback = PlaybackController(videoURL: videoURL)
-        let videoView = VideoPlayerView(
-            videoURL: videoURL,
-            poseData: nil,
-            isFullScreenMode: false,
-            playback: playback
-        )
+        let videoView = VideoPlayerView(poseData: [], isRecordedLive: false, playback: playback)
         
         // When: View is rendered
         let viewController = UIHostingController(rootView: videoView)
@@ -68,12 +63,7 @@ final class LayoutTests: XCTestCase {
         // Given: A VideoPlayerView in normal mode
         let videoURL = URL(fileURLWithPath: "/test/video.mp4")
         let playback = PlaybackController(videoURL: videoURL)
-        let videoView = VideoPlayerView(
-            videoURL: videoURL,
-            poseData: nil,
-            isFullScreenMode: false,
-            playback: playback
-        )
+        let videoView = VideoPlayerView(poseData: [], isRecordedLive: false, playback: playback)
         
         // When: View is rendered with a container width
         let containerWidth: CGFloat = 350.0  // Account for padding
@@ -125,12 +115,7 @@ final class LayoutTests: XCTestCase {
         // Given: A VideoPlayerView in normal mode
         let videoURL = URL(fileURLWithPath: "/test/video.mp4")
         let playback = PlaybackController(videoURL: videoURL)
-        let videoView = VideoPlayerView(
-            videoURL: videoURL,
-            poseData: nil,
-            isFullScreenMode: false,
-            playback: playback
-        )
+        let videoView = VideoPlayerView(poseData: [], isRecordedLive: false, playback: playback)
         
         // When: View is rendered
         let viewController = UIHostingController(rootView: videoView)
@@ -193,12 +178,7 @@ final class LayoutTests: XCTestCase {
         // Regression test: VideoPlayerView should not expand to fill entire ScrollView
         let videoURL = URL(fileURLWithPath: "/test/video.mp4")
         let playback = PlaybackController(videoURL: videoURL)
-        let videoView = VideoPlayerView(
-            videoURL: videoURL,
-            poseData: nil,
-            isFullScreenMode: false,
-            playback: playback
-        )
+        let videoView = VideoPlayerView(poseData: [], isRecordedLive: false, playback: playback)
         
         // Create a ScrollView container (like SessionDetailView uses)
         let scrollView = ScrollView {
@@ -291,5 +271,13 @@ final class LayoutTests: XCTestCase {
         )
     }
 
-
+    func testFittedSizeShowsWholePictureInsideContainer() {
+        let container = CGSize(width: 390, height: 422)
+        let fitted = VideoSurfaceLayoutCalculator.fittedSize(
+            containerSize: container,
+            displaySize: CGSize(width: 1080, height: 1920)
+        )
+        XCTAssertEqual(fitted.height, 422, accuracy: 0.01)
+        XCTAssertEqual(fitted.width, 422 * 1080 / 1920, accuracy: 0.01)
+    }
 }

@@ -21,8 +21,7 @@ final class StructuredUITests: XCTestCase {
         let videoSurface = element(app, id: "VideoReview.VideoSurface")
         expectExists(videoSurface, message: "VideoReview video surface should exist")
 
-        let playbackBar = element(app, id: "VideoReview.PlaybackBar")
-        expectExists(playbackBar, message: "VideoReview playback bar should exist")
+        expectExists(element(app, id: AID.ReviewDetails.root), message: "Review details should be open")
 
         let window = app.windows.firstMatch
         expectExists(window, message: "Main application window should exist")
@@ -64,55 +63,25 @@ final class StructuredUITests: XCTestCase {
         runAccessibilityAuditIfAvailable(app: app, auditTypes: auditTypes)
     }
 
-    func testRunningVideoReviewCollapsed_CueOverlayIsSummaryOnly() throws {
-        let scenario: StructuredUIScenario = .videoReviewRunningCollapsed
-        let app = launchScenario(scenario)
+    func testRunningVideoReview_ShowsOneFaultAndItsCue() throws {
+        let app = launchScenario(StructuredUIScenario.videoReviewRunningCollapsed)
         defer { app.terminate() }
 
-        expectExists(
-            element(app, id: "ScenarioRoot_\(scenario.rawValue)"),
-            message: "Running collapsed scenario root should exist"
-        )
-        expectExists(
-            element(app, id: AID.CueOverlay.root),
-            message: "Running collapsed scenario should show cue overlay"
-        )
-        expectExists(
-            element(app, id: AID.CueOverlay.title),
-            message: "Cue overlay title should be visible"
-        )
-        expectExists(
-            element(app, id: AID.CueOverlay.quickFix),
-            message: "Cue overlay quick-fix text should be visible"
-        )
-
-        XCTAssertFalse(
-            app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "rationale")).firstMatch.exists,
-            "Collapsed cue overlay should stay summary-only and not render rationale copy"
-        )
+        let fault = element(app, id: AID.VideoReview.fault)
+        expectExists(fault, message: "Running review should name a fault")
+        XCTAssertEqual(fault.label, "Steps are too slow")
+        expectExists(element(app, id: AID.VideoReview.cue), message: "Running review should show a cue")
+        XCTAssertFalse(app.staticTexts["Bent at the waist"].exists, "Only one fault should be on the video")
     }
 
-    func testRunningVideoReviewIssuesCard_ShowsMetricMiniCard() throws {
-        let scenario: StructuredUIScenario = .videoReviewRunningMedium
-        let app = launchScenario(scenario)
+    func testRunningVideoReviewDetails_ShowMetric() throws {
+        let app = launchScenario(StructuredUIScenario.videoReviewRunningMedium)
         defer { app.terminate() }
 
+        expectExists(element(app, id: AID.ReviewDetails.root), message: "Review details should be open")
         expectExists(
-            element(app, id: "ScenarioRoot_\(scenario.rawValue)"),
-            message: "Running medium scenario root should exist"
-        )
-
-        let issuesTab = element(app, id: AID.Tabs.issues)
-        expectExists(issuesTab, message: "Issues tab should exist in running medium scenario")
-        issuesTab.tap()
-
-        expectExists(
-            element(app, id: AID.Issues.root),
-            message: "Issues tab root should exist after selecting Issues"
-        )
-        expectExists(
-            element(app, id: "IssueMetricCard"),
-            message: "Running issues should render metric mini-card"
+            element(app, id: AID.ReviewDetails.metric),
+            message: "The open fault should show its measurement"
         )
     }
 }

@@ -53,8 +53,8 @@ final class MoveAIUITests: XCTestCase {
         )
 
         XCTAssertTrue(
-            app.navigationBars["MoveAI"].exists,
-            "Home navigation bar title should be visible"
+            element(AID.Home.root).exists,
+            "Train should be on screen"
         )
     }
 
@@ -66,31 +66,32 @@ final class MoveAIUITests: XCTestCase {
 
         tapTab("history", label: "Sessions")
         XCTAssertTrue(
-            app.navigationBars["Session History"].waitForExistence(timeout: 5),
+            element(AID.SessionHistory.root).waitForExistence(timeout: 5),
             "Should switch to Session History tab"
         )
 
         tapTab("trends", label: "Trends")
         XCTAssertTrue(
-            app.navigationBars["Trends"].waitForExistence(timeout: 5),
+            element(AID.Trends.root).waitForExistence(timeout: 5),
             "Should switch to Trends tab"
         )
 
         tapTab("profile", label: "Profile")
         XCTAssertTrue(
-            app.navigationBars["Profile"].waitForExistence(timeout: 5),
+            element(AID.Profile.root).waitForExistence(timeout: 5),
             "Should switch to Profile tab"
         )
 
         tapTab("home", label: "Train")
         XCTAssertTrue(
-            app.navigationBars["MoveAI"].waitForExistence(timeout: 5),
+            element(AID.Home.root).waitForExistence(timeout: 5),
             "Should switch back to Train/Home tab"
         )
     }
 
     func testInteractiveModalAndFilterNavigation() throws {
         // 1. Home -> Muay Thai Configure sheet -> Cancel
+        element("\(AID.Home.movementOption).muay_thai").tap()
         let configureButton = element("Home.Movement.muay_thai.Configure")
         XCTAssertTrue(configureButton.waitForExistence(timeout: 5), "Muay Thai Configure button must exist on Home")
         configureButton.tap()
@@ -99,36 +100,36 @@ final class MoveAIUITests: XCTestCase {
             element(AID.MuayThai.root).waitForExistence(timeout: 5),
             "Muay Thai technique selection sheet should open"
         )
-        let cancelMuayThai = app.buttons["Cancel"]
-        XCTAssertTrue(cancelMuayThai.waitForExistence(timeout: 3), "Cancel button must exist in Muay Thai sheet")
+        let cancelMuayThai = app.buttons["Close"]
+        XCTAssertTrue(cancelMuayThai.waitForExistence(timeout: 3), "Close button must exist in Muay Thai sheet")
         cancelMuayThai.tap()
 
         // 2. Trends -> Switch movement filter pills
         tapTab("trends", label: "Trends")
-        XCTAssertTrue(app.navigationBars["Trends"].waitForExistence(timeout: 5))
+        XCTAssertTrue(element(AID.Trends.root).waitForExistence(timeout: 5))
 
-        let muayThaiFilter = app.buttons["Muay Thai"]
+        let muayThaiFilter = element("\(AID.Trends.filterMovement).muay_thai")
         XCTAssertTrue(muayThaiFilter.waitForExistence(timeout: 3), "Muay Thai filter chip should exist on Trends")
         muayThaiFilter.tap()
 
-        let runningFilter = app.buttons["Running"]
+        let runningFilter = element("\(AID.Trends.filterMovement).running")
         XCTAssertTrue(runningFilter.waitForExistence(timeout: 3), "Running filter chip should exist on Trends")
         runningFilter.tap()
 
         // 3. Profile -> Edit Profile sheet -> Cancel
         tapTab("profile", label: "Profile")
-        XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: 5))
+        XCTAssertTrue(element(AID.Profile.root).waitForExistence(timeout: 5))
 
         let editButton = element("Profile.EditBiometricsButton")
         XCTAssertTrue(editButton.waitForExistence(timeout: 3), "Edit biometrics button must exist on Profile")
         editButton.tap()
 
         XCTAssertTrue(
-            app.navigationBars["Edit Profile"].waitForExistence(timeout: 5),
+            element("DataInputScreen").waitForExistence(timeout: 5),
             "Edit Profile sheet should open"
         )
-        let cancelEdit = app.buttons["Cancel"]
-        XCTAssertTrue(cancelEdit.waitForExistence(timeout: 3), "Cancel button must exist in Edit Profile sheet")
+        let cancelEdit = app.buttons["Close"]
+        XCTAssertTrue(cancelEdit.waitForExistence(timeout: 3), "Close button must exist in Edit Profile sheet")
         cancelEdit.tap()
     }
 }

@@ -62,4 +62,23 @@ final class PlaybackControllerTests: XCTestCase {
         playback.togglePlayPause()
         XCTAssertFalse(playback.overlayClock.isRunning)
     }
+
+    func testReplayStopsAtTheFaultAndRestoresSpeed() async throws {
+        let playback = try await makeReadyController()
+        playback.playReplay(from: 1.0, to: 1.3, rate: 0.5)
+        XCTAssertEqual(playback.playbackRate, 0.5)
+        try await waitUntil("the replay stops") { !playback.isPlaying }
+        try await waitUntil("it holds on the fault") { abs(playback.currentTime - 1.3) < 0.05 }
+        XCTAssertEqual(playback.playbackRate, 1)
+    }
+
+    func testLoopStartsAgainAtTheEnd() async throws {
+        let playback = try await makeReadyController()
+        playback.loops = true
+        playback.performSeek(to: playback.duration - 0.4)
+        playback.play()
+        try await waitUntil("it starts again") { playback.currentTime < 1 }
+        XCTAssertTrue(playback.isPlaying)
+        playback.pause()
+    }
 }

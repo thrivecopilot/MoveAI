@@ -22,11 +22,11 @@ struct HealthProfile: Equatable {
     
     var heightInCm: Double {
         let totalInches = Double(heightFeet * 12 + heightInches)
-        return totalInches * 2.54
+        return totalInches * ProfileUnits.centimetersPerInch
     }
     
     var weightInKg: Double {
-        return Double(weightLbs) * 0.453592
+        return Double(weightLbs) / ProfileUnits.poundsPerKilogram
     }
     
     var displayHeight: String {

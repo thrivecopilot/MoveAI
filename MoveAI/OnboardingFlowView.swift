@@ -13,7 +13,6 @@ struct OnboardingFlowView: View {
 
     @State private var currentStep = 0
     @EnvironmentObject private var appleAuthManager: AppleAuthManager
-    @State private var healthManager = HealthManager()
 
     private let steps = ["Welcome", "Apple Sign In", "Health Permissions", "Personal Info"]
 
@@ -23,12 +22,12 @@ struct OnboardingFlowView: View {
                 HStack(spacing: 6) {
                     ForEach(0..<steps.count, id: \.self) { index in
                         Capsule()
-                            .fill(index <= currentStep ? CoachTheme.Palette.accent : Color.white.opacity(0.14))
+                            .fill(index <= currentStep ? CoachTheme.Palette.accent : CoachTheme.Palette.line)
                             .frame(height: 4)
                             .animation(CoachTheme.Motion.standard, value: currentStep)
                     }
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 20)
                 .padding(.top, 14)
                 .accessibilityIdentifier(AccessibilityID.Onboarding.progress)
 
@@ -48,7 +47,6 @@ struct OnboardingFlowView: View {
                     .accessibilityIdentifier(AccessibilityID.Onboarding.signIn)
 
                     HealthPermissionStepView(
-                        healthManager: healthManager,
                         onPermissionGranted: {
                             moveToNextStep()
                         }
@@ -88,5 +86,4 @@ struct OnboardingFlowView: View {
         hasHealthPermissions: .constant(false)
     )
     .environmentObject(AppleAuthManager())
-    .preferredColorScheme(.dark)
 }

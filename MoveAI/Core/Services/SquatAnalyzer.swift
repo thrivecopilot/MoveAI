@@ -492,6 +492,8 @@ struct SquatAnalyzer {
         
         // Window size for detecting local extrema (avoid noise)
         let windowSize = 5
+        // Too short to have a top or bottom with a full window on both sides.
+        guard smoothedHeights.count >= 2 * windowSize else { return [] }
         
         // Find local minima (bottom positions - hip is lowest, Y is minimum)
         for i in windowSize..<(smoothedHeights.count - windowSize) {

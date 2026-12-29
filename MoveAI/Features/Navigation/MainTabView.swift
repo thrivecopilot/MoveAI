@@ -24,18 +24,9 @@ enum MainTab: String, CaseIterable {
 
     var iconName: String {
         switch self {
-        case .home: return "flame.fill"
-        case .history: return "play.square.stack.fill"
-        case .trends: return "chart.xyaxis.line"
-        case .profile: return "person.fill"
-        }
-    }
-
-    var inactiveIconName: String {
-        switch self {
-        case .home: return "flame"
-        case .history: return "play.square.stack"
-        case .trends: return "chart.xyaxis.line"
+        case .home: return "figure.strengthtraining.traditional"
+        case .history: return "square.stack"
+        case .trends: return "chart.line.uptrend.xyaxis"
         case .profile: return "person"
         }
     }
@@ -85,67 +76,38 @@ final class TabBarVisibility: ObservableObject {
 }
 
 private struct AthleticTabBar: View {
-    @Environment(\.colorScheme) private var colorScheme
     @Binding var selectedTab: MainTab
 
-    private var activeColor: Color {
-        CoachTheme.Palette.accentForeground(for: colorScheme)
-    }
-
-    private var inactiveColor: Color {
-        colorScheme == .dark ? Color.white.opacity(0.45) : Color.secondary.opacity(0.75)
-    }
-
     var body: some View {
-        VStack(spacing: 0) {
-            Rectangle()
-                .fill(CoachTheme.Palette.stroke(for: colorScheme))
-                .frame(height: 1)
-
-            HStack(spacing: 0) {
-                ForEach(MainTab.allCases, id: \.self) { tab in
-                    let isSelected = selectedTab == tab
-                    Button(action: {
-                        guard selectedTab != tab else { return }
-                        CoachHaptics.selection()
-                        withAnimation(CoachTheme.Motion.quick) {
-                            selectedTab = tab
-                        }
-                    }) {
-                        VStack(spacing: 4) {
-                            Capsule()
-                                .fill(isSelected ? activeColor : Color.clear)
-                                .frame(width: 22, height: 2.5)
-                                .padding(.bottom, 2)
-                                .accessibilityHidden(true)
-
-                            Image(systemName: isSelected ? tab.iconName : tab.inactiveIconName)
-                                .font(.system(size: 19, weight: isSelected ? .bold : .medium))
-                                .foregroundColor(isSelected ? activeColor : inactiveColor)
-
-                            Text(tab.title.uppercased())
-                                .font(.system(size: 9.5, weight: isSelected ? .bold : .semibold))
-                                .tracking(0.6)
-                                .foregroundColor(isSelected ? activeColor : inactiveColor)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 4)
-                        .padding(.bottom, 8)
-                        .contentShape(Rectangle())
+        HStack(spacing: 0) {
+            ForEach(MainTab.allCases, id: \.self) { tab in
+                let isSelected = selectedTab == tab
+                Button {
+                    guard !isSelected else { return }
+                    CoachHaptics.selection()
+                    selectedTab = tab
+                } label: {
+                    VStack(spacing: 4) {
+                        Image(systemName: tab.iconName)
+                            .symbolVariant(isSelected ? .fill : .none)
+                            .font(.system(size: 21, weight: isSelected ? .semibold : .regular))
+                            .frame(height: 26)
+                        Text(tab.title)
+                            .font(.system(size: 11, weight: isSelected ? .bold : .medium))
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("\(AccessibilityID.MainTabBar.button).\(tab.rawValue)")
-                    .accessibilityLabel(tab.title)
-                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                    .foregroundColor(isSelected ? CoachTheme.Palette.ink : CoachTheme.Palette.muted)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("\(AccessibilityID.MainTabBar.button).\(tab.rawValue)")
+                .accessibilityLabel(tab.title)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
-            .padding(.horizontal, 8)
-            .background(CoachTheme.Palette.chromeBackground(for: colorScheme))
         }
-        .background(
-            CoachTheme.Palette.chromeBackground(for: colorScheme)
-                .ignoresSafeArea(edges: .bottom)
-        )
+        .padding(.top, 6)
+        .padding(.horizontal, 8)
+        .background(CoachTheme.Palette.background.ignoresSafeArea(edges: .bottom))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AccessibilityID.MainTabBar.root)
     }
@@ -153,5 +115,4 @@ private struct AthleticTabBar: View {
 
 #Preview {
     MainTabView()
-        .preferredColorScheme(.dark)
 }

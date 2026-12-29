@@ -7,8 +7,8 @@
 
 import SwiftUI
 
+/// Your training so far, your measurements, and the account.
 struct ProfileView: View {
-    @Environment(\.colorScheme) private var colorScheme
     @EnvironmentObject var sessionManager: SessionManager
     @EnvironmentObject var appleAuthManager: AppleAuthManager
     @AppStorage("userHeight") private var userHeight: Double = 0
@@ -23,268 +23,144 @@ struct ProfileView: View {
     @State private var healthSyncStatus: String?
 
     private var displayName: String {
-        if let name = appleAuthManager.currentUser?.displayName, !name.isEmpty, name != "User" {
+        if let name = appleAuthManager.currentUser?.displayName, !name.isEmpty, name != "User",
+           // Without a name, Apple only gives an email address.
+           !name.contains("@") {
             return name
         }
-        return "Your Profile"
-    }
-
-    private var averageScoreText: String {
-        let scores = sessionManager.sessions.compactMap(\.score)
-        guard !scores.isEmpty else { return "--" }
-        let avg = scores.reduce(0, +) / Double(scores.count)
-        return "\(Int(avg.rounded()))"
+        return "You"
     }
 
     private var appVersionText: String {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
         let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
-        return "v\(version) (\(build))"
+        return "\(version) (\(build))"
     }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: CoachTheme.Surfaces.sectionSpacing) {
-                    athleteHeaderCard
-                    biometricsCard
-                    quickStatsCard
-                    settingsCard
-                    accountCard
-
-                    Spacer(minLength: CoachTheme.Surfaces.sectionSpacing)
+                VStack(alignment: .leading, spacing: 32) {
+                    CoachHeadline(text: displayName, size: 48)
+                        .accessibilityIdentifier(AccessibilityID.Profile.header)
+                    training
+                    measurements
+                    settings
+                    account
                 }
-                .padding(.horizontal, CoachTheme.Surfaces.screenHorizontalPadding)
-                .padding(.vertical, CoachTheme.Surfaces.screenVerticalPadding)
+                .padding(.horizontal, 20)
+                .padding(.top, 12)
+                .padding(.bottom, 28)
             }
-            .navigationTitle("Profile")
-            .navigationBarTitleDisplayMode(.large)
-            .coachNavigationChrome()
+            .coachStatusBarCover()
+            .toolbar(.hidden, for: .navigationBar)
             .coachScreenContainer()
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier(AccessibilityID.Profile.root)
-            .sheet(isPresented: $showingEditProfile) {
-                NavigationStack {
-                    PersonalInfoStepView(onComplete: {
-                        CoachHaptics.success()
-                        showingEditProfile = false
-                    })
-                    .navigationTitle("Edit Profile")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .topBarLeading) {
-                            Button("Cancel") {
-                                showingEditProfile = false
-                            }
-                        }
-                    }
-                    .coachNavigationChrome()
-                    .coachScreenContainer()
+        }
+        .sheet(isPresented: $showingEditProfile) {
+            PersonalInfoStepView(
+                buttonTitle: "Save",
+                onCancel: { showingEditProfile = false },
+                onComplete: {
+                    CoachHaptics.success()
+                    showingEditProfile = false
                 }
-            }
+            )
+            .coachScreenContainer()
         }
     }
 
-    private var athleteHeaderCard: some View {
-        CoachCard(elevated: true) {
-            HStack(spacing: 16) {
-                ZStack {
-                    Circle()
-                        .fill(CoachTheme.Palette.accent.opacity(0.16))
-                        .frame(width: 64, height: 64)
-                    Circle()
-                        .stroke(CoachTheme.Palette.accent.opacity(0.45), lineWidth: 1.5)
-                        .frame(width: 64, height: 64)
-                    Image(systemName: "figure.strengthtraining.traditional")
-                        .font(.system(size: 26, weight: .bold))
-                        .foregroundColor(CoachTheme.Palette.accentForeground(for: colorScheme))
-                }
+    // MARK: - Your training
 
-                VStack(alignment: .leading, spacing: 4) {
-                    CoachEyebrow(text: "Athlete Profile", color: CoachTheme.Palette.accentForeground(for: colorScheme))
-
-                    Text(displayName)
-                        .font(CoachTheme.Typography.cardTitle)
-
-                    Text("\(sessionManager.sessions.count) sessions · Avg score \(averageScoreText)")
-                        .font(CoachTheme.Typography.meta)
-                        .foregroundColor(.secondary)
-                }
-
-                Spacer(minLength: 0)
+    private var training: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .top, spacing: 12) {
+                number(sessionManager.sessions.count, label: "clips filmed")
+                number(sessionsThisWeek(), label: "in the last 7 days")
             }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(AccessibilityID.Profile.header)
-    }
-
-    private var biometricsCard: some View {
-        CoachCard {
-            VStack(alignment: .leading, spacing: CoachTheme.Surfaces.groupSpacing) {
-                HStack {
-                    CoachSectionHeader(icon: "heart.fill", title: "Biometrics", tint: CoachTheme.Palette.danger)
-                    Button("Edit") {
-                        CoachHaptics.selection()
-                        showingEditProfile = true
-                    }
-                    .font(CoachTheme.Typography.meta.weight(.semibold))
-                    .foregroundColor(CoachTheme.Palette.accentForeground(for: colorScheme))
-                    .accessibilityIdentifier("Profile.EditBiometricsButton")
-                }
-
-                HStack(spacing: 10) {
-                    BiometricTile(label: "HEIGHT", value: formatHeight(userHeight))
-                    BiometricTile(label: "WEIGHT", value: formatWeight(userWeight))
-                    BiometricTile(label: "AGE", value: userAge > 0 ? "\(userAge) yr" : "Not set")
-                }
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(AccessibilityID.Profile.healthCard)
-    }
-
-    private var quickStatsCard: some View {
-        CoachCard {
-            VStack(alignment: .leading, spacing: CoachTheme.Surfaces.groupSpacing) {
-                CoachSectionHeader(icon: "chart.bar.fill", title: "Telemetry Summary", tint: CoachTheme.Palette.success)
-
-                VStack(spacing: 10) {
-                    ProfileInfoRow(
-                        icon: "video.fill",
-                        title: "Total Sessions",
-                        value: "\(sessionManager.sessions.count)"
-                    )
-
-                    ProfileInfoRow(
-                        icon: "flame.fill",
-                        title: "This Week",
-                        value: "\(sessionsThisWeek()) sessions"
-                    )
-
-                    ProfileInfoRow(
-                        icon: "trophy.fill",
-                        title: "Primary Movement",
-                        value: mostFrequentMovement()
-                    )
-                }
+            if let movement = mostFrequentMovement() {
+                Text("Mostly \(movement.displayName)")
+                    .font(.body)
+                    .foregroundColor(CoachTheme.Palette.muted)
             }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AccessibilityID.Profile.quickStatsCard)
     }
 
-    private var settingsCard: some View {
-        CoachCard {
-            VStack(alignment: .leading, spacing: CoachTheme.Surfaces.groupSpacing) {
-                CoachSectionHeader(icon: "gearshape.fill", title: "Settings", tint: .secondary)
+    private func number(_ value: Int, label: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("\(value)")
+                .coachDisplay(64)
+                .monospacedDigit()
+                .foregroundColor(CoachTheme.Palette.ink)
+            Text(label)
+                .font(.subheadline)
+                .foregroundColor(CoachTheme.Palette.muted)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
 
-                VStack(spacing: 0) {
-                    SettingsRow(
-                        icon: "pencil",
-                        title: "Edit Profile",
-                        action: {
-                            CoachHaptics.selection()
-                            showingEditProfile = true
-                        }
-                    )
-                    .accessibilityIdentifier("Profile.EditProfileRow")
+    // MARK: - Measurements
 
-                    Divider()
-                        .overlay(CoachTheme.Palette.stroke(for: colorScheme))
-
-                    Button(action: syncFromAppleHealth) {
-                        HStack {
-                            Image(systemName: "heart.text.square")
-                                .foregroundColor(CoachTheme.Palette.accentForeground(for: colorScheme))
-                                .frame(width: 22)
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Sync Apple Health")
-                                    .font(CoachTheme.Typography.body)
-                                    .foregroundColor(.primary)
-                                if let healthSyncStatus {
-                                    Text(healthSyncStatus)
-                                        .font(.caption)
-                                        .foregroundColor(.secondary)
-                                }
-                            }
-
-                            Spacer()
-
-                            if isSyncingHealth {
-                                ProgressView()
-                                    .scaleEffect(0.8)
-                            } else {
-                                Image(systemName: "arrow.triangle.2.circlepath")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundColor(.secondary)
-                            }
-                        }
-                        .padding(.vertical, CoachTheme.Surfaces.rowVerticalPadding)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(isSyncingHealth)
-
-                    Divider()
-                        .overlay(CoachTheme.Palette.stroke(for: colorScheme))
-
-                    HStack {
-                        Image(systemName: "info.circle")
-                            .foregroundColor(.secondary)
-                            .frame(width: 22)
-
-                        Text("App Version")
-                            .font(CoachTheme.Typography.body)
-                            .foregroundColor(.primary)
-
-                        Spacer()
-
-                        Text(appVersionText)
-                            .font(CoachTheme.Typography.meta)
-                            .foregroundColor(.secondary)
-                            .monospacedDigit()
-                    }
-                    .padding(.vertical, CoachTheme.Surfaces.rowVerticalPadding)
+    private var measurements: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                sectionTitle("Your body")
+                Spacer()
+                Button("Edit") {
+                    CoachHaptics.selection()
+                    showingEditProfile = true
                 }
+                .font(.headline)
+                .foregroundColor(CoachTheme.Palette.ink)
+                .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                .accessibilityIdentifier("Profile.EditBiometricsButton")
+            }
+            VStack(spacing: 0) {
+                CoachRow(title: "Height", value: ProfileUnits.formatHeight(cm: userHeight))
+                CoachRow(title: "Weight", value: ProfileUnits.formatWeight(kg: userWeight))
+                CoachRow(title: "Age", value: userAge > 0 ? "\(userAge)" : "Not set")
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(AccessibilityID.Profile.healthCard)
+    }
+
+    // MARK: - Settings
+
+    private var settings: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            sectionTitle("Settings")
+            VStack(spacing: 0) {
+                Button(action: syncFromAppleHealth) {
+                    CoachRow(title: "Sync Apple Health", detail: healthSyncStatus) {
+                        if isSyncingHealth { ProgressView() }
+                    }
+                }
+                .buttonStyle(.plain)
+                .disabled(isSyncingHealth)
+                CoachRow(title: "App version", value: appVersionText)
             }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AccessibilityID.Profile.settingsCard)
     }
 
-    private var accountCard: some View {
-        CoachCard {
-            VStack(alignment: .leading, spacing: CoachTheme.Surfaces.groupSpacing) {
-                CoachSectionHeader(icon: "person.crop.circle.badge.checkmark", title: "Account", tint: CoachTheme.Palette.accentForeground(for: colorScheme))
-
-                VStack(spacing: 0) {
-                    SettingsRow(
-                        icon: "rectangle.portrait.and.arrow.right",
-                        title: "Sign Out",
-                        action: signOut
-                    )
+    private var account: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            sectionTitle("Account")
+            VStack(spacing: 0) {
+                Button(action: signOut) { CoachRow(title: "Sign out") }
                     .accessibilityIdentifier(AccessibilityID.Profile.signOutButton)
-
-                    Divider()
-                        .overlay(CoachTheme.Palette.stroke(for: colorScheme))
-
-                    Button(action: { showingDeleteConfirmation = true }) {
-                        HStack {
-                            Image(systemName: "trash")
-                                .foregroundColor(CoachTheme.Palette.danger)
-                                .frame(width: 22)
-
-                            Text("Delete Account & Data")
-                                .font(CoachTheme.Typography.body)
-                                .foregroundColor(CoachTheme.Palette.danger)
-
-                            Spacer()
-                        }
-                        .padding(.vertical, CoachTheme.Surfaces.rowVerticalPadding)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier(AccessibilityID.Profile.deleteAccountButton)
+                Button { showingDeleteConfirmation = true } label: {
+                    CoachRow(title: "Delete account and data", color: CoachTheme.Palette.danger)
                 }
+                .accessibilityIdentifier(AccessibilityID.Profile.deleteAccountButton)
             }
+            .buttonStyle(.plain)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AccessibilityID.Profile.accountCard)
@@ -299,6 +175,15 @@ struct ProfileView: View {
             Text("This permanently removes your sign-in, profile, and every recorded session and video from this device. This cannot be undone.")
         }
     }
+
+    private func sectionTitle(_ text: String) -> some View {
+        Text(text)
+            .coachDisplay(26, relativeTo: .title)
+            .foregroundColor(CoachTheme.Palette.ink)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    // MARK: - Actions
 
     private func syncFromAppleHealth() {
         isSyncingHealth = true
@@ -317,13 +202,13 @@ struct ProfileView: View {
                         healthSyncStatus = "Synced just now"
                         CoachHaptics.success()
                     } else {
-                        healthSyncStatus = "No data found — check Health permissions"
+                        healthSyncStatus = "Nothing found. Check access in the Health app."
                     }
                 }
             } catch {
                 await MainActor.run {
                     isSyncingHealth = false
-                    healthSyncStatus = "Unavailable — check Health permissions"
+                    healthSyncStatus = "Not available. Check access in the Health app."
                 }
             }
         }
@@ -344,14 +229,6 @@ struct ProfileView: View {
         isSignedIn = false
     }
 
-    private func formatHeight(_ heightInCm: Double) -> String {
-        ProfileUnits.formatHeight(cm: heightInCm)
-    }
-
-    private func formatWeight(_ weightInKg: Double) -> String {
-        ProfileUnits.formatWeight(kg: weightInKg)
-    }
-
     private func sessionsThisWeek() -> Int {
         let calendar = Calendar.current
         let now = Date()
@@ -362,94 +239,10 @@ struct ProfileView: View {
         }.count
     }
 
-    private func mostFrequentMovement() -> String {
-        let movements = sessionManager.sessions.map { $0.movementType }
-        let counts = Dictionary(grouping: movements, by: { $0 }).mapValues { $0.count }
-
-        if let mostFrequent = counts.max(by: { $0.value < $1.value }) {
-            return mostFrequent.key.displayName
-        }
-        return "None yet"
-    }
-}
-
-private struct BiometricTile: View {
-    @Environment(\.colorScheme) private var colorScheme
-
-    let label: String
-    let value: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            CoachEyebrow(text: label)
-            Text(value)
-                .font(.system(size: 16, weight: .bold, design: .rounded))
-                .monospacedDigit()
-                .foregroundColor(.primary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(CoachTheme.Palette.secondarySurface(for: colorScheme))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-}
-
-struct ProfileInfoRow: View {
-    @Environment(\.colorScheme) private var colorScheme
-
-    let icon: String
-    let title: String
-    let value: String
-
-    var body: some View {
-        HStack {
-            Image(systemName: icon)
-                .foregroundColor(CoachTheme.Palette.accentForeground(for: colorScheme))
-                .frame(width: 22)
-
-            Text(title)
-                .font(CoachTheme.Typography.body)
-                .foregroundColor(.secondary)
-
-            Spacer()
-
-            Text(value)
-                .font(CoachTheme.Typography.subtitle)
-                .monospacedDigit()
-        }
-    }
-}
-
-struct SettingsRow: View {
-    @Environment(\.colorScheme) private var colorScheme
-
-    let icon: String
-    let title: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack {
-                Image(systemName: icon)
-                    .foregroundColor(CoachTheme.Palette.accentForeground(for: colorScheme))
-                    .frame(width: 22)
-
-                Text(title)
-                    .font(CoachTheme.Typography.body)
-                    .foregroundColor(.primary)
-
-                Spacer()
-
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundColor(.secondary.opacity(0.7))
-            }
-            .padding(.vertical, CoachTheme.Surfaces.rowVerticalPadding)
-        }
-        .buttonStyle(.plain)
+    private func mostFrequentMovement() -> MovementType? {
+        Dictionary(grouping: sessionManager.sessions, by: \.movementType)
+            .max { $0.value.count < $1.value.count }?
+            .key
     }
 }
 
@@ -457,5 +250,4 @@ struct SettingsRow: View {
     ProfileView()
         .environmentObject(SessionManager())
         .environmentObject(AppleAuthManager())
-        .preferredColorScheme(.dark)
 }

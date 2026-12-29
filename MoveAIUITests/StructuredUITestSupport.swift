@@ -1,7 +1,6 @@
 import XCTest
 
 enum StructuredUIScenario: String {
-    case workoutSummaryDefault = "WorkoutSummary_default"
     case poseOverlayDetected = "PoseOverlay_detected"
     case poseOverlayNoPose = "PoseOverlay_noPose"
     case dataInputPrefilled = "DataInput_prefilled"
@@ -19,33 +18,6 @@ enum StructuredUITestAppearance: String {
 enum StructuredUITestTextSize: String {
     case `default` = "default"
     case large = "large"
-}
-
-struct VideoReviewLayoutProbe: Decodable {
-    let schemaVersion: Int
-    let ready: Bool
-    let containerWidth: Double
-    let containerHeight: Double
-    let safeTop: Double
-    let safeBottom: Double
-    let videoMinX: Double
-    let videoMaxX: Double
-    let videoMinY: Double
-    let videoMaxY: Double
-    let sheetMaxY: Double
-    let playbackMinY: Double
-}
-
-struct HomePowerliftingRowProbe: Decodable {
-    let id: String
-    let rowHeight: Double
-    let chipWidth: Double
-}
-
-struct HomePowerliftingLayoutProbe: Decodable {
-    let schemaVersion: Int
-    let ready: Bool
-    let rows: [HomePowerliftingRowProbe]
 }
 
 extension XCTestCase {
@@ -128,109 +100,6 @@ extension XCTestCase {
         let expectation = XCTNSPredicateExpectation(predicate: predicate, object: element)
         let result = XCTWaiter.wait(for: [expectation], timeout: timeout)
         XCTAssertEqual(result, .completed, "Expected isEnabled=\(expected)", file: file, line: line)
-    }
-
-    @discardableResult
-    func waitForVideoReviewLayoutProbe(
-        _ element: XCUIElement,
-        timeout: TimeInterval = 8,
-        file: StaticString = #filePath,
-        line: UInt = #line
-    ) -> VideoReviewLayoutProbe? {
-        guard expectExists(
-            element,
-            timeout: timeout,
-            message: "Video review layout probe should exist",
-            file: file,
-            line: line
-        ) else {
-            return nil
-        }
-
-        let readyPredicate = NSPredicate(format: "value CONTAINS %@", "\"ready\":true")
-        let readyExpectation = XCTNSPredicateExpectation(predicate: readyPredicate, object: element)
-        let readyResult = XCTWaiter.wait(for: [readyExpectation], timeout: timeout)
-        XCTAssertEqual(
-            readyResult,
-            .completed,
-            "Video review layout probe did not become ready. Current value: \(String(describing: element.value))",
-            file: file,
-            line: line
-        )
-
-        guard readyResult == .completed else {
-            attachFallbackScreenshot(named: "failure__video_review_layout_probe_not_ready")
-            return nil
-        }
-
-        let rawValue = String(describing: element.value ?? "")
-        guard let data = rawValue.data(using: .utf8) else {
-            XCTFail("Video review layout probe value is not valid UTF-8: \(rawValue)", file: file, line: line)
-            return nil
-        }
-
-        do {
-            let decoder = JSONDecoder()
-            return try decoder.decode(VideoReviewLayoutProbe.self, from: data)
-        } catch {
-            XCTFail(
-                "Failed to decode video review layout probe: \(error.localizedDescription). Raw: \(rawValue)",
-                file: file,
-                line: line
-            )
-            return nil
-        }
-    }
-    @discardableResult
-    func waitForHomePowerliftingLayoutProbe(
-        _ element: XCUIElement,
-        timeout: TimeInterval = 8,
-        file: StaticString = #filePath,
-        line: UInt = #line
-    ) -> HomePowerliftingLayoutProbe? {
-        guard expectExists(
-            element,
-            timeout: timeout,
-            message: "Home powerlifting layout probe should exist",
-            file: file,
-            line: line
-        ) else {
-            return nil
-        }
-
-        let readyPredicate = NSPredicate(format: "value CONTAINS %@", "\"ready\":true")
-        let readyExpectation = XCTNSPredicateExpectation(predicate: readyPredicate, object: element)
-        let readyResult = XCTWaiter.wait(for: [readyExpectation], timeout: timeout)
-        XCTAssertEqual(
-            readyResult,
-            .completed,
-            "Home powerlifting layout probe did not become ready. Current value: \(String(describing: element.value))",
-            file: file,
-            line: line
-        )
-
-        guard readyResult == .completed else {
-            attachFallbackScreenshot(named: "failure__home_powerlifting_layout_probe_not_ready")
-            return nil
-        }
-
-        let rawValue = String(describing: element.value ?? "")
-        guard let data = rawValue.data(using: .utf8) else {
-            XCTFail("Home powerlifting layout probe value is not valid UTF-8: \(rawValue)", file: file, line: line)
-            return nil
-        }
-
-        do {
-            let decoder = JSONDecoder()
-            return try decoder.decode(HomePowerliftingLayoutProbe.self, from: data)
-        } catch {
-            XCTFail(
-                "Failed to decode home powerlifting layout probe: \(error.localizedDescription). Raw: \(rawValue)",
-                file: file,
-                line: line
-            )
-            return nil
-        }
     }
 
     func assertApproximatelyEqual(

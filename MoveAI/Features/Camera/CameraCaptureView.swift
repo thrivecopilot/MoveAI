@@ -19,6 +19,9 @@ struct CameraCaptureView: View {
     let onSessionCreated: (Session) -> Void
 
     @State private var previewLayer: AVCaptureVideoPreviewLayer?
+    /// The recording has stopped and its file is being completed.
+    @State private var isFinishing = false
+    @State private var showingRecordingError = false
     @Environment(\.dismiss) private var dismiss
 
     init(
@@ -42,9 +45,9 @@ struct CameraCaptureView: View {
 
     private var headerSubtitle: String? {
         guard movementType == .muayThai else { return nil }
-        let techName = technique?.displayName ?? "Auto Detect"
+        let techName = technique?.displayName ?? "Any strike"
         if let stance = fightStance, stance != .unknown {
-            return "\(techName) · \(stance.displayName)"
+            return "\(techName), \(stance.displayName)"
         }
         return techName
     }
@@ -53,40 +56,32 @@ struct CameraCaptureView: View {
         ZStack {
             Color.black.ignoresSafeArea()
 
-            // Camera Preview
             if cameraService.hasPermission {
-                ZStack {
-                    CameraPreviewView(previewLayer: previewLayer)
+                CameraPreviewView(previewLayer: previewLayer)
+                    .ignoresSafeArea()
+                if cameraService.isPoseDetectionEnabled {
+                    LiveFigure(
+                        poses: cameraService.poseAnalysisService,
+                        isMirrored: cameraService.currentCameraPosition == .front
+                    )
                         .ignoresSafeArea()
-
-                    if cameraService.isPoseDetectionEnabled {
-                        PoseOverlayView(
-                            pose: cameraService.poseAnalysisService.currentPose,
-                            previewSize: .zero,
-                            flipXAxis: false
-                        )
-                        .ignoresSafeArea()
-                    }
                 }
-            } else {
-                permissionPrompt
             }
 
-            // Athletic Pro HUD Overlay
+            shade
+
             VStack(spacing: 0) {
-                topHUD
-
-                if movementType == .muayThai, !cameraService.isRecording {
-                    captureTipBanner
-                        .padding(.top, 10)
+                topBar
+                Spacer(minLength: 0)
+                if cameraService.hasPermission {
+                    bottomBar
+                } else {
+                    permissionPrompt
                 }
-
-                Spacer()
-
-                bottomHUD
             }
         }
-        .preferredColorScheme(.dark)
+        // The camera is dark in both modes, like the video it makes.
+        .environment(\.colorScheme, .dark)
         .onAppear {
             Log.video.debug("CameraCaptureView appeared; poseEnabled=\(cameraService.isPoseDetectionEnabled), hasPose=\(cameraService.poseAnalysisService.currentPose != nil)")
             cameraService.requestPermissionAndSetup()
@@ -95,6 +90,12 @@ struct CameraCaptureView: View {
                     setupPreviewLayer()
                 }
             }
+        }
+        .disabled(isFinishing)
+        .alert("Couldn't save that recording", isPresented: $showingRecordingError) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Check that your phone has free space, then film it again.")
         }
         .onDisappear {
             cameraService.cancelRecording()
@@ -108,25 +109,30 @@ struct CameraCaptureView: View {
         }
     }
 
+    // MARK: - Controls
+
+    private var shade: some View {
+        VStack(spacing: 0) {
+            LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .top, endPoint: .bottom)
+                .frame(height: 150)
+            Spacer(minLength: 0)
+            LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .top, endPoint: .bottom)
+                .frame(height: 300)
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
     private var permissionPrompt: some View {
-        VStack(spacing: 20) {
-            Image(systemName: "camera.viewfinder")
-                .font(.system(size: 54, weight: .semibold))
-                .foregroundColor(CoachTheme.Palette.accent)
-
-            VStack(spacing: 8) {
-                Text("Camera Access Required")
-                    .font(CoachTheme.Typography.cardTitle)
-                    .foregroundColor(.white)
-
-                Text("Enable camera access to film your movements and track live pose telemetry.")
-                    .font(CoachTheme.Typography.body)
-                    .foregroundColor(.secondary)
-                    .multilineTextAlignment(.center)
-            }
-
-            VStack(spacing: 10) {
-                Button("Request Camera Access") {
+        VStack(alignment: .leading, spacing: 24) {
+            CoachHeadline(
+                text: "Let the app see you lift",
+                detail: "It needs the camera to film your set. The video stays on this phone.",
+                size: 48
+            )
+            VStack(spacing: 12) {
+                Button("Allow camera") {
                     cameraService.requestPermissionAndSetup()
                 }
                 .buttonStyle(CoachPrimaryButtonStyle())
@@ -138,166 +144,128 @@ struct CameraCaptureView: View {
                 }
                 .buttonStyle(CoachSecondaryButtonStyle())
             }
-            .padding(.top, 4)
         }
-        .padding(24)
+        .padding(.horizontal, 20)
+        .padding(.bottom, 20)
     }
 
-    private var topHUD: some View {
+    private var topBar: some View {
         HStack(spacing: 12) {
-            Button(action: { dismiss() }) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundColor(.white)
-                    .frame(width: 38, height: 38)
-                    .background(Color.black.opacity(0.55))
-                    .overlay(Circle().stroke(Color.white.opacity(0.14), lineWidth: 1))
-                    .clipShape(Circle())
-            }
-            .accessibilityLabel("Cancel")
-
-            Spacer()
+            Button(action: { dismiss() }) { roundIcon("xmark") }
+                .accessibilityLabel("Close")
 
             VStack(spacing: 2) {
-                Text(movementType.displayName.uppercased())
-                    .font(.system(size: 13, weight: .bold))
-                    .tracking(1.0)
-                    .foregroundColor(.white)
-
-                if let subtitle = headerSubtitle {
-                    Text(subtitle)
-                        .font(.caption2.weight(.semibold))
-                        .foregroundColor(CoachTheme.Palette.accent)
+                if cameraService.isRecording {
+                    HStack(spacing: 8) {
+                        Circle()
+                            .fill(CoachTheme.Palette.danger)
+                            .frame(width: 10, height: 10)
+                        Text(formatDuration(cameraService.recordingDuration))
+                            .coachDisplay(28)
+                            .monospacedDigit()
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Recording, \(Int(cameraService.recordingDuration)) seconds")
+                } else {
+                    Text(movementType.displayName)
+                        .font(.headline)
+                    if let subtitle = headerSubtitle {
+                        Text(subtitle)
+                            .font(.footnote)
+                            .foregroundColor(.white.opacity(0.8))
+                    }
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 7)
-            .background(Color.black.opacity(0.55))
-            .overlay(Capsule().stroke(Color.white.opacity(0.12), lineWidth: 1))
-            .clipShape(Capsule())
+            .foregroundColor(.white)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .frame(maxWidth: .infinity)
 
-            Spacer()
-
-            Button(action: flipCamera) {
-                Image(systemName: "arrow.triangle.2.circlepath.camera")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(.white)
-                    .frame(width: 38, height: 38)
-                    .background(Color.black.opacity(0.55))
-                    .overlay(Circle().stroke(Color.white.opacity(0.14), lineWidth: 1))
-                    .clipShape(Circle())
-            }
-            .accessibilityLabel("Flip Camera")
+            Button(action: flipCamera) { roundIcon("arrow.triangle.2.circlepath.camera") }
+                .accessibilityLabel("Switch camera")
+                .opacity(cameraService.hasPermission && !cameraService.isRecording ? 1 : 0)
+                .disabled(!cameraService.hasPermission || cameraService.isRecording)
         }
-        .padding(.horizontal, 16)
+        .buttonStyle(.plain)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .padding(.horizontal, 14)
         .padding(.top, 12)
-        .padding(.bottom, 8)
     }
 
-    private var bottomHUD: some View {
-        VStack(spacing: 16) {
-            if cameraService.isRecording {
-                HStack(spacing: 8) {
-                    Circle()
-                        .fill(CoachTheme.Palette.danger)
-                        .frame(width: 9, height: 9)
-
-                    Text("REC")
-                        .font(.system(size: 11, weight: .bold))
-                        .tracking(1.0)
-                        .foregroundColor(CoachTheme.Palette.danger)
-
-                    Text(formatDuration(cameraService.recordingDuration))
-                        .font(.system(size: 14, weight: .bold, design: .monospaced))
-                        .foregroundColor(.white)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 7)
-                .background(Color.black.opacity(0.72))
-                .overlay(Capsule().stroke(CoachTheme.Palette.danger.opacity(0.45), lineWidth: 1))
-                .clipShape(Capsule())
+    private var bottomBar: some View {
+        VStack(spacing: 20) {
+            if !cameraService.isRecording {
+                Text(captureTip)
+                    .font(.body)
+                    .foregroundColor(.white)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .shadow(color: .black.opacity(0.4), radius: 6)
+                    .padding(.horizontal, 32)
+                    .accessibilityIdentifier("Camera.CaptureTip")
             }
 
-            HStack(spacing: 10) {
-                Button(action: {
+            HStack {
+                Button {
                     CoachHaptics.selection()
                     togglePoseDetection()
-                }) {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(cameraService.isPoseDetectionEnabled ? CoachTheme.Palette.success : Color.gray)
-                            .frame(width: 7, height: 7)
-                        Text(cameraService.isPoseDetectionEnabled ? "SKELETON ON" : "SKELETON OFF")
-                            .font(.system(size: 11, weight: .bold))
-                            .tracking(0.8)
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-                    .background(Color.black.opacity(0.62))
-                    .overlay(
-                        Capsule().stroke(
-                            cameraService.isPoseDetectionEnabled
-                                ? CoachTheme.Palette.success.opacity(0.45)
-                                : Color.white.opacity(0.14),
-                            lineWidth: 1
-                        )
-                    )
-                    .foregroundColor(.white)
-                    .clipShape(Capsule())
+                } label: {
+                    roundIcon("figure.arms.open", isDimmed: !cameraService.isPoseDetectionEnabled)
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Body lines")
+                .accessibilityValue(cameraService.isPoseDetectionEnabled ? "On" : "Off")
+                .frame(maxWidth: .infinity, alignment: .leading)
 
-                if let pose = cameraService.poseAnalysisService.currentPose, cameraService.isPoseDetectionEnabled {
-                    Text("\(pose.keypoints.count) JOINTS")
-                        .font(.system(size: 11, weight: .bold, design: .monospaced))
-                        .foregroundColor(CoachTheme.Palette.accent)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .background(Color.black.opacity(0.62))
-                        .overlay(Capsule().stroke(CoachTheme.Palette.accent.opacity(0.35), lineWidth: 1))
-                        .clipShape(Capsule())
-                }
+                recordButton
+
+                Color.clear.frame(maxWidth: .infinity, maxHeight: 1)
             }
-
-            Button(action: {
-                CoachHaptics.impact(.medium)
-                toggleRecording()
-            }) {
-                ZStack {
-                    Circle()
-                        .stroke(Color.white, lineWidth: 4)
-                        .frame(width: 78, height: 78)
-
-                    if cameraService.isRecording {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(CoachTheme.Palette.danger)
-                            .frame(width: 32, height: 32)
-                    } else {
-                        Circle()
-                            .fill(CoachTheme.Palette.danger)
-                            .frame(width: 64, height: 64)
-                    }
-                }
-            }
-            .disabled(!cameraService.hasPermission)
-            .accessibilityLabel(cameraService.isRecording ? "Stop Recording" : "Start Recording")
-
-            Text(cameraService.isRecording ? "TAP TO STOP" : "TAP TO RECORD")
-                .font(.system(size: 10.5, weight: .bold))
-                .tracking(1.1)
-                .foregroundColor(.white.opacity(0.75))
+            .padding(.horizontal, 28)
         }
-        .padding(.bottom, 34)
-        .padding(.top, 18)
-        .frame(maxWidth: .infinity)
-        .background(
-            LinearGradient(
-                colors: [Color.clear, Color.black.opacity(0.78)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .ignoresSafeArea(edges: .bottom)
-        )
+        .padding(.bottom, 24)
     }
+
+    private var captureTip: String {
+        if movementType == .muayThai {
+            return technique?.captureTip ?? "From the side or a slight angle, head to feet in frame."
+        }
+        return "From the side, head to feet in frame."
+    }
+
+    private var recordButton: some View {
+        Button {
+            CoachHaptics.impact(.medium)
+            toggleRecording()
+        } label: {
+            ZStack {
+                Circle()
+                    .stroke(Color.white, lineWidth: 4)
+                    .frame(width: 80, height: 80)
+                RoundedRectangle(cornerRadius: cameraService.isRecording ? 8 : 33, style: .continuous)
+                    .fill(CoachTheme.Palette.danger)
+                    .frame(
+                        width: cameraService.isRecording ? 34 : 66,
+                        height: cameraService.isRecording ? 34 : 66
+                    )
+                    .animation(CoachTheme.Motion.standard, value: cameraService.isRecording)
+            }
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(cameraService.isRecording ? "Stop Recording" : "Start Recording")
+    }
+
+    private func roundIcon(_ name: String, isDimmed: Bool = false) -> some View {
+        Image(systemName: name)
+            .font(.system(size: 16, weight: .bold))
+            .foregroundColor(.white.opacity(isDimmed ? 0.45 : 1))
+            .frame(width: 44, height: 44)
+            .background(Circle().fill(.black.opacity(0.4)))
+            .contentShape(Circle())
+    }
+
+    // MARK: - Camera
 
     private func setupPreviewLayer() {
         guard cameraService.hasPermission else {
@@ -314,31 +282,9 @@ struct CameraCaptureView: View {
         }
     }
 
-    private var captureTipBanner: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "viewfinder")
-                .font(.caption.weight(.semibold))
-                .foregroundColor(CoachTheme.Palette.accent)
-            Text(technique?.captureTip ?? MuayThaiTechnique.autoDetectCaptureTip)
-                .font(.caption.weight(.medium))
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .foregroundColor(.white)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(Color.black.opacity(0.65))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(Color.white.opacity(0.12), lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .padding(.horizontal, 16)
-        .accessibilityIdentifier("Camera.CaptureTip")
-    }
-
     private func toggleRecording() {
         if cameraService.isRecording {
-            stopRecording()
+            Task { await stopRecording() }
         } else {
             startRecording()
         }
@@ -357,25 +303,31 @@ struct CameraCaptureView: View {
         cameraService.startRecording(for: movementType)
     }
 
-    private func stopRecording() {
-        guard let videoURL = cameraService.stopRecording() else { return }
+    private func stopRecording() async {
+        guard !isFinishing else { return }
+        isFinishing = true
+        defer { isFinishing = false }
+        let duration = cameraService.recordingDuration
+        guard let videoURL = await cameraService.finishRecording() else {
+            showingRecordingError = true
+            return
+        }
 
         let recording = MovementRecording(
             movementType: movementType,
             technique: technique,
             fightStance: fightStance,
             videoURL: videoURL,
-            duration: cameraService.recordingDuration,
-            poseData: cameraService.poseAnalysisService.poseHistory
+            duration: duration
         )
 
+        // No poses yet: `ClipReader` reads them from the video when the clip opens.
         let session = Session(
             movementType: recording.movementType,
             technique: recording.technique,
             fightStance: recording.fightStance,
             videoURL: recording.videoURL,
             timestamp: recording.timestamp,
-            poseData: recording.poseData,
             isRecordedLive: true
         )
 
@@ -394,7 +346,28 @@ struct CameraCaptureView: View {
     private func formatDuration(_ duration: TimeInterval) -> String {
         let minutes = Int(duration) / 60
         let seconds = Int(duration) % 60
-        return String(format: "%02d:%02d", minutes, seconds)
+        return String(format: "%d:%02d", minutes, seconds)
+    }
+}
+
+/// The body lines while filming. Its own view, so that a new pose redraws only this.
+private struct LiveFigure: View {
+    @ObservedObject var poses: PoseAnalysisService
+    let isMirrored: Bool
+
+    var body: some View {
+        GeometryReader { geometry in
+            // The preview fills the screen with a 9:16 picture, so part of it is cut off.
+            let scale = max(geometry.size.width / 9, geometry.size.height / 16)
+            let picture = CGSize(width: 9 * scale, height: 16 * scale)
+            PoseFigure(
+                pose: poses.currentPose,
+                projection: PoseProjection(size: picture, isRecordedLive: false, isMirrored: isMirrored),
+                nearSide: nil
+            )
+            .frame(width: picture.width, height: picture.height)
+            .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
+        }
     }
 }
 

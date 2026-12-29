@@ -17,74 +17,36 @@ struct AppleSignInStepView: View {
     @State private var errorMessage: String?
 
     var body: some View {
-        VStack(spacing: 20) {
-            Spacer(minLength: 20)
-
-            CoachCard(elevated: true) {
-                VStack(spacing: 18) {
-                    Image(systemName: "applelogo")
-                        .font(.system(size: 54, weight: .semibold))
-                        .foregroundColor(.primary)
-
-                    VStack(spacing: 10) {
-                        Text("Sign in with Apple")
-                            .font(CoachTheme.Typography.cardTitle)
-
-                        Text("Secure authentication using your Apple ID")
-                            .font(CoachTheme.Typography.body)
-                            .foregroundColor(.secondary)
-                            .multilineTextAlignment(.center)
-                    }
-                }
-                .frame(maxWidth: .infinity)
+        OnboardingPage {
+            CoachHeadline(
+                text: "Sign in",
+                detail: "Your clips stay on this phone. Signing in only shares your name and email with the app.",
+                size: 64
+            )
+            if let errorMessage {
+                Text(errorMessage)
+                    .font(.body)
+                    .foregroundColor(CoachTheme.Palette.danger)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-
-            CoachCard {
-                VStack(spacing: 12) {
-                    SignInWithAppleButton(
-                        onRequest: { request in
-                            request.requestedScopes = [.fullName, .email]
-                        },
-                        onCompletion: { result in
-                            handleSignInResult(result)
-                        }
-                    )
-                    .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
-                    .frame(height: 50)
-                    .cornerRadius(10)
-                    .disabled(isSigningIn)
-
-                    if isSigningIn {
-                        HStack {
-                            ProgressView()
-                                .scaleEffect(0.8)
-                            Text("Signing in...")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
-                    }
-
-                    if let errorMessage = errorMessage {
-                        VStack(spacing: 10) {
-                            Text(errorMessage)
-                                .font(.caption)
-                                .foregroundColor(.red)
-                                .multilineTextAlignment(.center)
-
-                            Button("Try Again") {
-                                self.errorMessage = nil
-                            }
-                            .buttonStyle(CoachSecondaryButtonStyle())
-                        }
-                        .padding(.top, 4)
-                    }
-                }
+        } actions: {
+            if isSigningIn {
+                ProgressView()
             }
-
-            Spacer(minLength: 20)
+            SignInWithAppleButton(
+                onRequest: { request in
+                    request.requestedScopes = [.fullName, .email]
+                },
+                onCompletion: { result in
+                    handleSignInResult(result)
+                }
+            )
+            .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
+            .frame(height: 54)
+            .clipShape(Capsule())
+            .disabled(isSigningIn)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AccessibilityID.Onboarding.signIn)
     }
 

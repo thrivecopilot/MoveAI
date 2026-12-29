@@ -8,9 +8,11 @@
 import SwiftUI
 
 struct PersonalInfoStepView: View {
+    var buttonTitle = "Continue"
+    /// Set when shown as a sheet, which then gets a close button.
+    var onCancel: (() -> Void)?
     let onComplete: () -> Void
 
-    @Environment(\.colorScheme) private var colorScheme
     @AppStorage("userHeight") private var userHeight: Double = 0
     @AppStorage("userWeight") private var userWeight: Double = 0
     @AppStorage("userAge") private var userAge: Int = 0
@@ -22,144 +24,106 @@ struct PersonalInfoStepView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 16) {
-                CoachCard(elevated: true) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        CoachEyebrow(text: "Athlete Biometrics", color: CoachTheme.Palette.accentForeground(for: colorScheme))
-                            .accessibilityIdentifier("DataInput.Icon")
+            VStack(alignment: .leading, spacing: 28) {
+                CoachHeadline(
+                    text: "Your body",
+                    detail: hasExistingData
+                        ? "Change anything that isn't right."
+                        : "Used to fit the analysis to you.",
+                    size: 48
+                )
+                .accessibilityIdentifier("DataInput.Title")
 
-                        Text("Review Your Information")
-                            .font(CoachTheme.Typography.cardTitle)
-                            .accessibilityIdentifier("DataInput.Title")
-
-                        Text(hasExistingData
-                             ? "Synced from Apple Health. Fine-tune your measurements below so pose calibration stays accurate."
-                             : "Used to personalize segment lengths and biomechanical thresholds.")
-                            .font(CoachTheme.Typography.body)
-                            .foregroundColor(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("DataInput.Subtitle")
+                VStack(alignment: .leading, spacing: 4) {
+                    measurement("Height", value: heightText, identifier: "Height")
+                    HStack(spacing: 0) {
+                        Picker("Feet", selection: $heightFeet) {
+                            ForEach(3..<8) { Text("\($0) ft").tag($0) }
+                        }
+                        .accessibilityIdentifier("DataInput.HeightFeetPicker")
+                        Picker("Inches", selection: $heightInches) {
+                            ForEach(0..<12) { Text("\($0) in").tag($0) }
+                        }
+                        .accessibilityIdentifier("DataInput.HeightInchesPicker")
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .pickerStyle(.wheel)
+                    .frame(height: 112)
+                    .clipped()
                 }
 
-                CoachCard {
-                    VStack(spacing: 20) {
-                        // Height
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Text("Height")
-                                    .font(CoachTheme.Typography.subtitle)
-                                    .accessibilityIdentifier("DataInput.HeightTitle")
-                                Spacer()
-                                Text("\(heightFeet)'\(heightInches)\" · \(String(format: "%.0f", Double(heightFeet * 12 + heightInches) * 2.54)) cm")
-                                    .font(CoachTheme.Typography.meta.weight(.bold))
-                                    .monospacedDigit()
-                                    .foregroundColor(CoachTheme.Palette.accentForeground(for: colorScheme))
-                                    .accessibilityIdentifier("DataInput.HeightValue")
-                            }
-
-                            HStack(spacing: 12) {
-                                Picker("Feet", selection: $heightFeet) {
-                                    ForEach(3..<8) { feet in
-                                        Text("\(feet) ft").tag(feet)
-                                    }
-                                }
-                                .pickerStyle(.wheel)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 108)
-                                .clipped()
-                                .accessibilityIdentifier("DataInput.HeightFeetPicker")
-
-                                Picker("Inches", selection: $heightInches) {
-                                    ForEach(0..<12) { inches in
-                                        Text("\(inches) in").tag(inches)
-                                    }
-                                }
-                                .pickerStyle(.wheel)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 108)
-                                .clipped()
-                                .accessibilityIdentifier("DataInput.HeightInchesPicker")
-                            }
-                            .background(CoachTheme.Palette.secondarySurface(for: colorScheme))
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        }
-
-                        Divider()
-                            .overlay(CoachTheme.Palette.stroke(for: colorScheme))
-
-                        // Weight
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Text("Weight")
-                                    .font(CoachTheme.Typography.subtitle)
-                                    .accessibilityIdentifier("DataInput.WeightTitle")
-                                Spacer()
-                                Text("\(Int(weightPounds)) lbs · \(String(format: "%.0f", weightPounds * 0.453592)) kg")
-                                    .font(CoachTheme.Typography.meta.weight(.bold))
-                                    .monospacedDigit()
-                                    .foregroundColor(CoachTheme.Palette.accentForeground(for: colorScheme))
-                                    .accessibilityIdentifier("DataInput.WeightValue")
-                            }
-
-                            Slider(
-                                value: $weightPounds,
-                                in: 50...500,
-                                step: 1
-                            )
-                            .tint(CoachTheme.Palette.accent)
-                            .accessibilityIdentifier("DataInput.WeightSlider")
-                        }
-
-                        Divider()
-                            .overlay(CoachTheme.Palette.stroke(for: colorScheme))
-
-                        // Age
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Text("Age")
-                                    .font(CoachTheme.Typography.subtitle)
-                                    .accessibilityIdentifier("DataInput.AgeTitle")
-                                Spacer()
-                                Text("\(age) years")
-                                    .font(CoachTheme.Typography.meta.weight(.bold))
-                                    .monospacedDigit()
-                                    .foregroundColor(CoachTheme.Palette.accentForeground(for: colorScheme))
-                                    .accessibilityIdentifier("DataInput.AgeValue")
-                            }
-
-                            Slider(
-                                value: Binding(get: { Double(age) }, set: { age = Int($0) }),
-                                in: 10...100,
-                                step: 1
-                            )
-                            .tint(CoachTheme.Palette.accent)
-                            .accessibilityIdentifier("DataInput.AgeSlider")
-                        }
-                    }
+                VStack(alignment: .leading, spacing: 4) {
+                    measurement("Weight", value: weightText, identifier: "Weight")
+                    Slider(value: $weightPounds, in: 50...500, step: 1) { Text("Weight") }
+                        .tint(CoachTheme.Palette.ink)
+                        .accessibilityValue(weightText)
+                        .accessibilityIdentifier("DataInput.WeightSlider")
                 }
 
-                Button(action: {
-                    // Save only on confirm, so Cancel in Edit Profile discards changes.
-                    saveProfile()
-                    onComplete()
-                }) {
-                    Text("Continue")
+                VStack(alignment: .leading, spacing: 4) {
+                    measurement("Age", value: "\(age)", identifier: "Age")
+                    Slider(
+                        value: Binding(get: { Double(age) }, set: { age = Int($0) }),
+                        in: 10...100,
+                        step: 1
+                    ) { Text("Age") }
+                        .tint(CoachTheme.Palette.ink)
+                        .accessibilityValue("\(age)")
+                        .accessibilityIdentifier("DataInput.AgeSlider")
                 }
-                .buttonStyle(CoachPrimaryButtonStyle())
-                .disabled(!canContinue)
-                .opacity(canContinue ? 1 : 0.6)
-                .accessibilityIdentifier("DataInput.ContinueButton")
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 20)
+            .padding(.top, 28)
+            .padding(.bottom, 20)
+        }
+        .safeAreaInset(edge: .bottom) {
+            Button(buttonTitle) {
+                // Save only on confirm, so closing the sheet discards changes.
+                saveProfile()
+                onComplete()
+            }
+            .buttonStyle(CoachPrimaryButtonStyle())
+            .disabled(!canContinue)
+            .opacity(canContinue ? 1 : 0.6)
+            .padding(.horizontal, 20)
             .padding(.vertical, 12)
+            .background(CoachTheme.Palette.background)
+            .accessibilityIdentifier("DataInput.ContinueButton")
+        }
+        .overlay(alignment: .topTrailing) {
+            if let onCancel {
+                CoachCloseButton(action: onCancel)
+                    .padding(.top, 20)
+                    .padding(.trailing, 14)
+            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("DataInputScreen")
         .onAppear(perform: loadProfile)
         // The pager can build this step before Apple Health finishes syncing.
         .onChange(of: [userHeight, userWeight, Double(userAge)]) { _, _ in loadProfile() }
+    }
+
+    private var heightText: String {
+        "\(heightFeet)'\(heightInches)\""
+    }
+
+    private var weightText: String {
+        "\(Int(weightPounds)) lbs"
+    }
+
+    private func measurement(_ title: String, value: String, identifier: String) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title)
+                .font(.headline)
+                .foregroundColor(CoachTheme.Palette.muted)
+                .accessibilityIdentifier("DataInput.\(identifier)Title")
+            Spacer()
+            Text(value)
+                .coachDisplay(36)
+                .monospacedDigit()
+                .foregroundColor(CoachTheme.Palette.ink)
+                .accessibilityIdentifier("DataInput.\(identifier)Value")
+        }
     }
 
     private func loadProfile() {
@@ -207,5 +171,4 @@ struct PersonalInfoStepView: View {
 
 #Preview {
     PersonalInfoStepView(onComplete: {})
-        .preferredColorScheme(.dark)
 }

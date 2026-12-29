@@ -69,6 +69,9 @@ struct PoseTrack {
         self.joints = joints.map { Self.smooth($0, times: times) }
     }
 
+    /// Video time of each sample, in ascending order.
+    var sampleTimes: [Double] { times }
+
     /// The pose at a video time, or nil when there is no sample close enough.
     func pose(at seconds: Double) -> PoseDetectionResult? {
         guard let first = times.first, let last = times.last,
