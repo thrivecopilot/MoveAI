@@ -543,6 +543,14 @@ enum MuayThaiAnalyzer {
         keypoint(joint, in: pose)?.position
     }
 
+    /// What a check looks at, so that a missing check doesn't read like a fault.
+    private static let checkNames: [MovementIssueKind: String] = [
+        .muayThaiCrossRearHeelNotPivoting: "rear heel pivot",
+        .muayThaiRoundhouseNoSupportFootPivot: "support foot pivot",
+        .muayThaiRoundhouseKickingWithFoot: "shin or foot contact",
+        .muayThaiMovementFlatFooted: "weight on the balls of the feet",
+    ]
+
     private static func coverageNote(
         stanceResolution: FightStanceResolution,
         blockedEntries: [MuayThaiIssueCatalogEntry],
@@ -556,10 +564,10 @@ enum MuayThaiAnalyzer {
 
         if !blockedEntries.isEmpty {
             let blockedNames = blockedEntries
-                .map { humanReadableIssueName($0.issueKind).lowercased() }
+                .map { checkNames[$0.issueKind] ?? humanReadableIssueName($0.issueKind).lowercased() }
                 .sorted()
                 .joined(separator: ", ")
-            notes.append("Video can't show these yet: \(blockedNames).")
+            notes.append("Not checked, because video can't show it yet: \(blockedNames).")
         }
 
         if quickJabCount > 0 {
