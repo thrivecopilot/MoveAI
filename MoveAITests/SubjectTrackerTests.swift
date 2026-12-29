@@ -106,6 +106,38 @@ final class SubjectTrackerTests: XCTestCase {
         XCTAssertEqual(track(frames), frames.map { $0.first ?? [] })
     }
 
+    func testLifterReportedAsTwoHalvesForOneFrameIsStillOnePerson() {
+        // Vision cuts the body in two at frame 75. The upper body fits the frame before best and the
+        // legs the frame after, so each half carries on as a track of its own.
+        let upperBody = Set(Self.figure.map(\.0)).subtracting(Self.legs)
+        let before = person(x: 0.4, y: 0.5, height: 0.7), after = person(x: 0.4, y: 0.47, height: 0.7)
+        let halves = [person(x: 0.4, y: 0.5, height: 0.7, only: upperBody), person(x: 0.4, y: 0.47, height: 0.7, only: Self.legs)]
+        let other = person(x: 0.75, height: 0.2)
+        let result = track((0..<150).map { $0 == 75 ? [other] + halves : [other, $0 < 75 ? before : after] })
+        for (frame, keypoints) in result.enumerated() where frame != 75 {
+            XCTAssertEqual(keypoints, frame < 75 ? before : after, "frame \(frame)")
+        }
+        XCTAssertTrue(halves.contains(result[75]))
+    }
+
+    func testTwoPeopleOverlappingForAMomentStayApart() {
+        // Someone stands right behind the lifter's spot and leaves just after the lifter comes in.
+        let lifter = person(x: 0.4, height: 0.7), other = person(x: 0.48, height: 0.6)
+        let result = track((0..<150).map { $0 < 60 ? [other] : $0 < 63 ? [other, lifter] : [lifter] })
+        XCTAssertTrue(result[..<60].allSatisfy(\.isEmpty))
+        XCTAssertTrue(result[60...].allSatisfy { $0 == lifter })
+    }
+
+    func testUpperBodyAndLegsOfTwoPeopleStayApart() {
+        // Each hides half of the other, and neither is ever seen whole.
+        let upperBody = Set(Self.figure.map(\.0)).subtracting(Self.legs)
+        let lifter = person(x: 0.4, height: 0.7, only: Self.legs)
+        let other = person(x: 0.45, height: 0.5, only: upperBody)
+        let result = track((0..<150).map { $0 < 60 ? [other] : $0 < 63 ? [other, lifter] : [lifter] })
+        XCTAssertTrue(result[..<60].allSatisfy(\.isEmpty))
+        XCTAssertTrue(result[60...].allSatisfy { $0 == lifter })
+    }
+
     func testRunnerCrossingThePictureIsFollowed() {
         // Crosses in one second, past someone standing still.
         let runners = (0..<30).map { person(x: 0.05 + 0.9 * Double($0) / 29, height: 0.6) }

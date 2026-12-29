@@ -90,22 +90,59 @@ enum SubjectTracker {
         var others = Array(ranked.dropFirst())
 
         while true {
-            var best: (cost: Double, index: Int)?
+            var best: (isPiece: Bool, cost: Double, index: Int)?
             for (index, other) in others.enumerated() {
-                guard let cost = joinCost(main, other, frameRate: frameRate) else { continue }
-                if best == nil || cost < best!.cost {
-                    best = (cost, index)
+                let piece = pieceCost(main, other)
+                guard let cost = piece ?? joinCost(main, other, frameRate: frameRate) else { continue }
+                // Pieces first: they are known to be the same person, a match across a gap only seems to be.
+                let isPiece = piece != nil
+                if best == nil || (isPiece && !best!.isPiece) || (isPiece == best!.isPiece && cost < best!.cost) {
+                    best = (isPiece, cost, index)
                 }
             }
             guard let best else { return main }
-            main = (main + others.remove(at: best.index)).sorted { $0.frame < $1.frame }
+            main = merged(main, others.remove(at: best.index))
         }
+    }
+
+    /// Both tracks in time order. Where both have the person, the larger and clearer piece is kept.
+    private static func merged(_ main: Track, _ other: Track) -> Track {
+        Dictionary((main + other).map { ($0.frame, $0) }) { a, b in
+            a.body.size * a.body.confidence >= b.body.size * b.body.confidence ? a : b
+        }
+        .values.sorted { $0.frame < $1.frame }
+    }
+
+    /// How well two tracks seen at the same time fit together as one person, or nil when they are
+    /// two people.
+    ///
+    /// Vision sometimes reports one body as two, the upper body and the legs, for a frame or two.
+    /// Each half can then carry on as a track of its own. Every frame with both must show such a
+    /// split: no joint in two places, and both halves part of a body seen whole just before or after.
+    private static func pieceCost(_ main: Track, _ other: Track) -> Double? {
+        let mainByFrame = Dictionary(uniqueKeysWithValues: main.map { ($0.frame, $0.body) })
+        var worst: Double?
+        for entry in other {
+            guard let body = mainByFrame[entry.frame] else { continue }
+            guard !body.isElsewhere(than: entry.body) else { return nil }
+            let jointCount = max(body.joints.count, entry.body.joints.count)
+            let costs = (main + other).compactMap { whole -> Double? in
+                guard whole.frame != entry.frame, abs(whole.frame - entry.frame) <= seamFrames,
+                      whole.body.joints.count > jointCount,
+                      let a = whole.body.matchCost(to: body, gapSeconds: 0),
+                      let b = whole.body.matchCost(to: entry.body, gapSeconds: 0) else { return nil }
+                return max(a, b)
+            }
+            guard let cost = costs.min() else { return nil }
+            worst = max(worst ?? 0, cost)
+        }
+        return worst
     }
 
     /// How well `other` fits into a gap in `main`, or nil when it is someone else.
     private static func joinCost(_ main: Track, _ other: Track, frameRate: Double) -> Double? {
         let start = other.first!.frame, end = other.last!.frame
-        // Two people seen at the same time are never the same person.
+        // Seen at the same time, and not as two pieces of one body, so two people.
         guard !main.contains(where: { $0.frame >= start && $0.frame <= end }) else { return nil }
 
         let before = main.filter { $0.frame < start }.suffix(seamFrames)
@@ -247,6 +284,16 @@ struct BodyOutline {
 
         let missing = 1 - Double(closest.count) / Double(max(joints.count, other.joints.count))
         return distance + 0.3 * closest.scale + 0.1 * missing
+    }
+
+    /// Whether both put the same joints in different places, as two people do. For two bodies in one
+    /// frame. A couple of joints may differ, because Vision guesses where a body is cut in two.
+    func isElsewhere(than other: BodyOutline) -> Bool {
+        let limit = 0.05 * max(size, other.size)
+        let apart = joints.filter { name, point in
+            other.joints[name].map { Double(hypot($0.x - point.x, $0.y - point.y)) > limit } ?? false
+        }
+        return apart.count >= 3
     }
 
     /// How far the typical joint moved, and how much the body grew or shrank. The median
