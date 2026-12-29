@@ -20,6 +20,52 @@ enum MuayThaiAnalyzer {
         var shouldSuppressFormWarnings: Bool { status == .failed }
     }
 
+    /// Shoulders-to-hips distance, as a share of the picture's height, in the clips the
+    /// strike checks were tuned on.
+    static let typicalTorso = 0.115
+    private static let smallTorso = 0.10
+
+    /// The strike checks measure distances as a share of the picture, so someone filmed
+    /// from far away barely seems to move and punches go missing. This scales such a
+    /// person up to the usual size. Other clips come back unchanged. The result is for
+    /// analysis only: draw the body lines from the original poses.
+    static func enlargedIfFarAway(_ poses: [PoseDetectionResult]) -> [PoseDetectionResult] {
+        let torsos = poses.compactMap { pose -> Double? in
+            func confident(_ joint: BodyJoint) -> CGPoint? {
+                guard let found = keypoint(joint, in: pose), found.confidence >= 0.2 else { return nil }
+                return found.position
+            }
+            guard let leftShoulder = confident(.leftShoulder), let rightShoulder = confident(.rightShoulder),
+                  let leftHip = confident(.leftHip), let rightHip = confident(.rightHip) else { return nil }
+            return PoseAnalysisHelpers.distance(
+                from: PoseAnalysisHelpers.midpoint(leftShoulder, rightShoulder),
+                to: PoseAnalysisHelpers.midpoint(leftHip, rightHip)
+            )
+        }.sorted()
+        guard !torsos.isEmpty else { return poses }
+        let torso = torsos[torsos.count / 2]
+        guard torso > 0.01, torso < smallTorso else { return poses }
+
+        let scale = CGFloat(typicalTorso / torso)
+        return poses.map { pose in
+            PoseDetectionResult(
+                keypoints: pose.keypoints.map { keypoint in
+                    PoseKeypoint(
+                        name: keypoint.name,
+                        position: CGPoint(
+                            x: 0.5 + (keypoint.position.x - 0.5) * scale,
+                            y: 0.5 + (keypoint.position.y - 0.5) * scale
+                        ),
+                        confidence: keypoint.confidence,
+                        timestamp: keypoint.timestamp
+                    )
+                },
+                frameIndex: pose.frameIndex,
+                timestamp: pose.timestamp
+            )
+        }
+    }
+
     static func analyze(
         poses: [PoseDetectionResult],
         technique: MuayThaiTechnique,

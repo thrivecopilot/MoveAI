@@ -83,6 +83,8 @@ class PoseBasedAnalysisService: AnalysisServiceProtocol {
 
         MuayThaiDebug.log("PoseBasedAnalysisService.analyzeMuayThai: poses=\(poseData.count) selectedTechnique=\(recording.technique?.rawValue ?? "nil") selectedStance=\(recording.fightStance?.rawValue ?? "nil") comboEnabled=\(ProcessInfo.processInfo.environment["MOVEAI_ENABLE_MUAY_THAI_COMBO_ANALYZER"] != "0")")
 
+        let poseData = MuayThaiAnalyzer.enlargedIfFarAway(poseData)
+
         if let technique = recording.technique {
             MuayThaiDebug.log("PoseBasedAnalysisService: using explicit technique=\(technique.rawValue)")
             return MuayThaiAnalyzer.analyze(
