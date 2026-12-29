@@ -42,6 +42,8 @@ struct CoachLines: Equatable {
             fault: "Reps get cut short", cue: "All the way down, all the way up", action: "Finish every rep"),
         .squatDepthInconsistent: .init(
             fault: "Depth keeps changing", cue: "Hit the same spot every rep", action: "Same depth every rep"),
+        .squatCaptureQualityLimited: .init(
+            fault: "Not enough visible", cue: "Film again in good light with your whole body in frame", action: "Film again"),
         .squatCameraAngleLimited: .init(
             fault: "Hard to see from here", cue: "Film side-on with your whole body in frame", action: "Move the camera"),
 
@@ -108,7 +110,7 @@ struct CoachLines: Equatable {
 extension MovementIssueKind {
     /// About the recording, not about the athlete.
     var isAboutTheClip: Bool {
-        [.squatCameraAngleLimited, .muayThaiCaptureQualityLimited,
+        [.squatCameraAngleLimited, .squatCaptureQualityLimited, .muayThaiCaptureQualityLimited,
          .muayThaiAnalysisCoverageLimited, .runningCaptureQualityLimited].contains(self)
     }
 }

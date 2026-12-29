@@ -64,6 +64,7 @@ final class SquatCameraNormalizationTests: XCTestCase {
             XCTAssertEqual(result.reps.count, reps, "\(name): rep count", file: file, line: line)
             XCTAssertEqual(result.reps.filter { $0.isFullRep }.count, reps, "\(name): complete reps", file: file, line: line)
             XCTAssertEqual(result.cameraAngle, view, "\(name): view", file: file, line: line)
+            XCTAssertFalse(AnalysisResult.hasCriticalCaptureFailure(in: result.feedback), "Usable squat clip should retain its score", file: file, line: line)
             XCTAssertTrue((0...100).contains(result.overallScore), "\(name): score in range", file: file, line: line)
         }
     }
@@ -120,6 +121,50 @@ final class SquatCameraNormalizationTests: XCTestCase {
                 "Whenever reps need attention (\(summary.unitsNeedingAttention)), actionable form feedback must explain why (score=\(result.overallScore))"
             )
         }
+    }
+
+    func testPoorShoulderVisibilityWithholdsSquatScore() throws {
+        let fixture = try load("front_squat_side")
+        let cropped = fixture.poses.map { pose in
+            PoseDetectionResult(keypoints: pose.keypoints.filter { !$0.name.hasSuffix("Shoulder") },
+                                frameIndex: pose.frameIndex, timestamp: pose.timestamp)
+        }
+        guard case .success(let result) = SquatAnalyzer.analyzeFullSequence(cropped, videoAspect: fixture.aspect) else {
+            return XCTFail("Expected countable reps with missing upper-body evidence")
+        }
+        XCTAssertFalse(result.reps.isEmpty)
+        XCTAssertTrue(result.feedback.contains { $0.issueKind == .squatCaptureQualityLimited && $0.severity == .critical })
+        XCTAssertNil(AnalysisResult(score: result.overallScore, feedback: result.feedback).reliableScore)
+    }
+
+    /// Ten frames per rep, near side only, which is enough for a side view.
+    private func captureFinding(legs: [ClosedRange<Int>], shoulder: [ClosedRange<Int>], reps: Int) -> FormFeedback? {
+        let poses = (0..<reps * 10).map { i -> PoseDetectionResult in
+            var joints: [String] = []
+            if legs.contains(where: { $0.contains(i) }) { joints += ["leftHip", "leftKnee", "leftAnkle"] }
+            if shoulder.contains(where: { $0.contains(i) }) { joints.append("leftShoulder") }
+            return PoseDetectionResult(
+                keypoints: joints.map { PoseKeypoint(name: $0, position: .zero, confidence: 0.9) },
+                frameIndex: i, timestamp: Date(timeIntervalSince1970: Double(i))
+            )
+        }
+        let squats = (0..<reps).map { r in
+            SquatRep(repNumber: r + 1, startFrame: r * 10, endFrame: r * 10 + 9, startTime: Double(r * 10),
+                     endTime: Double(r * 10 + 9), isFullRep: true, bottomFrame: r * 10 + 5, bottomTime: Double(r * 10 + 5),
+                     reachedDepth: true, returnedToStart: true)
+        }
+        return SquatAnalyzer.captureQualityFeedback(poses: poses, reps: squats, cameraAngle: .side)
+    }
+
+    func testOneRepWithUnreadableLegsWithholdsTheScore() {
+        XCTAssertNil(captureFinding(legs: [0...29], shoulder: [0...29], reps: 3))
+        XCTAssertNotNil(captureFinding(legs: [0...9, 15...29], shoulder: [0...29], reps: 3))
+    }
+
+    /// In side_view.mov a weight plate covers the shoulder for most of the first of three reps.
+    func testShoulderHiddenInOneRepKeepsTheScore() {
+        XCTAssertNil(captureFinding(legs: [0...29], shoulder: [8...29], reps: 3))
+        XCTAssertNotNil(captureFinding(legs: [0...29], shoulder: [18...29], reps: 3))
     }
 
     // Muay Thai clips: nothing here is a squat.

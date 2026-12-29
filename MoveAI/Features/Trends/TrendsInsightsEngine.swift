@@ -176,6 +176,7 @@ enum TrendsInsightsEngine {
     private static let lookbackRecencyWeights: [Double] = [1.00, 0.85, 0.70, 0.55, 0.40]
     private static let nonActionableCaptureIssueKinds: Set<MovementIssueKind> = [
         .squatCameraAngleLimited,
+        .squatCaptureQualityLimited,
         .muayThaiCaptureQualityLimited,
         .muayThaiAnalysisCoverageLimited,
         .runningCaptureQualityLimited,
@@ -197,7 +198,7 @@ enum TrendsInsightsEngine {
         lookback: Int = 5
     ) -> TrendsSnapshot {
         let analyzed = sessions
-            .filter { $0.movementType == movement && $0.analysisResult != nil }
+            .filter { $0.movementType == movement && $0.score != nil }
             .sorted { $0.timestamp > $1.timestamp }
 
         let recent = Array(analyzed.prefix(lookback))
@@ -297,12 +298,12 @@ enum TrendsInsightsEngine {
             }
 
         let scoreTrend = recent.reversed().compactMap { session -> TrendPoint? in
-            guard let score = session.analysisResult?.score else { return nil }
+            guard let score = session.score else { return nil }
             return TrendPoint(id: session.id, date: session.timestamp, score: score, burden: 0)
         }
 
-        let recentScores = recent.compactMap { $0.analysisResult?.score }
-        let previousScores = previous.compactMap { $0.analysisResult?.score }
+        let recentScores = recent.compactMap { $0.score }
+        let previousScores = previous.compactMap { $0.score }
         let averageScoreLast = mean(recentScores)
         let averageScorePrevious = previousScores.count == lookback ? mean(previousScores) : nil
         let scoreChange = (averageScoreLast != nil && averageScorePrevious != nil)

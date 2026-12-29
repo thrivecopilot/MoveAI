@@ -66,7 +66,7 @@ struct Session: Identifiable, Codable {
     }
     
     var score: Double? {
-        return analysisResult?.score
+        return analysisResult?.reliableScore
     }
     
     var hasAnalysis: Bool {

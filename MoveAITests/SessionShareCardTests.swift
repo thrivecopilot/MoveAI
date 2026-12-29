@@ -27,6 +27,21 @@ final class SessionShareCardTests: XCTestCase {
         )
     }
 
+    func testUnreliableCaptureDoesNotSharePerfectScore() {
+        let warning = FormFeedback(category: .safety, message: "Visibility too low", severity: .critical,
+                                   timestamp: 0, issueKind: .muayThaiCaptureQualityLimited)
+        let result = AnalysisResult(score: 100, feedback: [warning])
+        let session = Session(movementType: .muayThai, videoURL: URL(fileURLWithPath: "/tmp/test.mov"),
+                              analysisResult: result)
+        XCTAssertNil(SessionSharePayloadBuilder.renderCardImage(session: session, analysisResult: result))
+        let caption = SessionSharePayloadBuilder.shareCaption(for: session)
+        XCTAssertTrue(caption.contains("No score"))
+        XCTAssertFalse(caption.contains("100"))
+        let hud = ShareVideoExporter.hudBadgeMetadata(for: session)
+        XCTAssertNil(hud.scoreText)
+        XCTAssertNil(hud.scoreValue)
+    }
+
     func testExactlyOneShareItemSuppliesThePreview() throws {
         let session = PreviewData.sessionWithAnalysis()
         let videoURL = URL(fileURLWithPath: "/tmp/highlight.mp4")

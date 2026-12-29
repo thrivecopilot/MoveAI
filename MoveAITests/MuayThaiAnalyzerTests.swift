@@ -369,6 +369,8 @@ final class MuayThaiAnalyzerTests: XCTestCase {
         let coverage = result.feedback.filter { $0.issueKind == .muayThaiAnalysisCoverageLimited }
         XCTAssertEqual(quality.count, 1)
         XCTAssertEqual(coverage.count, 1)
+        XCTAssertEqual(quality.first?.severity, .critical)
+        XCTAssertNil(result.reliableScore, "A failed preflight must not present a perfect score")
         XCTAssertEqual(result.score, 100, accuracy: 0.0001)
     }
 

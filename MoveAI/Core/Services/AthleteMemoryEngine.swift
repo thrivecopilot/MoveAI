@@ -10,6 +10,7 @@ enum AthleteMemoryEngine {
 
     private static let nonActionableCaptureIssueKinds: Set<MovementIssueKind> = [
         .squatCameraAngleLimited,
+        .squatCaptureQualityLimited,
         .muayThaiCaptureQualityLimited,
         .muayThaiAnalysisCoverageLimited,
         .runningCaptureQualityLimited,
@@ -74,11 +75,11 @@ enum AthleteMemoryEngine {
         // A front view skips depth, so its score is not comparable to one that includes it.
         let depthJudged = analyzed.filter(judgesDepth)
         guard let bestSession = bestScoredSession(in: depthJudged.isEmpty ? analyzed : depthJudged),
-              let bestScore = bestSession.analysisResult?.score else {
+              let bestScore = bestSession.score else {
             return nil
         }
 
-        let scores = analyzed.compactMap { $0.analysisResult?.score }
+        let scores = analyzed.compactMap { $0.score }
         let averageScore = scores.reduce(0, +) / Double(max(scores.count, 1))
 
         let dominantCameraAngle = dominantValue(
@@ -129,7 +130,7 @@ enum AthleteMemoryEngine {
         _ target: Session,
         against history: [Session]
     ) -> SessionComparisonInsight? {
-        guard let targetResult = target.analysisResult, judgesDepth(target) else { return nil }
+        guard let targetResult = target.analysisResult, targetResult.reliableScore != nil, judgesDepth(target) else { return nil }
 
         let otherAnalyzed = analyzedSessions(from: history, movement: target.movementType)
             .filter { $0.id != target.id }
@@ -383,7 +384,7 @@ enum AthleteMemoryEngine {
 
     private static func analyzedSessions(from sessions: [Session], movement: MovementType) -> [Session] {
         sessions
-            .filter { $0.movementType == movement && $0.analysisResult != nil }
+            .filter { $0.movementType == movement && $0.score != nil }
             .sorted { lhs, rhs in
                 if lhs.timestamp != rhs.timestamp {
                     return lhs.timestamp > rhs.timestamp
@@ -399,8 +400,8 @@ enum AthleteMemoryEngine {
 
     private static func bestScoredSession(in sortedNewestFirst: [Session]) -> Session? {
         sortedNewestFirst.max { lhs, rhs in
-            let lhsScore = lhs.analysisResult?.score ?? -.greatestFiniteMagnitude
-            let rhsScore = rhs.analysisResult?.score ?? -.greatestFiniteMagnitude
+            let lhsScore = lhs.score ?? -.greatestFiniteMagnitude
+            let rhsScore = rhs.score ?? -.greatestFiniteMagnitude
             if lhsScore != rhsScore {
                 return lhsScore < rhsScore
             }
