@@ -617,6 +617,50 @@ final class MuayThaiAnalyzerTests: XCTestCase {
         XCTAssertTrue(checks.passed.contains(.muayThaiPostureForwardOverBase), "\(checks)")
     }
 
+    func testRearHandPulledBackAndShortHipTurnNeedMostPunches() {
+        // Jabs land at frames 30, 70 and 110, and a cross follows each of them 8 frames later.
+        let jabs = [30, 70, 110]
+        let attempts = jabs.flatMap { [(MuayThaiTechnique.jab, $0), (.cross, $0 + 8)] }.map { technique, peak in
+            MuayThaiClassifiedAttempt(
+                attempt: TechniqueAttempt(startFrame: peak - 6, endFrame: peak + 6, peakFrame: peak, peakTimestamp: Double(peak) / 30),
+                technique: technique, confidence: 0.8
+            )
+        }
+        func findings(
+            badJabs: Int, badCrosses: Int, stance: FightStance = .orthodox, facingLeft: Bool = false,
+            feet: Double = 0.3, aspect: Double? = 1
+        ) -> (jab: MuayThaiPunchHabits.Finding, cross: MuayThaiPunchHabits.Finding) {
+            let lead = stance == .orthodox ? "left" : "right", rear = stance == .orthodox ? "right" : "left"
+            let poses = (0..<130).map { frame -> PoseDetectionResult in
+                let landed = jabs.firstIndex { ($0 + 6...$0 + 12).contains(frame) }
+                let hips = landed.map { $0 < badCrosses ? 0.06 : -0.02 } ?? 0.10
+                let hand = jabs.firstIndex { abs($0 - frame) <= 3 }.map { $0 < badJabs ? 0.16 : 0.06 } ?? 0
+                // The torso is 0.25 long.
+                let points = [
+                    "nose": (0.5, 0.85), rear + "Wrist": (0.5 - hand, 0.82), lead + "Wrist": (0.55, 0.82),
+                    lead + "Shoulder": (0.55, 0.75), rear + "Shoulder": (0.45, 0.75),
+                    lead + "Hip": (0.5 + hips / 2, 0.5), rear + "Hip": (0.5 - hips / 2, 0.5),
+                    lead + "Ankle": (0.5 + feet / 2, 0.1), rear + "Ankle": (0.5 - feet / 2, 0.1),
+                ]
+                return PoseDetectionResult(
+                    keypoints: points.map { kp($0.key, x: facingLeft ? 1 - $0.value.0 : $0.value.0, y: $0.value.1, frame: frame) },
+                    frameIndex: frame, timestamp: Date(timeIntervalSince1970: Double(frame) / 30))
+            }
+            let habits = MuayThaiPunchHabits.find(poses: poses, attempts: attempts, stance: stance, aspect: aspect)
+            return (habits.finding(.muayThaiJabRearHandDropping, attempt: 0), habits.finding(.muayThaiCrossNoHipRotation, attempt: 1))
+        }
+
+        for stance in [FightStance.orthodox, .southpaw] {
+            for facingLeft in [false, true] {
+                XCTAssertTrue(findings(badJabs: 3, badCrosses: 3, stance: stance, facingLeft: facingLeft) == (.fault, .fault))
+                XCTAssertTrue(findings(badJabs: 0, badCrosses: 0, stance: stance, facingLeft: facingLeft) == (.fine, .fine))
+            }
+        }
+        XCTAssertTrue(findings(badJabs: 1, badCrosses: 1) == (.nowAndThen, .nowAndThen), "One bad punch isn't a habit")
+        XCTAssertEqual(findings(badJabs: 3, badCrosses: 3, feet: 0.12).cross, .notMeasured, "Seen from the front")
+        XCTAssertEqual(findings(badJabs: 3, badCrosses: 3, aspect: nil).jab, .fine, "Not measured without the video's shape")
+    }
+
     func testAStrayStrikeDoesNotRenameTheClip() {
         let kinds: [MuayThaiTechnique] = [.jab, .jab, .cross, .jab, .jab, .jab, .jab]
         let attempts = kinds.enumerated().map { index, kind in

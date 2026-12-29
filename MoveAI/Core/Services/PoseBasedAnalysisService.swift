@@ -92,7 +92,8 @@ class PoseBasedAnalysisService: AnalysisServiceProtocol {
             return MuayThaiAnalyzer.analyze(
                 poses: poseData,
                 technique: technique,
-                fightStance: recording.fightStance
+                fightStance: recording.fightStance,
+                aspect: videoAspect
             )
         }
 
@@ -104,7 +105,8 @@ class PoseBasedAnalysisService: AnalysisServiceProtocol {
             MuayThaiDebug.log("PoseBasedAnalysisService: combo auto-detect attempts=\(comboDetection.attempts.count) [\(summary)]")
             return MuayThaiAnalyzer.analyzeCombo(
                 poses: poseData,
-                comboDetection: comboDetection
+                comboDetection: comboDetection,
+                aspect: videoAspect
             )
         }
 
@@ -115,7 +117,8 @@ class PoseBasedAnalysisService: AnalysisServiceProtocol {
                 technique: detection.technique,
                 fightStance: recording.fightStance,
                 detectedTechnique: detection.technique,
-                detectionConfidence: detection.confidence
+                detectionConfidence: detection.confidence,
+                aspect: videoAspect
             )
         }
 
@@ -131,7 +134,8 @@ class PoseBasedAnalysisService: AnalysisServiceProtocol {
                 technique: fallback.technique,
                 fightStance: recording.fightStance,
                 detectedTechnique: fallback.technique,
-                detectionConfidence: fallback.confidence
+                detectionConfidence: fallback.confidence,
+                aspect: videoAspect
             )
         }
 
