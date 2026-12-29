@@ -92,7 +92,9 @@ enum ClipFraming {
         let fill = max(container.width / picture.width, container.height / picture.height)
         var scale = fill
         if let body, body.height > 0 {
-            let wanted = container.height * bodyHeight / (body.height * picture.height)
+            // A body bent forward is wide, so it may have to be shorter than asked to stay in view.
+            let widest = body.width > 0 ? container.width * 0.86 / (body.width * picture.width) : .infinity
+            let wanted = min(container.height * bodyHeight / (body.height * picture.height), widest)
             // Zooming in further than this shows more blur than body.
             scale = min(max(fill, wanted), fill * 1.8)
         }

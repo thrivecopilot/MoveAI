@@ -125,6 +125,15 @@ final class CoachingTests: XCTestCase {
         }
     }
 
+    func testFramingKeepsAWideBodyInView() {
+        let body = CGRect(x: 0.1, y: 0.5, width: 0.7, height: 0.25)
+        let container = CGSize(width: 169, height: 232)
+        let frame = ClipFraming.frame(
+            picture: CGSize(width: 1080, height: 1920), body: body, container: container, bodyHeight: 0.78)
+        XCTAssertGreaterThanOrEqual(frame.minX + body.minX * frame.width, 0)
+        XCTAssertLessThanOrEqual(frame.minX + body.maxX * frame.width, container.width)
+    }
+
     func testWaveIsLowestAtTheBottomOfTheSquat() throws {
         // Hips go from 0.6 of the picture's height down to 0.4 and back, over two seconds.
         let poses = (0...60).map { index -> PoseDetectionResult in
