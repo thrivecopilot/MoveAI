@@ -46,9 +46,19 @@ struct FormFault: Identifiable {
         }
     }
 
+    static func wasTooFarAway(_ result: AnalysisResult) -> Bool {
+        result.feedback.contains {
+            $0.issueKind == .muayThaiCaptureQualityLimited && $0.severity == .critical
+                && $0.message.contains(MuayThaiAnalyzer.tooFarAwayReason)
+        }
+    }
+
     /// Why a clip could not be read properly, if the analyzer said so.
     static func clipProblem(in result: AnalysisResult) -> CoachLines? {
         if result.reliableScore == nil {
+            if wasTooFarAway(result) {
+                return CoachLines(fault: "Too far away", cue: "No score. Move closer and film again.", action: "Move closer")
+            }
             return CoachLines(
                 fault: "Not enough visible",
                 cue: "No score. Film again in good light with your whole body in frame.",

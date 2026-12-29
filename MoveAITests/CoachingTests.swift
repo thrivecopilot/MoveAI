@@ -60,6 +60,16 @@ final class CoachingTests: XCTestCase {
         XCTAssertNotNil(FormFault.clipProblem(in: result))
     }
 
+    func testTooFarAwayTellsPeopleToMoveCloser() {
+        func problem(_ message: String) -> CoachLines? {
+            FormFault.clipProblem(in: AnalysisResult(score: 100, feedback: [
+                FormFeedback(category: .safety, message: message, severity: .critical, timestamp: 0, issueKind: .muayThaiCaptureQualityLimited),
+            ]))
+        }
+        XCTAssertEqual(problem("Detection failed (\(MuayThaiAnalyzer.tooFarAwayReason)).")?.action, "Move closer")
+        XCTAssertEqual(problem("Detection failed (the body was lost in too many frames).")?.action, "Film again")
+    }
+
     func testDepthMarkUsesTheSideFacingTheCamera() {
         let mark = FaultMark(moment: item(.squatDepthTooShallow), nearSide: .right)
         XCTAssertEqual(mark, FaultMark(joints: [.rightHip], level: .rightKnee))
