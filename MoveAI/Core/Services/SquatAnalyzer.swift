@@ -463,43 +463,42 @@ struct SquatAnalyzer {
     
     // MARK: - Capture Quality
 
-    /// Conservative minimum evidence for a score. A side view needs one shoulder-to-ankle
-    /// chain; front/diagonal views need both legs for bilateral checks. Keep the original
-    /// sampled frames (including empty ones), not only frames that survived filtering.
+    /// Whether enough of the clip shows the joints a score needs. Uses the original sampled
+    /// frames, including empty ones, not only frames that survived filtering.
+    ///
+    /// Every rep needs readable legs: one leg from the side, both from other views. The
+    /// shoulder, needed for lean, may be hidden in fewer than half of the reps, because a
+    /// weight plate can cover it while the rest of the rep is clear.
     static func captureQualityFeedback(
         poses: [PoseDetectionResult], reps: [SquatRep], cameraAngle: CameraAngle
     ) -> FormFeedback? {
-        let leg = ["Hip", "Knee", "Ankle"]
-        let readable = poses.map { pose in
-            func has(_ side: String, _ joint: String) -> Bool {
-                (PoseAnalysisHelpers.extractKeypoint(side + joint, from: pose)?.confidence ?? 0) >= 0.3
-            }
-            let leftLeg = leg.allSatisfy { has("left", $0) }
-            let rightLeg = leg.allSatisfy { has("right", $0) }
+        func has(_ joint: String, _ pose: PoseDetectionResult) -> Bool {
+            (PoseAnalysisHelpers.extractKeypoint(joint, from: pose)?.confidence ?? 0) >= 0.3
+        }
+        // (legs, legs and a shoulder) for each frame.
+        let readable = poses.map { pose -> (legs: Bool, body: Bool) in
+            let left = ["leftHip", "leftKnee", "leftAnkle"].allSatisfy { has($0, pose) }
+            let right = ["rightHip", "rightKnee", "rightAnkle"].allSatisfy { has($0, pose) }
+            let leftShoulder = has("leftShoulder", pose), rightShoulder = has("rightShoulder", pose)
             if cameraAngle == .side {
-                return (leftLeg && has("left", "Shoulder")) || (rightLeg && has("right", "Shoulder"))
+                return (left || right, (left && leftShoulder) || (right && rightShoulder))
             }
-            return leftLeg && rightLeg && (has("left", "Shoulder") || has("right", "Shoulder"))
+            return (left && right, left && right && (leftShoulder || rightShoulder))
         }
-
-        func coverage(_ frames: ArraySlice<Bool>) -> Double {
-            guard !frames.isEmpty else { return 0 }
-            return Double(frames.lazy.filter { $0 }.count) / Double(frames.count)
+        func share(_ frames: [Bool]) -> Double {
+            frames.isEmpty ? 0 : Double(frames.filter { $0 }.count) / Double(frames.count)
         }
-        // A clear rep can have a long setup/outro. Use a lower floor for the whole clip,
-        // but require the majority of samples during each counted rep to be readable.
+        // A clear set can have a long setup, so the whole clip has a lower limit than a rep.
         // Compare timestamps, not the rep's frame indexes (they refer to filtered poses).
-        var start = 0
-        let reliable = coverage(readable[...]) >= 0.25 && reps.allSatisfy { rep in
-            while start < poses.count && poses[start].timestamp.timeIntervalSince1970 < rep.startTime {
-                start += 1
+        let perRep = reps.map { rep -> (legs: Double, body: Double) in
+            let frames = poses.indices.filter {
+                (rep.startTime...max(rep.startTime, rep.endTime)).contains(poses[$0].timestamp.timeIntervalSince1970)
             }
-            var end = start
-            while end < poses.count && poses[end].timestamp.timeIntervalSince1970 <= rep.endTime {
-                end += 1
-            }
-            return coverage(readable[start..<end]) >= 0.6
+            return (share(frames.map { readable[$0].legs }), share(frames.map { readable[$0].body }))
         }
+        let reliable = share(readable.map(\.legs)) >= 0.25
+            && perRep.allSatisfy { $0.legs >= 0.6 }
+            && 2 * perRep.filter { $0.body >= 0.6 }.count >= reps.count
         guard !reliable else { return nil }
         return FormFeedback(
             category: .safety,
