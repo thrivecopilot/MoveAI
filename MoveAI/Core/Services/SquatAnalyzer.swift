@@ -182,15 +182,19 @@ struct SquatAnalyzer {
         let smoothedHeights = PoseAnalysisHelpers.smoothValues(hipHeights, windowSize: 5)
         
         // Get reference heights for depth calculation
-        let startingHipHeight = getStartingHipHeight(validPoses)
+        // A cropped set may begin at the bottom. Use a robust estimate of standing
+        // height from the entire normalized trace, not the first five frames.
+        let startingHipHeight = normalizeCamera
+            ? smoothedHeights.sorted()[Int(Double(smoothedHeights.count) * 0.9)]
+            : getStartingHipHeight(validPoses)
         let minimumHipHeight = getMinimumHipHeight(validPoses)
         
         // Detect reps (descent/ascent cycles)
         let minDepthThreshold = 0.10  // Minimum 10% change in normalized height to count as a rep
-        var reps = detectReps(validPoses, smoothedHeights: smoothedHeights, rawHeights: hipHeights, startHeight: startingHipHeight, minDepthThreshold: minDepthThreshold)
+        var reps = detectReps(validPoses, smoothedHeights: smoothedHeights, rawHeights: hipHeights, startHeight: startingHipHeight, minDepthThreshold: minDepthThreshold, normalized: normalizeCamera)
         if normalizeCamera {
             // Drop candidates that are not squats (walk-out, re-rack, shifting about).
-            reps = SquatRepFilter.keepSquatReps(reps, poses: validPoses, smoothedHeights: smoothedHeights)
+            reps = SquatRepFilter.keepSquatReps(reps, poses: validPoses, smoothedHeights: smoothedHeights, cameraAngle: cameraAngle)
             guard !reps.isEmpty else {
                 return .failure(.noMovementPhasesDetected)
             }
@@ -462,7 +466,8 @@ struct SquatAnalyzer {
         smoothedHeights: [Double],
         rawHeights: [Double],
         startHeight: Double,
-        minDepthThreshold: Double
+        minDepthThreshold: Double,
+        normalized: Bool = false
     ) -> [SquatRep] {
         guard poses.count >= 3, 
               smoothedHeights.count == poses.count,
@@ -532,7 +537,9 @@ struct SquatAnalyzer {
         print("  - Movement range: \(String(format: "%.3f", movementRange))")
         
         // Relative height thresholds
-        let topHeightThreshold = 0.10  // Tops must be within 10% of startHeight (relative)
+        // A normalized standing peak can exceed the percentile estimate. Reject only
+        // peaks too far below it. Keep the legacy symmetric gate without normalization.
+        let topHeightThreshold = normalized ? 0.15 : 0.10
         let bottomDepthThreshold = 0.20  // Bottoms must represent at least 20% of movement range
         let minDepthChange = 0.05  // Minimum 5% change in normalized height (for initial filtering)
         
@@ -541,14 +548,14 @@ struct SquatAnalyzer {
         var filteredBottoms: [(index: Int, reason: String)] = []
         
         // Filter tops: Must be within threshold of startHeight (relative height check)
-        let validTops = tops.filter { index in
+        var validTops = tops.filter { index in
             guard index > 0 && index < smoothedHeights.count - 1 else {
                 filteredTops.append((index, "Out of bounds"))
                 return false
             }
             
             let topHeight = smoothedHeights[index]
-            let heightDifference = abs(topHeight - startHeight)
+            let heightDifference = normalized ? startHeight - topHeight : abs(topHeight - startHeight)
             let relativeDifference = startHeight > 0 ? heightDifference / startHeight : heightDifference
             
             // Check if top is close enough to startHeight
@@ -570,6 +577,10 @@ struct SquatAnalyzer {
             return true
         }
         
+        // An immediate descent has no interior standing peak. Admit the clip edge
+        // only if it is already upright; the filter also checks for a walk-out.
+        if normalized && smoothedHeights[0] >= 0.98 * startHeight { validTops.insert(0, at: 0) }
+
         // Filter bottoms: Must represent significant descent (at least 20% of movement range)
         let validBottoms = bottoms.filter { index in
             guard index > 0 && index < smoothedHeights.count - 1 else {
@@ -589,7 +600,7 @@ struct SquatAnalyzer {
             }
             
             // Also check if there's a significant change from nearby tops (original check)
-            let hasSignificantChange = tops.contains { top in
+            let hasSignificantChange = (normalized ? validTops : tops).contains { top in
                 abs(bottomHeight - smoothedHeights[top]) > minDepthChange
             }
             if !hasSignificantChange {
@@ -718,7 +729,7 @@ struct SquatAnalyzer {
         
         // If we have tops, find where descent begins before the first top
         if let firstTop = tops.first, firstTop > 0 {
-            cycleStart = findDescentStart(before: firstTop, in: smoothedHeights, startHeight: startHeight)
+            cycleStart = normalized ? firstTop : findDescentStart(before: firstTop, in: smoothedHeights, startHeight: startHeight)
         }
         
         var currentTopIndex = 0
@@ -736,12 +747,12 @@ struct SquatAnalyzer {
             // Find the next top after startTop (to check if we should split the rep)
             // Validate that it's a valid rep boundary before using it
             let startTopHeight = smoothedHeights[startTop]
-            let repBoundaryHeightThreshold = 0.10  // Must be within 10% of startTopHeight
+            let repBoundaryHeightThreshold = topHeightThreshold
             
             // Helper function to validate if a top is a valid rep boundary
             func isValidRepBoundary(_ topIndex: Int) -> Bool {
                 let topHeight = smoothedHeights[topIndex]
-                let heightDifference = abs(topHeight - startTopHeight)
+                let heightDifference = normalized ? startTopHeight - topHeight : abs(topHeight - startTopHeight)
                 let relativeDifference = startTopHeight > 0 ? heightDifference / startTopHeight : heightDifference
                 
                 // Check if height is close enough to starting top
@@ -1470,7 +1481,7 @@ struct SquatAnalyzer {
         }
         
         // If no reps were detected but we have significant movement, create a single rep
-        if reps.isEmpty && poses.count >= 10 {
+        if reps.isEmpty && poses.count >= 10 && (!normalized || smoothedHeights[0] >= startHeight * (1 - topHeightThreshold)) {
             let startHeightValue = smoothedHeights.first!
             let endHeightValue = smoothedHeights.last!
             let totalAbsoluteChange = abs(endHeightValue - startHeightValue)

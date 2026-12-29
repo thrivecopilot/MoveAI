@@ -211,6 +211,64 @@ final class SquatCameraNormalizationTests: XCTestCase {
         XCTAssertEqual(Double(ankle.y), PoseNormalizer.anchorY, accuracy: 1e-6, "Feet sit at the anchor")
     }
 
+    /// Synthetic front projections: flexion goes into the image plane, so a
+    /// genuine hip drop does not necessarily produce an acute 2-D knee angle.
+    private func frontalSet(stepping: Bool = false) -> [PoseDetectionResult] {
+        (0..<385).map { i in
+            let phase = Double(max(0, min(i - 12, 360))) / 60
+            let d = (1 - cos(2 * .pi * phase)) / 2
+            let time = Date(timeIntervalSince1970: Double(i) / 30)
+            var points: [PoseKeypoint] = []
+            func add(_ name: String, _ x: Double, _ y: Double) {
+                points.append(PoseKeypoint(name: name, position: CGPoint(x: x, y: y), confidence: 0.95, timestamp: time))
+            }
+            for (side, sign) in [("left", -1.0), ("right", 1.0)] {
+                let step = stepping && side == "right" ? 0.07 * d : 0
+                let x = 0.5 + sign * 0.10 + step
+                add(side + "Ankle", x, 0.15 + step)
+                add(side + "Knee", x, 0.35 - 0.015 * d + step)
+                add(side + "Hip", x, 0.55 - 0.13 * d)
+                add(side + "Shoulder", 0.5 + sign * 0.14, 0.78 - 0.13 * d)
+            }
+            return PoseDetectionResult(keypoints: points, frameIndex: i, timestamp: time)
+        }
+    }
+
+    func testCroppedShallowFrontSetCountsOnlyCompleteCycles() {
+        let poses = frontalSet()
+        for (cut, expected) in [(0, 6), (12, 6), (27, 5), (42, 5), (57, 5)] {
+            guard case .success(let result) = SquatAnalyzer.analyzeFullSequence(Array(poses.dropFirst(cut)), videoAspect: 1) else {
+                return XCTFail("No result for crop at frame \(cut)")
+            }
+            XCTAssertEqual(result.cameraAngle, .front)
+            XCTAssertFalse(result.depthJudged)
+            XCTAssertEqual(result.reps.count, expected, "Crop at frame \(cut)")
+            XCTAssertEqual(result.reps.filter { $0.isFullRep }.count, expected)
+        }
+    }
+
+    func testFrontBendFallbackRejectsStepping() {
+        if case .success(let result) = SquatAnalyzer.analyzeFullSequence(frontalSet(stepping: true), videoAspect: 1) {
+            XCTFail("Moving feet were counted as \(result.reps.count) squats")
+        }
+    }
+
+    func testMirroredSidePoseFixtureCountsThreeCompleteReps() throws {
+        let fixture = try load("front_squat_side")
+        let mirrored = fixture.poses.map { pose in
+            let points = pose.keypoints.map { p in
+                PoseKeypoint(name: p.name, position: CGPoint(x: 1 - p.position.x, y: p.position.y),
+                             confidence: p.confidence, timestamp: p.timestamp)
+            }
+            return PoseDetectionResult(keypoints: points, frameIndex: pose.frameIndex, timestamp: pose.timestamp)
+        }
+        guard case .success(let r) = SquatAnalyzer.analyzeFullSequence(mirrored, videoAspect: fixture.aspect) else {
+            return XCTFail("Mirrored side pose fixture failed")
+        }
+        XCTAssertEqual(r.reps.count, 3)
+        XCTAssertEqual(r.reps.filter { $0.isFullRep }.count, 3)
+    }
+
     func testDisplayAspectRatioAccountsForRotation() {
         let landscape = CGSize(width: 1920, height: 1080)
         XCTAssertEqual(VideoProcessingHelpers.displayAspectRatio(naturalSize: landscape, preferredTransform: .identity) ?? 0, 16.0 / 9.0, accuracy: 1e-9)
