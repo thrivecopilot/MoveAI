@@ -25,7 +25,7 @@ struct PersonalInfoStepView: View {
             VStack(spacing: 16) {
                 CoachCard(elevated: true) {
                     VStack(alignment: .leading, spacing: 8) {
-                        CoachEyebrow(text: "Athlete Biometrics", color: CoachTheme.Palette.accentForeground(for: colorScheme))
+                        CoachEyebrow(text: "About you", color: CoachTheme.Palette.accentForeground(for: colorScheme))
                             .accessibilityIdentifier("DataInput.Icon")
 
                         Text("Review Your Information")
@@ -33,8 +33,8 @@ struct PersonalInfoStepView: View {
                             .accessibilityIdentifier("DataInput.Title")
 
                         Text(hasExistingData
-                             ? "Synced from Apple Health. Fine-tune your measurements below so pose calibration stays accurate."
-                             : "Used to personalize segment lengths and biomechanical thresholds.")
+                             ? "From Apple Health. Change anything that isn't right."
+                             : "Used to fit the analysis to your body.")
                             .font(CoachTheme.Typography.body)
                             .foregroundColor(.secondary)
                             .fixedSize(horizontal: false, vertical: true)

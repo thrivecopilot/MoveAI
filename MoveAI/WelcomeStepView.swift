@@ -22,7 +22,7 @@ struct WelcomeStepView: View {
                     Text("Welcome to MoveAI")
                         .font(CoachTheme.Typography.screenTitle)
 
-                    Text("Film your training and get instant, frame-by-frame biomechanical coaching tailored to your proportions.")
+                    Text("Film a set and see the one thing to fix next.")
                         .font(CoachTheme.Typography.body)
                         .foregroundColor(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

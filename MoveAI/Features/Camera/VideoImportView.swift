@@ -145,7 +145,7 @@ struct VideoImportView: View {
                         Text("Import Training Video")
                             .font(CoachTheme.Typography.cardTitle)
 
-                        Text("Pick a clip from your Photos library for frame-by-frame biomechanical analysis.")
+                        Text("Pick a clip from Photos to see what to work on.")
                             .font(CoachTheme.Typography.body)
                             .foregroundColor(.secondary)
                             .multilineTextAlignment(.center)
@@ -206,7 +206,7 @@ struct VideoImportView: View {
                 Text(processingStepText)
                     .font(CoachTheme.Typography.cardTitle)
 
-                Text("Extracting pose telemetry on-device…")
+                Text("Reading your movement. The video stays on this phone.")
                     .font(CoachTheme.Typography.meta)
                     .foregroundColor(.secondary)
                     .multilineTextAlignment(.center)

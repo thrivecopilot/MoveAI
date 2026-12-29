@@ -50,12 +50,9 @@ struct SessionShareCardView: View {
         }
     }
 
-    private var topFeedback: [FormFeedback] {
-        Array(
-            analysisResult.feedback
-                .filter { $0.severity == .critical || $0.severity == .warning }
-                .prefix(2)
-        )
+    /// The same words as in the app, one line for each fault.
+    private var topFaults: [FormFault] {
+        Array(FormFault.all(in: analysisResult).prefix(2))
     }
 
     var body: some View {
@@ -149,7 +146,7 @@ struct SessionShareCardView: View {
                         } else {
                             statColumn(
                                 value: "\(Int(analysisResult.score.rounded()))%",
-                                label: "MECHANICS INDEX",
+                                label: "FORM SCORE",
                                 accent: CoachTheme.Palette.scoreColor(analysisResult.score)
                             )
                         }
@@ -166,20 +163,20 @@ struct SessionShareCardView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
 
                 // Top coaching takeaway
-                if !topFeedback.isEmpty {
+                if !topFaults.isEmpty {
                     VStack(alignment: .leading, spacing: 9) {
-                        Text(topFeedback.count == 1 ? "TOP TAKEAWAY" : "TOP COACHING CUES")
+                        Text("WORKING ON")
                             .font(.system(size: 10, weight: .heavy))
                             .tracking(1.3)
                             .foregroundColor(.white.opacity(0.54))
 
-                        ForEach(topFeedback, id: \.id) { item in
+                        ForEach(topFaults) { fault in
                             HStack(alignment: .top, spacing: 9) {
                                 Circle()
                                     .fill(CoachTheme.Palette.fix)
                                     .frame(width: 7, height: 7)
                                     .padding(.top, 5)
-                                Text(item.message)
+                                Text(fault.lines.fault)
                                     .font(.system(size: 13, weight: .semibold))
                                     .foregroundColor(.white.opacity(0.92))
                                     .fixedSize(horizontal: false, vertical: true)
@@ -199,7 +196,7 @@ struct SessionShareCardView: View {
                         Circle()
                             .fill(CoachTheme.Palette.success)
                             .frame(width: 7, height: 7)
-                        Text("CLEAN MECHANICS · NO CRITICAL FORM FLAGS")
+                        Text("NOTHING TO FIX")
                             .font(.system(size: 10.5, weight: .bold))
                             .tracking(0.9)
                             .foregroundColor(CoachTheme.Palette.success)
@@ -220,7 +217,7 @@ struct SessionShareCardView: View {
 
                 // Footer attribution
                 HStack {
-                    Text("ON-DEVICE BIOMECHANICAL ANALYSIS")
+                    Text("ANALYZED ON IPHONE")
                         .font(.system(size: 9.5, weight: .bold))
                         .tracking(1.1)
                         .foregroundColor(.white.opacity(0.45))

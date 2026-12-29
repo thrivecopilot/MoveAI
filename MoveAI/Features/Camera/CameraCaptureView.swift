@@ -119,7 +119,7 @@ struct CameraCaptureView: View {
                     .font(CoachTheme.Typography.cardTitle)
                     .foregroundColor(.white)
 
-                Text("Enable camera access to film your movements and track live pose telemetry.")
+                Text("Enable camera access to film your movements.")
                     .font(CoachTheme.Typography.body)
                     .foregroundColor(.secondary)
                     .multilineTextAlignment(.center)

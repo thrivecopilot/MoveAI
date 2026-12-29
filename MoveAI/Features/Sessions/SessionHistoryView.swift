@@ -120,7 +120,7 @@ struct SessionHistoryView: View {
                     Text("No Sessions Yet")
                         .font(CoachTheme.Typography.title)
 
-                    Text("Record or upload a clip from Train to start tracking your form telemetry.")
+                    Text("Record or choose a clip in Train to get started.")
                         .font(CoachTheme.Typography.body)
                         .foregroundColor(.secondary)
                         .multilineTextAlignment(.center)

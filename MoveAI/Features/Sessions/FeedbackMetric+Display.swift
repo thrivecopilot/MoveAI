@@ -26,9 +26,9 @@ extension FeedbackMetric {
         let base: String
         switch kind {
         case .squatTorsoBiasDegrees:
-            base = "Torso bias"
+            base = "Extra forward lean"
         case .squatTorsoInstabilityDegrees:
-            base = "Torso instability"
+            base = "Chest movement"
         case .squatBalanceDriftShinLengths:
             base = "Balance drift"
         case .runningCadenceSpm:
@@ -36,7 +36,7 @@ extension FeedbackMetric {
         case .runningTorsoLeanDegrees:
             base = "Torso lean"
         case .runningVerticalOscillationRatio:
-            base = "Vertical oscillation"
+            base = "Bounce"
         case .runningStrideSymmetryRatio:
             base = "Stride symmetry"
         case .runningOverstrideRatio:
@@ -73,7 +73,7 @@ extension FeedbackMetric {
             base = kind.rawValue
         }
         if let phase = phase {
-            return "\(base) (\(Self.label(for: phase)))"
+            return "\(base) \(Self.label(for: phase))"
         }
         return base
     }
@@ -81,7 +81,7 @@ extension FeedbackMetric {
     var displayValue: String {
         switch unit {
         case .degrees:
-            return String(format: "%+.1f°", value)
+            return String(format: "%.0f°", value)
         case .shinLengths:
             return String(format: "%.2f shin lengths", value)
         case .percent:
@@ -97,10 +97,10 @@ extension FeedbackMetric {
 
     private static func label(for phase: SquatPhaseType) -> String {
         switch phase {
-        case .setup: return "setup"
-        case .descent: return "descent"
-        case .bottom: return "bottom"
-        case .ascent: return "ascent"
+        case .setup: return "at the start"
+        case .descent: return "on the way down"
+        case .bottom: return "at the bottom"
+        case .ascent: return "on the way up"
         }
     }
 }

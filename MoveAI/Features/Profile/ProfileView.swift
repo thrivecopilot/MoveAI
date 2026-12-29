@@ -145,12 +145,12 @@ struct ProfileView: View {
     private var quickStatsCard: some View {
         CoachCard {
             VStack(alignment: .leading, spacing: CoachTheme.Surfaces.groupSpacing) {
-                CoachSectionHeader(icon: "chart.bar.fill", title: "Telemetry Summary", tint: CoachTheme.Palette.success)
+                CoachSectionHeader(icon: "chart.bar.fill", title: "Your training", tint: CoachTheme.Palette.success)
 
                 VStack(spacing: 10) {
                     ProfileInfoRow(
                         icon: "video.fill",
-                        title: "Total Sessions",
+                        title: "Clips",
                         value: "\(sessionManager.sessions.count)"
                     )
 
@@ -162,7 +162,7 @@ struct ProfileView: View {
 
                     ProfileInfoRow(
                         icon: "trophy.fill",
-                        title: "Primary Movement",
+                        title: "Most filmed",
                         value: mostFrequentMovement()
                     )
                 }
