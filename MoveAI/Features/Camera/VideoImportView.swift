@@ -26,6 +26,7 @@ struct VideoImportView: View {
     @State private var showingError = false
     /// A frame of the chosen video, shown while it is being read.
     @State private var firstFrame: UIImage?
+    @State private var importTask: Task<Void, Never>?
     private let previewProcessingProgress: Double?
     private let previewProcessingStep: VideoProcessor.ProcessingStep?
 
@@ -87,10 +88,13 @@ struct VideoImportView: View {
         }
         .interactiveDismissDisabled(isShowingProcessing)
         .onChange(of: selectedItem) { _, newItem in
-            Task {
+            importTask?.cancel()
+            importTask = Task {
                 await processSelectedVideo(newItem)
             }
         }
+        // Closed while Photos was still handing over the video, or while it was being read.
+        .onDisappear { importTask?.cancel() }
         .alert("Couldn't use that video", isPresented: $showingError) {
             Button("OK") { selectedItem = nil }
         } message: {
@@ -189,7 +193,7 @@ struct VideoImportView: View {
             .accessibilityHidden(true)
 
             Button("Cancel") {
-                videoProcessor.cancel()
+                importTask?.cancel()
                 dismiss()
             }
             .font(.headline)
@@ -244,10 +248,15 @@ struct VideoImportView: View {
 
     private func processSelectedVideo(_ item: PhotosPickerItem?) async {
         guard let item = item else { return }
+        // This app's own copy. Without a session nothing would ever show or remove it.
+        var copy: URL?
 
         do {
             let tempURL = try await importedVideoURL(from: item)
+            copy = tempURL
+            try Task.checkCancellation()
             let videoURL = try VideoStorage.importToPermanentStorage(tempURL)
+            copy = videoURL
             firstFrame = await Self.firstFrame(of: videoURL)
 
             let recording = try await videoProcessor.processVideo(
@@ -256,6 +265,7 @@ struct VideoImportView: View {
                 technique: technique,
                 fightStance: fightStance
             ) { _ in }
+            try Task.checkCancellation()
 
             await MainActor.run {
                 let session = Session(
@@ -276,6 +286,9 @@ struct VideoImportView: View {
             }
 
         } catch {
+            if let copy { try? FileManager.default.removeItem(at: copy) }
+            // Cancelled on purpose, so there is nothing to say.
+            guard !Task.isCancelled else { return }
             await MainActor.run {
                 errorMessage = error.localizedDescription
                 showingError = true
