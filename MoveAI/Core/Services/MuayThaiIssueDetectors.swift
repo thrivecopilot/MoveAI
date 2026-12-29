@@ -71,7 +71,13 @@ enum MuayThaiIssueDetectors {
             MuayThaiDebug.log("IssueDetectors: attempt \(attemptIndex + 1) technique=\(classifiedAttempt.technique.rawValue) frames=[\(classifiedAttempt.attempt.startFrame)-\(classifiedAttempt.attempt.peakFrame)-\(classifiedAttempt.attempt.endFrame)] peakTime=\(MuayThaiDebug.format(context.peakTime, decimals: 3)) fwd=\(MuayThaiDebug.format(context.forwardDirection, decimals: 2))")
 
             var issueDetectedForAttempt = false
+            // In a quick jab-cross the rear hand leaves the guard to punch, before the jab is back.
+            let runsIntoNextStrike = classifiedAttempts.dropFirst(attemptIndex + 1).first.map { next in
+                next.technique != classifiedAttempt.technique
+                    && next.attempt.peakFrame - classifiedAttempt.attempt.peakFrame <= quickFollowUpFrames
+            } ?? false
             for entry in activeEntries {
+                if runsIntoNextStrike, [.muayThaiJabRearHandDropping, .muayThaiJabPoorRetraction].contains(entry.issueKind) { continue }
                 guard let detection = detect(entry: entry, context: context) else { continue }
 
                 issueDetectedForAttempt = true
@@ -226,6 +232,8 @@ enum MuayThaiIssueDetectors {
             $0.issueKind != .muayThaiJabPoorRetraction
         }
     }
+
+    private static let quickFollowUpFrames = 15
 
     private static func applyMixedTechniqueJabNoiseGate(
         feedback: [FormFeedback],

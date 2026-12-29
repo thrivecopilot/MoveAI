@@ -34,7 +34,8 @@ class PoseBasedAnalysisService: AnalysisServiceProtocol {
         case .running:
             return try analyzeRunning(recording: recording, poseData: poseData)
         case .muayThai:
-            return try analyzeMuayThai(recording: recording, poseData: poseData)
+            let videoAspect = await VideoProcessingHelpers.displayAspectRatio(of: AVURLAsset(url: recording.videoURL))
+            return try analyzeMuayThai(recording: recording, poseData: poseData, videoAspect: videoAspect)
         }
     }
 
@@ -76,7 +77,7 @@ class PoseBasedAnalysisService: AnalysisServiceProtocol {
 
     // MARK: - Muay Thai Analysis
 
-    private func analyzeMuayThai(recording: MovementRecording, poseData: [PoseDetectionResult]) throws -> AnalysisResult {
+    private func analyzeMuayThai(recording: MovementRecording, poseData: [PoseDetectionResult], videoAspect: Double?) throws -> AnalysisResult {
         if ProcessInfo.processInfo.environment["MOVEAI_ENABLE_MUAY_THAI_ANALYZER"] == "0" {
             throw AnalysisError.muayThaiAnalysisDisabled
         }
@@ -96,7 +97,7 @@ class PoseBasedAnalysisService: AnalysisServiceProtocol {
 
         let comboAnalyzerEnabled = ProcessInfo.processInfo.environment["MOVEAI_ENABLE_MUAY_THAI_COMBO_ANALYZER"] != "0"
         if comboAnalyzerEnabled,
-           let comboDetection = MuayThaiComboDetector.detect(poses: poseData, preferredStance: recording.fightStance),
+           let comboDetection = MuayThaiComboDetector.detect(poses: poseData, preferredStance: recording.fightStance, aspect: videoAspect),
            !comboDetection.attempts.isEmpty {
             let summary = comboDetection.attempts.map { attempt in "\(attempt.technique.rawValue):\(MuayThaiDebug.format(attempt.confidence))" }.joined(separator: ",")
             MuayThaiDebug.log("PoseBasedAnalysisService: combo auto-detect attempts=\(comboDetection.attempts.count) [\(summary)]")
