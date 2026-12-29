@@ -610,7 +610,10 @@ private enum ScenarioFixtures {
         notes: String?
     ) -> Session {
         let analysisResult = score.map { AnalysisResult(score: $0, feedback: []) }
+        // The same every time, because the id is part of the row's name in snapshots.
+        let id = UUID(uuidString: String(format: "00000000-0000-0000-0000-%012d", Int(timestamp.timeIntervalSince1970)))
         return Session(
+            id: id ?? UUID(),
             movementType: movementType,
             videoURL: URL(fileURLWithPath: "/dev/null"),
             timestamp: timestamp,
