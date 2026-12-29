@@ -54,9 +54,11 @@ struct AnalysisResult: Codable {
 
     static func hasCriticalCaptureFailure(in feedback: [FormFeedback]) -> Bool {
         feedback.contains { item in
+            // Running only reports this when it could not check anything. Older sessions saved it as a warning.
+            if item.issueKind == .runningCaptureQualityLimited { return true }
             guard item.severity == .critical else { return false }
             switch item.issueKind {
-            case .muayThaiCaptureQualityLimited?, .squatCaptureQualityLimited?, .runningCaptureQualityLimited?:
+            case .muayThaiCaptureQualityLimited?, .squatCaptureQualityLimited?:
                 return true
             default:
                 return false
