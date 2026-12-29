@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Details below the video: every fault, the set, notes, and how well the clip could be read.
+/// Details over the video: every fault, the set, notes, and how well the clip could be read.
 /// One section is open at a time.
 struct ReviewDetailsView: View {
     let session: Session
@@ -27,6 +27,7 @@ struct ReviewDetailsView: View {
         faults: [FormFault],
         comparison: SessionComparisonInsight?,
         opensNotes: Bool = false,
+        openFault: String? = nil,
         onWatch: @escaping (FormFault, FormFeedback) -> Void,
         onSaveNotes: @escaping (String) -> Void,
         onChangeTechnique: ((MuayThaiTechnique?, FightStance?) -> Void)?
@@ -38,7 +39,7 @@ struct ReviewDetailsView: View {
         self.onSaveNotes = onSaveNotes
         self.onChangeTechnique = onChangeTechnique
         _notes = State(initialValue: session.notes ?? "")
-        _openSection = State(initialValue: opensNotes ? Self.notesSection : faults.first?.id)
+        _openSection = State(initialValue: opensNotes ? Self.notesSection : openFault ?? faults.first?.id)
     }
 
     var body: some View {
