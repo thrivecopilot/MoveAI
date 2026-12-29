@@ -36,7 +36,10 @@ struct Variant {
     var analysisAspect: Double? = nil
     /// Don't compare joints with the original (sideways pictures read as upright).
     var compare = true
+    /// Save the edited pictures as a video with this stored turn, then read that file as an import.
+    var file: CGAffineTransform? = nil
 }
+func m(_ a: CGFloat, _ b: CGFloat, _ c: CGFloat, _ d: CGFloat) -> CGAffineTransform { CGAffineTransform(a: a, b: b, c: c, d: d, tx: 0, ty: 0) }
 
 func flat(_ image: CIImage) -> CIImage {
     image.transformed(by: CGAffineTransform(translationX: -image.extent.minX, y: -image.extent.minY))
@@ -116,19 +119,16 @@ func variants(_ clip: Clip, aspect: Double, box: Box) -> [Variant] {
     list.append(crop("head cut off", CGRect(x: 0, y: 0, width: 1, height: box.shoulderTop)))
     list.append(crop("half the body cut off", CGRect(x: 0, y: 0, width: box.hipX, height: 1)))
 
-    // Camera path, person upright in the file.
-    list.append(Variant(name: "camera, upright", live: true))
-    list.append(Variant(name: "camera, every 2nd frame", live: true, everyNth: 2))
-    list.append(Variant(name: "camera, every 3rd frame", live: true, everyNth: 3))
-    // Sensor pictures. `o` is what turns the sensor's picture upright.
-    let turns: [(String, CGImagePropertyOrientation, CGImagePropertyOrientation)] = [
-        ("right", .right, .left), ("left", .left, .right), ("down", .down, .down),
-        ("upMirrored", .upMirrored, .upMirrored), ("rightMirrored", .rightMirrored, .rightMirrored), ("leftMirrored", .leftMirrored, .leftMirrored)]
-    for (name, told, undo) in turns {
-        list.append(Variant(name: "camera \(name), Vision told", edit: { i, _ in flat(i.oriented(undo)) }, told: told, live: true, analysisAspect: aspect))
-    }
-    for (name, _, undo) in turns.prefix(3) {
-        list.append(Variant(name: "camera \(name), Vision not told", edit: { i, _ in flat(i.oriented(undo)) }, live: true, analysisAspect: aspect, compare: false))
+    // The lines drawn while filming: full size, one frame at a time, from the sensor's sideways picture.
+    list.append(Variant(name: "live lines, turned upright", edit: { i, _ in flat(i.oriented(.left)) }, told: .right, live: true, analysisAspect: aspect))
+    list.append(Variant(name: "live lines, sideways (old)", edit: { i, _ in flat(i.oriented(.left)) }, live: true, analysisAspect: aspect, compare: false))
+    // Real video files whose pixels lie on their side, with the turn stored in the file, as cameras save them.
+    let files: [(String, CGAffineTransform, CGImagePropertyOrientation)] = [
+        ("90 right (phone upright)", m(0, 1, -1, 0), .left), ("90 left", m(0, -1, 1, 0), .right), ("180", m(-1, 0, 0, -1), .down),
+        ("mirrored", m(-1, 0, 0, 1), .upMirrored), ("mirrored 180", m(1, 0, 0, -1), .downMirrored),
+        ("mirrored + 90 (a)", m(0, 1, 1, 0), .leftMirrored), ("mirrored + 90 (b)", m(0, -1, -1, 0), .rightMirrored)]
+    for (name, transform, undo) in files {
+        list.append(Variant(name: "saved file, \(name)", edit: { i, _ in flat(i.oriented(undo)) }, file: transform))
     }
     return list
 }
@@ -165,7 +165,81 @@ let transform = try await track.load(.preferredTransform)
 let upright = VideoProcessingHelpers.visionOrientation(forPreferredTransform: transform)
 let aspect = VideoProcessingHelpers.displayAspectRatio(naturalSize: try await track.load(.naturalSize), preferredTransform: transform)!
 
+/// Writes the edited pictures to a file with the turn stored in it.
+func save(_ v: Variant, _ turn: CGAffineTransform) async throws -> URL {
+    let out = results.appendingPathComponent("\(clip.id)-turned.mov")
+    try? FileManager.default.removeItem(at: out)
+    let reader = try VideoFrameReader(asset: asset, videoTrack: track)
+    let writer = try AVAssetWriter(outputURL: out, fileType: .mov)
+    var input: AVAssetWriterInput?, adaptor: AVAssetWriterInputPixelBufferAdaptor?
+    try await reader.forEachUniformSample(durationSeconds: duration, targetFPS: fps) { index, buffer in
+        guard let buffer, let picture = render(v.edit(flat(CIImage(cvPixelBuffer: buffer).oriented(upright)), index)) else { return }
+        if input == nil {
+            let w = CVPixelBufferGetWidth(picture), h = CVPixelBufferGetHeight(picture)
+            let new = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: w, AVVideoHeightKey: h,
+                AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 16_000_000]])
+            // Shifted so the displayed picture starts at (0, 0).
+            let shown = CGRect(x: 0, y: 0, width: w, height: h).applying(turn)
+            var full = turn; full.tx = -shown.minX; full.ty = -shown.minY
+            new.transform = full
+            adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: new, sourcePixelBufferAttributes: nil)
+            writer.add(new); input = new
+            guard writer.startWriting() else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
+            writer.startSession(atSourceTime: .zero)
+        }
+        while !input!.isReadyForMoreMediaData { try await Task.sleep(nanoseconds: 2_000_000) }
+        guard adaptor!.append(picture, withPresentationTime: CMTime(value: CMTimeValue(index), timescale: CMTimeScale(fps))) else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
+    }
+    input?.markAsFinished()
+    await writer.finishWriting()
+    guard writer.status == .completed else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
+    return out
+}
+
+/// Reads a saved file exactly as VideoProcessor does. `shownWrong` is how far joints read this way
+/// are from joints read from the picture a video player shows, in body sizes.
+func importFile(_ file: URL) async throws -> (poses: [PoseDetectionResult], aspect: Double, people: Double, shownWrong: Double) {
+    let asset = AVURLAsset(url: file), track = try await asset.loadTracks(withMediaType: .video).first!
+    let transform = try await track.load(.preferredTransform), duration = CMTimeGetSeconds(try await asset.load(.duration))
+    let orientation = VideoProcessingHelpers.visionOrientation(forPreferredTransform: transform)
+    let shape = VideoProcessingHelpers.displayAspectRatio(naturalSize: try await track.load(.naturalSize), preferredTransform: transform) ?? 1
+    let reader = try VideoFrameReader(asset: asset, videoTrack: track), extractor = PoseExtractor()
+    var frames: [[Person]] = []
+    try await reader.forEachUniformSample(durationSeconds: duration, targetFPS: fps) { _, buffer in
+        autoreleasepool {
+            guard let buffer else { frames.append([]); return }
+            frames.append(extractor.extractPeople(pixelBuffer: VideoProcessingHelpers.downscalePixelBuffer(buffer, maxWidth: 640, maxHeight: 480) ?? buffer, orientation: orientation))
+        }
+    }
+    let poses = SubjectTracker.mainSubject(in: frames, aspectRatio: shape, frameRate: fps).enumerated().map {
+        PoseDetectionResult(keypoints: $1, frameIndex: $0, timestamp: Date(timeIntervalSince1970: Double($0) / fps)) }
+    let generator = AVAssetImageGenerator(asset: asset)
+    generator.appliesPreferredTrackTransform = true
+    generator.requestedTimeToleranceBefore = .zero; generator.requestedTimeToleranceAfter = .zero
+    var gaps: [Double] = []
+    for index in stride(from: 15, to: poses.count, by: max(1, poses.count / 12)) {
+        guard let shown = try? await generator.image(at: CMTime(value: CMTimeValue(index), timescale: CMTimeScale(fps))).image,
+              let buffer = render(CIImage(cgImage: shown)) else { continue }
+        let mine = joints(poses[index])
+        // The person whose joints are nearest, so someone in the background does not count.
+        let options = extractor.extractPeople(pixelBuffer: buffer, orientation: .up).map { person -> Double in
+            let theirs = joints(PoseDetectionResult(keypoints: person, frameIndex: 0))
+            return percentile(mine.compactMap { name, p in theirs[name].map { hypot(Double($0.x - p.x) * shape, Double($0.y - p.y)) / bodySize } }, 0.5)
+        }.filter { $0 >= 0 }
+        if let nearest = options.min() { gaps.append(nearest) }
+    }
+    return (poses, shape, Double(frames.map(\.count).reduce(0, +)) / Double(max(1, frames.count)), percentile(gaps, 0.5))
+}
+
 func extract(_ v: Variant) async throws -> (poses: [PoseDetectionResult], aspect: Double, people: Double) {
+    if let turn = v.file {
+        let file = try await save(v, turn)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let read = try await importFile(file)
+        shownWrong = read.shownWrong
+        return (read.poses, read.aspect, read.people)
+    }
+    shownWrong = nil
     let reader = try VideoFrameReader(asset: asset, videoTrack: track)
     let extractor = PoseExtractor()
     var frames: [[Person]] = [], numbers: [Int] = [], picked: [Person] = [], tracker = LiveSubjectTracker(), shape = aspect
@@ -201,6 +275,7 @@ var base: [Int: [String: CGPoint]] = [:]
 var bodySize = 1.0
 var box = Box()
 var rows: [[String: Any]] = []
+var shownWrong: Double?
 var lines = ["== \(clip.id), expected \(clip.expected), aspect \(String(format: "%.2f", aspect)), \(String(format: "%.1f", duration)) s"]
 let only = ProcessInfo.processInfo.environment["ONLY"]
 let count = variants(clip, aspect: aspect, box: box).count
@@ -241,11 +316,6 @@ for number in 0..<count {
         row["over10"] = Double(errors.filter { $0 > 0.1 }.count) / Double(max(1, errors.count)); row["swapped"] = Double(swapped) / Double(max(1, pairs))
     }
     row["result"] = await score(poses, clip, aspect: shape, url: url)
-    if v.live, v.everyNth > 1 {
-        // As the app numbers live poses: 1, 2, 3...
-        let live = poses.enumerated().map { PoseDetectionResult(keypoints: $1.keypoints, frameIndex: $0 + 1, timestamp: $1.timestamp) }
-        row["resultLiveNumbering"] = await score(live, clip, aspect: shape, url: url)
-    }
     rows.append(row)
     func short(_ value: Any?) -> String {
         guard let r = value as? [String: Any] else { return "" }
@@ -254,7 +324,7 @@ for number in 0..<count {
         return "n=\(r["count"] ?? "-") score=\(Int((r["score"] as? Double ?? -1).rounded())) \(r["view"] ?? "") full=\(r["full"] ?? "-") deep=\(r["atDepth"] ?? "-") [\(issues)]"
     }
     func pc(_ key: String) -> String { (row[key] as? Double).map { "\(Int(($0 * 100).rounded()))" } ?? "-" }
-    lines.append("\(v.name) | seen \(pc("seen")) legs \(pc("legs")) lost \(pc("lost")) err \(pc("medianError")) over10 \(pc("over10")) LRswap \(pc("swapped")) ppl \(String(format: "%.1f", people)) | \(short(row["result"])) \(row["resultLiveNumbering"] == nil ? "" : "| live numbering: " + short(row["resultLiveNumbering"]))")
+    lines.append("\(v.name) | seen \(pc("seen")) legs \(pc("legs")) lost \(pc("lost")) err \(pc("medianError")) over10 \(pc("over10")) LRswap \(pc("swapped")) ppl \(String(format: "%.1f", people))\(shownWrong.map { " vsPlayer \(Int(($0 * 100).rounded()))" } ?? "") | \(short(row["result"]))")
     try lines.joined(separator: "\n").write(to: results.appendingPathComponent("\(clip.id).txt"), atomically: true, encoding: .utf8)
     try JSONSerialization.data(withJSONObject: rows, options: [.sortedKeys]).write(to: results.appendingPathComponent("\(clip.id).json"))
     FileHandle.standardError.write(Data("\(clip.id) \(number + 1)/\(count) \(v.name)\n".utf8))
