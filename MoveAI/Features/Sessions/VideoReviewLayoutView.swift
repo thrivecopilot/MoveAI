@@ -46,6 +46,7 @@ struct VideoReviewLayoutView: View {
     @State private var detailsDetent: PresentationDetent
     private let opensNotes: Bool
     @State private var leavesAfterDetails = false
+    @State private var momentToWatch: FormFeedback?
 
     // Analysis
     @State private var isAnalyzing = false
@@ -244,22 +245,27 @@ struct VideoReviewLayoutView: View {
     // MARK: - Controls
 
     private var controls: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            topBar
-            sideButtons
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .padding(.trailing, 14)
-                .padding(.top, 8)
-            Spacer(minLength: 12)
-            VStack(alignment: .leading, spacing: 14) {
-                coaching
-                transport
-                detailsButton
+        // Two layers, so that large text on a small phone can't push the top bar off the screen.
+        ZStack {
+            VStack(spacing: 0) {
+                topBar
+                sideButtons
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.trailing, 14)
+                    .padding(.top, 8)
             }
-            .padding(.horizontal, 20)
-            // Under the details. Large text would reach above them.
-            .opacity(showingDetails ? 0 : 1)
-            .accessibilityHidden(showingDetails)
+            .frame(maxHeight: .infinity, alignment: .top)
+
+            // The details cover this part.
+            if !showingDetails {
+                VStack(alignment: .leading, spacing: 14) {
+                    coaching
+                    transport
+                    detailsButton
+                }
+                .padding(.horizontal, 20)
+                .frame(maxHeight: .infinity, alignment: .bottom)
+            }
         }
         // Past this size the words would cover the body they are about. Details has no limit.
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
@@ -280,10 +286,11 @@ struct VideoReviewLayoutView: View {
                 .accessibilityIdentifier(AccessibilityID.VideoReview.sessionTitle)
 
             // The share screen can't open while the details are open.
-            shareMenu
-                .opacity(showingDetails ? 0 : 1)
-                .disabled(showingDetails)
-                .accessibilityHidden(showingDetails)
+            if showingDetails {
+                Color.clear.frame(width: 44, height: 44)
+            } else {
+                shareMenu
+            }
         }
         .padding(.horizontal, 14)
         .padding(.top, 4)
@@ -552,16 +559,27 @@ struct VideoReviewLayoutView: View {
     }
 
     private func detailsDismissed() {
-        if leavesAfterDetails { leave() }
+        if leavesAfterDetails {
+            leave()
+        } else if let moment = momentToWatch {
+            momentToWatch = nil
+            let time = timeline.time(of: moment)
+            playback.playReplay(from: replayStart(of: moment), to: time, rate: 0.25)
+        }
     }
 
-    /// Closes the details, because they cover the legs, then plays into the fault in slow motion
-    /// and holds there.
+    /// Closes the details, because they cover the legs. Once they are gone, plays into the fault in
+    /// slow motion and holds there.
     private func watch(_ fault: FormFault, _ moment: FormFeedback) {
         selectedFaultId = fault.id
+        momentToWatch = moment
+        playback.pause()
+        playback.performSeek(to: replayStart(of: moment))
         showingDetails = false
-        let time = timeline.time(of: moment)
-        playback.playReplay(from: max(0, time - 1.2), to: time, rate: 0.25)
+    }
+
+    private func replayStart(of moment: FormFeedback) -> Double {
+        max(0, timeline.time(of: moment) - 1.2)
     }
 
     private func close() {
