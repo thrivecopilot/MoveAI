@@ -24,7 +24,7 @@ enum ClipStillLoader {
     static func picture(for session: Session, from sessionManager: SessionManager) async -> ClipStillPicture? {
         // A second analysis changes the fault, so it is part of the key.
         let analyzed = session.analysisResult?.timestamp.timeIntervalSince1970 ?? 0
-        let key = "\(session.id.uuidString).\(analyzed)" as NSString
+        let key = "\(session.id.uuidString).\(analyzed).\(session.isRecordedLive)" as NSString
         if let cached = cache.object(forKey: key) { return cached.picture }
 
         guard FileManager.default.fileExists(atPath: session.videoURL.path) else { return nil }

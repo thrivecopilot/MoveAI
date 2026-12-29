@@ -25,6 +25,7 @@ struct VideoReviewLayoutView: View {
     @EnvironmentObject private var tabBarVisibility: TabBarVisibility
 
     @StateObject private var playback: PlaybackController
+    @ObservedObject private var clipReader = ClipReader.shared
 
     // What is drawn over the video
     @State private var poses: [PoseDetectionResult] = []
@@ -138,9 +139,10 @@ struct VideoReviewLayoutView: View {
                 poses = await sessionManager.loadPoseData(for: current)
                 hasLoadedPoses = true
             }
-            await analyzeIfNeeded()
+            // Its own task, so that leaving the screen does not stop the score from being saved.
+            await Task { await analyzeIfNeeded() }.value
         }
-        .task(id: DrawingKey(duration: playback.duration, poseCount: poses.count, analyzed: current.analysisResult?.timestamp)) {
+        .task(id: DrawingKey(duration: playback.duration, poseCount: poses.count, isRecordedLive: current.isRecordedLive, analyzed: current.analysisResult?.timestamp)) {
             await prepareDrawing()
         }
     }
@@ -192,7 +194,7 @@ struct VideoReviewLayoutView: View {
             let height = showingDetails ? geometry.size.height * 0.5 : geometry.size.height
             VideoPlayerView(
                 poseData: poses,
-                isRecordedLive: session.isRecordedLive,
+                isRecordedLive: current.isRecordedLive,
                 playback: playback,
                 showsFigure: showsFigure,
                 showsWholePicture: showsWholePicture || showingDetails,
@@ -436,8 +438,11 @@ struct VideoReviewLayoutView: View {
                 }
             return Coaching(headline: "Couldn't read this clip", detail: message, action: action)
         }
-        if hasLoadedPoses, poses.isEmpty {
+        if hasLoadedPoses, poses.isEmpty, !ClipReader.needsReading(current, poses: poses) {
             return Coaching(headline: "No body in this clip", detail: "Film again with your whole body in frame.")
+        }
+        if let percent = clipReader.percent[session.id] {
+            return Coaching(headline: "Following your movement", detail: "\(percent)% done", isBusy: true)
         }
         return Coaching(headline: "Watching your form", detail: "This takes a few seconds.", isBusy: true)
     }
@@ -586,13 +591,14 @@ struct VideoReviewLayoutView: View {
     private struct DrawingKey: Equatable {
         let duration: Double
         let poseCount: Int
+        let isRecordedLive: Bool
         let analyzed: Date?
     }
 
     private func prepareDrawing() async {
         let poses = poses
         let duration = playback.duration
-        let isRecordedLive = session.isRecordedLive
+        let isRecordedLive = current.isRecordedLive
         let movement = session.movementType
         guard !poses.isEmpty, duration > 0 else {
             timeline = ReviewTimeline(result: current.analysisResult, firstPose: poses.first?.timestamp, offset: 0)
@@ -711,8 +717,21 @@ struct VideoReviewLayoutView: View {
     }
 
     private func analyzeIfNeeded(force: Bool = false) async {
+        guard current.analysisResult == nil, force || !isAnalyzing else { return }
+        let stored = await sessionManager.loadPoseData(for: current)
+        if ClipReader.needsReading(current, poses: stored) {
+            isAnalyzing = true
+            analysisErrorMessage = nil
+            do {
+                try await clipReader.readAndSave(current, in: sessionManager)
+            } catch {
+                analysisErrorMessage = error.localizedDescription
+                isAnalyzing = false
+                return
+            }
+            poses = await sessionManager.loadPoseData(for: current)
+        }
         let session = current
-        guard session.analysisResult == nil, force || !isAnalyzing else { return }
         let poses = await sessionManager.loadPoseData(for: session)
         guard !poses.isEmpty else {
             isAnalyzing = false
@@ -728,7 +747,8 @@ struct VideoReviewLayoutView: View {
                     fightStance: session.fightStance,
                     videoURL: session.videoURL,
                     duration: 0,
-                    poseData: poses
+                    // The stored poses stay as they are.
+                    poseData: session.isRecordedLive ? poses.map(\.turnedUpright) : poses
                 )
             )
             save(result: .some(result))
