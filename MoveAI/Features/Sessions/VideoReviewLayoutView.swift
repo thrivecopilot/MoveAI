@@ -312,16 +312,18 @@ struct VideoReviewLayoutView: View {
                 }
                 .disabled(isExportingHighlight)
             }
-            Button {
-                presentShareSheet(for: session, includeVideo: false)
-            } label: {
-                Label("Share Score Card", systemImage: "square.and.arrow.up")
+            if session.score != nil {
+                Button {
+                    presentShareSheet(for: session, includeVideo: false)
+                } label: {
+                    Label("Share Score Card", systemImage: "square.and.arrow.up")
+                }
             }
             if hasVideo {
                 Button {
                     presentShareSheet(for: session, includeVideo: true)
                 } label: {
-                    Label("Share Card & Raw Video", systemImage: "video.badge.plus")
+                    Label(session.score != nil ? "Share Card & Raw Video" : "Share Raw Video", systemImage: "video.badge.plus")
                 }
             }
             Divider()
@@ -347,6 +349,12 @@ struct VideoReviewLayoutView: View {
                 .buttonStyle(.plain)
                 .accessibilityHint("Opens the details")
                 .accessibilityIdentifier(AccessibilityID.VideoReview.score)
+            } else if current.hasAnalysis {
+                Button(action: openDetails) {
+                    roundIcon("eye.slash")
+                }
+                .accessibilityLabel("No score")
+                .accessibilityHint("Opens the details")
             }
             if !poses.isEmpty {
                 Button { showsFigure.toggle() } label: {

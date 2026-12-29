@@ -114,15 +114,24 @@ enum ShareVideoExporter {
             )
         }
 
-        let roundedScore = Int(result.score.rounded())
+        guard let score = result.reliableScore else {
+            return ShareVideoHUDMetadata(
+                eyebrow: "MOVEAI",
+                movementTitle: movementTitle,
+                scoreText: nil,
+                scoreValue: nil,
+                summaryText: "NO SCORE"
+            )
+        }
+        let roundedScore = Int(score.rounded())
         let summaryText = ShareWording.count(AnalysisSummaryBuilder.buildLegacy(from: result))
-            ?? ShareWording.grade(result.score)
+            ?? ShareWording.grade(score)
 
         return ShareVideoHUDMetadata(
             eyebrow: "MOVEAI",
             movementTitle: movementTitle,
             scoreText: "\(roundedScore)",
-            scoreValue: result.score,
+            scoreValue: score,
             summaryText: summaryText
         )
     }

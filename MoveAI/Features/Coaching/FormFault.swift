@@ -15,6 +15,8 @@ struct FormFault: Identifiable {
 
     /// The faults in a clip, the most important first.
     static func all(in result: AnalysisResult) -> [FormFault] {
+        // Partial measurements are not reliable coaching when capture failed.
+        guard result.reliableScore != nil else { return [] }
         let warnings = result.feedback.filter { item in
             guard item.severity == .warning || item.severity == .critical else { return false }
             return !(MovementIssueResolver.resolve(for: item)?.isAboutTheClip ?? false)
@@ -46,7 +48,14 @@ struct FormFault: Identifiable {
 
     /// Why a clip could not be read properly, if the analyzer said so.
     static func clipProblem(in result: AnalysisResult) -> CoachLines? {
-        result.feedback
+        if result.reliableScore == nil {
+            return CoachLines(
+                fault: "Not enough visible",
+                cue: "No score. Film again in good light with your whole body in frame.",
+                action: "Film again"
+            )
+        }
+        return result.feedback
             .compactMap { MovementIssueResolver.resolve(for: $0) }
             .first(where: \.isAboutTheClip)
             .flatMap(CoachLines.lines(for:))

@@ -57,7 +57,7 @@ struct ProgressStory {
     /// - Parameter lookback: How many of the newest clips are searched for faults.
     static func build(sessions: [Session], movement: MovementType, lookback: Int = 10) -> ProgressStory {
         let analyzed = sessions
-            .filter { $0.movementType == movement && $0.analysisResult != nil }
+            .filter { $0.movementType == movement && $0.score != nil }
             .sorted { $0.timestamp > $1.timestamp }
         let latest = analyzed.first
 

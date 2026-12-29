@@ -51,14 +51,14 @@ struct ReviewDetailsView: View {
                     ForEach(faults) { fault in
                         faultSection(fault)
                     }
-                    if faults.isEmpty {
+                    if faults.isEmpty && result.reliableScore != nil {
                         Text(FormFault.clipProblem(in: result)?.cue ?? "Nothing to fix in this clip.")
                             .font(.body)
                             .foregroundColor(CoachTheme.Palette.muted)
                             .padding(.bottom, 20)
                             .accessibilityIdentifier(AccessibilityID.ReviewDetails.noFaults)
                     }
-                    let wins = result.feedback.filter { $0.severity == .good || $0.severity == .excellent }
+                    let wins = result.reliableScore != nil ? result.feedback.filter { $0.severity == .good || $0.severity == .excellent } : []
                     if !wins.isEmpty {
                         section(Self.winsSection, title: "What went well") {
                             ForEach(wins) { paragraph($0.message) }
@@ -96,15 +96,25 @@ struct ReviewDetailsView: View {
 
     private func summary(_ result: AnalysisResult) -> some View {
         HStack(spacing: 16) {
-            CoachScoreRing(score: result.score, size: 64, lineWidth: 5)
+            if let score = result.reliableScore {
+                CoachScoreRing(score: score, size: 64, lineWidth: 5)
+            }
             VStack(alignment: .leading, spacing: 3) {
-                if let units = unitText(result) {
+                if result.reliableScore == nil {
+                    Text("No score")
+                        .font(.headline)
+                        .foregroundColor(CoachTheme.Palette.ink)
+                    Text("Not enough visible to judge form. Film again in good light with your whole body in frame.")
+                        .font(.subheadline)
+                        .foregroundColor(CoachTheme.Palette.muted)
+                }
+                if result.reliableScore != nil, let units = unitText(result) {
                     Text(units)
                         .font(.headline)
                         .foregroundColor(CoachTheme.Palette.ink)
                         .accessibilityIdentifier(AccessibilityID.ReviewDetails.reps)
                 }
-                if let comparison {
+                if result.reliableScore != nil, let comparison {
                     Text(comparisonText(comparison))
                         .font(.subheadline)
                         .foregroundColor(CoachTheme.Palette.muted)

@@ -5,6 +5,7 @@ enum AnalysisSummaryBuilder {
         .muayThaiCaptureQualityLimited,
         .muayThaiAnalysisCoverageLimited,
         .squatCameraAngleLimited,
+        .squatCaptureQualityLimited,
         .runningCaptureQualityLimited,
     ]
 

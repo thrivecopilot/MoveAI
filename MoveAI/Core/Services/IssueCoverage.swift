@@ -15,6 +15,7 @@ enum IssueCoverage {
         in result: AnalysisResult,
         movement: MovementType
     ) -> Bool {
+        guard result.reliableScore != nil else { return false }
         guard movement == .squat else { return true }
         if result.feedback.contains(where: { $0.issueKind == .squatCameraAngleLimited }) {
             return false
@@ -39,7 +40,7 @@ enum IssueCoverage {
     /// reported the issue always counts.
     static func observableSessions(for kind: MovementIssueKind, in sessions: [Session]) -> [Session] {
         sessions.filter { session in
-            guard let result = session.analysisResult else { return false }
+            guard let result = session.analysisResult, result.reliableScore != nil else { return false }
             return canObserve(kind, in: result, movement: session.movementType)
                 || burden(of: kind, in: session) > 0
         }

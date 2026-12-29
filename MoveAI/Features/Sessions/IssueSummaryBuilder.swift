@@ -536,6 +536,21 @@ enum SquatCueLibrary {
                 )
             )
 
+        case .squatCaptureQualityLimited:
+            return Entry(
+                kind: kind,
+                name: "Incomplete capture",
+                headline: "Too little visible to score",
+                oneLineDescription: "Too few frames show the joints needed to judge squat form.",
+                poseHints: ["Shoulders, hips, knees and feet must stay visible throughout each rep."],
+                quickFix: "Film the whole set again with more light and your whole body in frame.",
+                quickFixRationale: nil,
+                backupCues: [], correctives: Correctives(strength: [], mobility: [], patterning: []),
+                commonPhases: [], overlayTargets: OverlayTargets(joints: [], segments: []),
+                templates: MessageTemplates(overlayShort: "No score", repSummary: "Not enough visible to judge this rep.",
+                                            setSummary: "Not enough visible to judge form.")
+            )
+
         case .squatCameraAngleLimited:
             return Entry(
                 kind: kind,

@@ -385,7 +385,7 @@ struct SquatAnalyzer {
         // Generate feedback (using relative timestamps from start of recording)
         // Use the first pose timestamp (not first *valid* pose) to avoid shifting time when frames are filtered.
         let startTime = poseHistory.first?.timestamp ?? Date()
-        let feedback = generateFeedback(
+        var feedback = generateFeedback(
             poses: validPoses,
             smoothedHeights: smoothedHeights,
             phases: phases,
@@ -399,6 +399,10 @@ struct SquatAnalyzer {
             segmentLengths: segmentLengths,
             formDeviations: formDeviations
         )
+
+        if let quality = captureQualityFeedback(poses: poseHistory, reps: reps, cameraAngle: cameraAngle) {
+            feedback.append(quality)
+        }
 
         let valgusReps = Set(
             feedback
@@ -457,6 +461,56 @@ struct SquatAnalyzer {
         return .success(result)
     }
     
+    // MARK: - Capture Quality
+
+    /// Conservative minimum evidence for a score. A side view needs one shoulder-to-ankle
+    /// chain; front/diagonal views need both legs for bilateral checks. Keep the original
+    /// sampled frames (including empty ones), not only frames that survived filtering.
+    static func captureQualityFeedback(
+        poses: [PoseDetectionResult], reps: [SquatRep], cameraAngle: CameraAngle
+    ) -> FormFeedback? {
+        let leg = ["Hip", "Knee", "Ankle"]
+        let readable = poses.map { pose in
+            func has(_ side: String, _ joint: String) -> Bool {
+                (PoseAnalysisHelpers.extractKeypoint(side + joint, from: pose)?.confidence ?? 0) >= 0.3
+            }
+            let leftLeg = leg.allSatisfy { has("left", $0) }
+            let rightLeg = leg.allSatisfy { has("right", $0) }
+            if cameraAngle == .side {
+                return (leftLeg && has("left", "Shoulder")) || (rightLeg && has("right", "Shoulder"))
+            }
+            return leftLeg && rightLeg && (has("left", "Shoulder") || has("right", "Shoulder"))
+        }
+
+        func coverage(_ frames: ArraySlice<Bool>) -> Double {
+            guard !frames.isEmpty else { return 0 }
+            return Double(frames.lazy.filter { $0 }.count) / Double(frames.count)
+        }
+        // A clear rep can have a long setup/outro. Use a lower floor for the whole clip,
+        // but require the majority of samples during each counted rep to be readable.
+        // Compare timestamps, not the rep's frame indexes (they refer to filtered poses).
+        var start = 0
+        let reliable = coverage(readable[...]) >= 0.25 && reps.allSatisfy { rep in
+            while start < poses.count && poses[start].timestamp.timeIntervalSince1970 < rep.startTime {
+                start += 1
+            }
+            var end = start
+            while end < poses.count && poses[end].timestamp.timeIntervalSince1970 <= rep.endTime {
+                end += 1
+            }
+            return coverage(readable[start..<end]) >= 0.6
+        }
+        guard !reliable else { return nil }
+        return FormFeedback(
+            category: .safety,
+            message: "Too much of the squat was unreadable to judge form. Film again in good light with your whole body in frame.",
+            severity: .critical,
+            timestamp: 0,
+            repNumber: nil,
+            issueKind: .squatCaptureQualityLimited
+        )
+    }
+
     // MARK: - Rep Detection
     
     /// Detect multiple squat reps by finding descent/ascent cycles

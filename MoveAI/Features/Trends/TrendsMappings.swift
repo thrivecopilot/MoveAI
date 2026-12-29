@@ -112,7 +112,7 @@ enum TrendsMappings {
                 frequencyRecommendation: "2-3x/week with paused squat sets",
                 dimensions: [.depth, .balance]
             )
-        case .squatCameraAngleLimited:
+        case .squatCameraAngleLimited, .squatCaptureQualityLimited:
             return TrendsIssueMetadata(
                 impactStatement: "Limits analysis reliability and trend confidence.",
                 targetGoal: "Capture full body from stable side or front angle.",

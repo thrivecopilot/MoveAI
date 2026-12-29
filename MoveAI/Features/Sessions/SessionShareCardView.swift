@@ -19,10 +19,8 @@ struct SessionShareCardView: View {
     private let elevatedSurface = Color(white: 0.11)
 
     private var summary: AnalysisSummary? {
-        AnalysisSummaryBuilder.buildLegacy(from: analysisResult)
+        analysisResult.reliableScore == nil ? nil : AnalysisSummaryBuilder.buildLegacy(from: analysisResult)
     }
-
-    private var scoreTier: String { ShareWording.grade(analysisResult.score) }
 
     private var unitPluralLabel: String {
         guard let summary else { return "REPS" }
@@ -97,55 +95,62 @@ struct SessionShareCardView: View {
                 }
 
                 // Hero score ring + telemetry metrics
-                HStack(spacing: 18) {
-                    CoachScoreRing(score: analysisResult.score, size: 108, lineWidth: 9.5)
+                if let score = analysisResult.reliableScore {
+                    HStack(spacing: 18) {
+                        CoachScoreRing(score: score, size: 108, lineWidth: 9.5)
 
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack(spacing: 6) {
-                            Text(scoreTier)
-                                .font(.system(size: 10.5, weight: .black))
-                                .tracking(1.2)
-                                .foregroundColor(CoachTheme.Palette.scoreColor(analysisResult.score))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 4)
-                                .background(CoachTheme.Palette.scoreColor(analysisResult.score).opacity(0.16))
-                                .overlay(
-                                    Capsule()
-                                        .stroke(CoachTheme.Palette.scoreColor(analysisResult.score).opacity(0.35), lineWidth: 1)
-                                )
-                                .clipShape(Capsule())
-                        }
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack(spacing: 6) {
+                                Text(ShareWording.grade(score))
+                                    .font(.system(size: 10.5, weight: .black))
+                                    .tracking(1.2)
+                                    .foregroundColor(CoachTheme.Palette.scoreColor(score))
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 4)
+                                    .background(CoachTheme.Palette.scoreColor(score).opacity(0.16))
+                                    .overlay(
+                                        Capsule()
+                                            .stroke(CoachTheme.Palette.scoreColor(score).opacity(0.35), lineWidth: 1)
+                                    )
+                                    .clipShape(Capsule())
+                            }
 
-                        if let summary, summary.totalUnits > 0 {
-                            HStack(spacing: 16) {
-                                statColumn(value: "\(summary.totalUnits)", label: unitPluralLabel)
-                                Rectangle()
-                                    .fill(Color.white.opacity(0.10))
-                                    .frame(width: 1, height: 28)
+                            if let summary, summary.totalUnits > 0 {
+                                HStack(spacing: 16) {
+                                    statColumn(value: "\(summary.totalUnits)", label: unitPluralLabel)
+                                    Rectangle()
+                                        .fill(Color.white.opacity(0.10))
+                                        .frame(width: 1, height: 28)
+                                    statColumn(
+                                        value: "\(summary.goodUnits)",
+                                        label: "CLEAN",
+                                        accent: CoachTheme.Palette.success
+                                    )
+                                }
+                            } else {
                                 statColumn(
-                                    value: "\(summary.goodUnits)",
-                                    label: "CLEAN",
-                                    accent: CoachTheme.Palette.success
+                                    value: "\(Int(score.rounded()))%",
+                                    label: "FORM SCORE",
+                                    accent: CoachTheme.Palette.scoreColor(score)
                                 )
                             }
-                        } else {
-                            statColumn(
-                                value: "\(Int(analysisResult.score.rounded()))%",
-                                label: "FORM SCORE",
-                                accent: CoachTheme.Palette.scoreColor(analysisResult.score)
-                            )
                         }
-                    }
 
-                    Spacer(minLength: 0)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(16)
+                    .background(carbonSurface.opacity(0.92))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .stroke(Color.white.opacity(0.10), lineWidth: 1)
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                } else {
+                    Text("No score — not enough visible to judge form")
+                        .font(.headline)
+                        .foregroundColor(.white)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(16)
-                .background(carbonSurface.opacity(0.92))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .stroke(Color.white.opacity(0.10), lineWidth: 1)
-                )
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
 
                 // Top coaching takeaway
                 if !topFaults.isEmpty {
@@ -237,6 +242,7 @@ struct SessionShareCardView: View {
 enum SessionSharePayloadBuilder {
     @MainActor
     static func renderCardImage(session: Session, analysisResult: AnalysisResult) -> UIImage? {
+        guard analysisResult.reliableScore != nil else { return nil }
         let card = SessionShareCardView(session: session, analysisResult: analysisResult)
         let renderer = ImageRenderer(content: card)
         renderer.scale = 3.0
@@ -245,8 +251,11 @@ enum SessionSharePayloadBuilder {
 
     @MainActor
     static func shareCaption(for session: Session) -> String {
-        if let result = session.analysisResult {
-            return "MoveAI \(session.displayName) — Form Score: \(Int(result.score.rounded()))/100"
+        if let score = session.score {
+            return "MoveAI \(session.displayName) — Form Score: \(Int(score.rounded()))/100"
+        }
+        if session.hasAnalysis {
+            return "MoveAI \(session.displayName) — No score: not enough visible to judge form."
         }
         return "MoveAI \(session.displayName) session"
     }
@@ -278,11 +287,11 @@ enum SessionSharePayloadBuilder {
     @MainActor
     private static func captionItem(for session: Session) -> Any {
         let caption = shareCaption(for: session)
-        guard let result = session.analysisResult,
-              let thumbnail = renderThumbnail(score: result.score) else {
+        guard let score = session.score,
+              let thumbnail = renderThumbnail(score: score) else {
             return caption
         }
-        let title = "\(session.displayName) · \(Int(result.score.rounded()))/100"
+        let title = "\(session.displayName) · \(Int(score.rounded()))/100"
         return SharePreviewItem(item: caption, title: title, thumbnail: thumbnail)
     }
 

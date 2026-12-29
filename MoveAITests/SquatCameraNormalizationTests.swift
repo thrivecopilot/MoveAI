@@ -64,6 +64,7 @@ final class SquatCameraNormalizationTests: XCTestCase {
             XCTAssertEqual(result.reps.count, reps, "\(name): rep count", file: file, line: line)
             XCTAssertEqual(result.reps.filter { $0.isFullRep }.count, reps, "\(name): complete reps", file: file, line: line)
             XCTAssertEqual(result.cameraAngle, view, "\(name): view", file: file, line: line)
+            XCTAssertFalse(AnalysisResult.hasCriticalCaptureFailure(in: result.feedback), "Usable squat clip should retain its score", file: file, line: line)
             XCTAssertTrue((0...100).contains(result.overallScore), "\(name): score in range", file: file, line: line)
         }
     }
@@ -120,6 +121,38 @@ final class SquatCameraNormalizationTests: XCTestCase {
                 "Whenever reps need attention (\(summary.unitsNeedingAttention)), actionable form feedback must explain why (score=\(result.overallScore))"
             )
         }
+    }
+
+    func testPoorShoulderVisibilityWithholdsSquatScore() throws {
+        let fixture = try load("front_squat_side")
+        let cropped = fixture.poses.map { pose in
+            PoseDetectionResult(keypoints: pose.keypoints.filter { !$0.name.hasSuffix("Shoulder") },
+                                frameIndex: pose.frameIndex, timestamp: pose.timestamp)
+        }
+        guard case .success(let result) = SquatAnalyzer.analyzeFullSequence(cropped, videoAspect: fixture.aspect) else {
+            return XCTFail("Expected countable reps with missing upper-body evidence")
+        }
+        XCTAssertFalse(result.reps.isEmpty)
+        XCTAssertTrue(result.feedback.contains { $0.issueKind == .squatCaptureQualityLimited && $0.severity == .critical })
+        XCTAssertNil(AnalysisResult(score: result.overallScore, feedback: result.feedback).reliableScore)
+    }
+
+    func testJudgeCoverageDuringRepsNotOnlyAcrossClip() {
+        // Only the near side is visible. That is adequate for a side view.
+        let poses = (0..<10).map { i in
+            let joints = ["leftHip", "leftKnee", "leftAnkle"] + (i < 7 ? ["leftShoulder"] : [])
+            return PoseDetectionResult(
+                keypoints: joints.map { PoseKeypoint(name: $0, position: .zero, confidence: 0.9) },
+                frameIndex: i, timestamp: Date(timeIntervalSince1970: Double(i))
+            )
+        }
+        func rep(_ start: Int, _ end: Int) -> SquatRep {
+            SquatRep(repNumber: 1, startFrame: start, endFrame: end, startTime: Double(start),
+                     endTime: Double(end), isFullRep: true, bottomFrame: start, bottomTime: Double(start),
+                     reachedDepth: true, returnedToStart: true)
+        }
+        XCTAssertNil(SquatAnalyzer.captureQualityFeedback(poses: poses, reps: [rep(0, 4)], cameraAngle: .side))
+        XCTAssertNotNil(SquatAnalyzer.captureQualityFeedback(poses: poses, reps: [rep(0, 4), rep(7, 9)], cameraAngle: .side))
     }
 
     // Muay Thai clips: nothing here is a squat.

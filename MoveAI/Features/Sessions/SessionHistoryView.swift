@@ -261,6 +261,10 @@ struct SessionCard: View {
                 .monospacedDigit()
                 .foregroundColor(CoachTheme.Palette.ink)
                 .accessibilityLabel("Score \(Int(score.rounded()))")
+        } else if session.hasAnalysis {
+            Text("No score")
+                .font(.subheadline)
+                .foregroundColor(CoachTheme.Palette.muted)
         }
     }
 }
