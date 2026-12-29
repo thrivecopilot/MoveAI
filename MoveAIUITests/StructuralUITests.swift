@@ -423,6 +423,14 @@ final class StructuralUITests: XCTestCase {
         jab.tap()
         XCTAssertTrue(jab.isSelected, "Tapping a strike must select it")
         XCTAssertFalse(any.isSelected, "Only one strike can be selected")
+
+        // Done persists the choice in the app process, just as it would on a reused simulator.
+        element(AID.MuayThai.continueButton).tap()
+        app.terminate()
+        app = launchScenario("MuayThai_techniqueSelection")
+        let relaunchedAny = element("\(AID.MuayThai.techniqueRow).any")
+        XCTAssertTrue(relaunchedAny.waitForExistence(timeout: 5))
+        XCTAssertTrue(relaunchedAny.isSelected, "A fresh scenario must not inherit the saved jab")
     }
 
     // =========================================================================

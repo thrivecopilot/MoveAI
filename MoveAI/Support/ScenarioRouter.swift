@@ -380,9 +380,16 @@ private enum ScenarioFixtures {
     }
 
     static func configurePersistentState(for scenario: UIScenario) {
+        let defaults = UserDefaults.standard
+        if scenario == .muayThaiTechniqueSelection {
+            // This scene represents a fresh picker even on a reused simulator.
+            defaults.removeObject(forKey: MuayThaiSelectionMemory.autoDetectKey)
+            defaults.removeObject(forKey: MuayThaiSelectionMemory.techniqueKey)
+            defaults.removeObject(forKey: MuayThaiSelectionMemory.stanceKey)
+            return
+        }
         guard scenario == .dataInputPrefilled || scenario == .onboardingPersonalInfo else { return }
 
-        let defaults = UserDefaults.standard
         defaults.set(177.8, forKey: "userHeight")
         defaults.set(81.64656, forKey: "userWeight")
         defaults.set(31, forKey: "userAge")
