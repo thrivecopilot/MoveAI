@@ -317,6 +317,47 @@ final class SessionStorageTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: poseFile.path))
     }
 
+    // MARK: - Clips that can't be read
+
+    func testClipComesBackOnceItsFileCanBeRead() throws {
+        let sessions = try (0..<3).map { makeSession(videoURL: try makeVideoFile(named: "squat_unreadable_\($0).mov")) }
+        let manager = SessionManager()
+        manager.addSession(sessions[0])
+        manager.addSession(sessions[1])
+        let file = sessionsDir().appendingPathComponent("\(sessions[0].id.uuidString).json")
+        let good = try Data(contentsOf: file)
+
+        try Data("{".utf8).write(to: file)
+        SessionManager().addSession(sessions[2])
+        try good.write(to: file)
+
+        XCTAssertEqual(Set(SessionManager().sessions.map(\.id)), Set(sessions.map(\.id)))
+        XCTAssertEqual(SessionManager().sessions.count, 3, "No clip may be listed twice")
+    }
+
+    func testDeleteAllDataRemovesWhatIsNotInTheList() throws {
+        let listed = Session(movementType: .squat, videoURL: try makeVideoFile(named: "squat_1.5.mov"), poseData: makePoseData())
+        let unreadable = Session(movementType: .squat, videoURL: try makeVideoFile(named: "imported_unreadable.mp4"), poseData: makePoseData())
+        let orphan = try makeVideoFile(named: "running_2.5.mov")
+        let other = try makeVideoFile(named: "someone_elses.txt")
+        let first = SessionManager()
+        first.addSession(listed)
+        first.addSession(unreadable)
+        try Data("{".utf8).write(to: sessionsDir().appendingPathComponent("\(unreadable.id.uuidString).json"))
+
+        let manager = SessionManager()
+        XCTAssertEqual(manager.sessions.map(\.id), [listed.id])
+        manager.deleteAllData()
+
+        for url in [listed.videoURL, unreadable.videoURL, orphan] {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: url.path), url.lastPathComponent)
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: other.path), "Only videos are deleted")
+        let poses = sessionsDir().appendingPathComponent("Poses")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: poses.path), [])
+        XCTAssertEqual(SessionManager().sessions.count, 0)
+    }
+
     // MARK: - End-to-end persistence
 
     func testSessionSurvivesReloadWithResolvedVideoURL() throws {

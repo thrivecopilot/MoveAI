@@ -50,6 +50,15 @@ enum VideoStorage {
         }
     }
 
+    /// Delete every recording and imported video, including any that no session refers to.
+    static func deleteAllOwned() {
+        let prefixes = ["imported_"] + MovementType.allCases.map { "\($0.rawValue)_" }
+        let files = (try? FileManager.default.contentsOfDirectory(at: videosDirectory, includingPropertiesForKeys: nil)) ?? []
+        for url in files where prefixes.contains(where: url.lastPathComponent.hasPrefix) {
+            deleteIfOwned(url)
+        }
+    }
+
     /// Resolve a URL that was persisted by an older build as an absolute path.
     /// Container paths change across updates/restores, so if the stored path is
     /// dead, fall back to the same file name in the current videos directory.
