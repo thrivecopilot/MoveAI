@@ -46,9 +46,10 @@ struct ProgressStory {
         let since = calendar.isDateInToday(first.timestamp)
             ? "today"
             : first.timestamp.formatted(.dateTime.month(.abbreviated).day())
+        // Two points either way is noise between clips, not progress.
         switch change {
-        case 2...: return "Up \(change) since \(since)"
-        case ...(-2): return "Down \(-change) since \(since)"
+        case 3...: return "Up \(change) since \(since)"
+        case ...(-3): return "Down \(-change) since \(since)"
         default: return "Steady since \(since)"
         }
     }

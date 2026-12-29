@@ -76,6 +76,14 @@ final class CoachingTests: XCTestCase {
         XCTAssertEqual(ProgressStory.build(sessions: [], movement: .squat).headline(), "Nothing to compare yet")
     }
 
+    func testTwoPointsEitherWayIsSteady() {
+        for (latest, prefix) in [(62.0, "Steady"), (66, "Steady"), (61, "Down 3"), (67, "Up 3")] {
+            let story = ProgressStory.build(
+                sessions: [session([], score: latest, daysAgo: 0), session([], score: 64, daysAgo: 9)], movement: .squat)
+            XCTAssertTrue(story.headline().hasPrefix("\(prefix) since"), "64 to \(latest): \(story.headline())")
+        }
+    }
+
     // MARK: - Timeline
 
     func testClockRepTimesStartAtTheFirstPose() throws {
