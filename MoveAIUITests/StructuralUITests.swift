@@ -72,69 +72,13 @@ final class StructuralUITests: XCTestCase {
         )
     }
 
-    /// Assert the draggable sheet does not leave a visible gap above the playback bar.
-    private func assertSheetFlushWithPlaybackBar(
-        tolerance: CGFloat = 1.5,
-        file: StaticString = #file,
-        line: UInt = #line
-    ) {
-        let playbackBarId = "VideoReview.PlaybackBar"
-        assertExists(playbackBarId, "Playback bar must exist for flush-alignment check", file: file, line: line)
-        assertExists(AID.VideoReview.sheet, "Sheet must exist for flush-alignment check", file: file, line: line)
-
-        let probeElement = element(AID.VideoReview.root)
-        guard let probe = waitForVideoReviewLayoutProbe(
-            probeElement,
-            timeout: 8,
-            file: file,
-            line: line
-        ) else {
-            return
-        }
-
-        let delta = probe.playbackMinY - probe.sheetMaxY
-
-        XCTAssertLessThanOrEqual(
-            delta,
-            Double(tolerance),
-            "Expected no gap between sheet and playback bar; probe delta was \(delta), sheetMaxY=\(probe.sheetMaxY), playbackMinY=\(probe.playbackMinY)",
-            file: file,
-            line: line
-        )
-    }
-
-    /// Assert the video surface spans the full container width (Photos-like full bleed).
-    /// The surface may overflow the container (explicit screen width), but must never
-    /// be narrower than it.
-    private func assertVideoSurfaceFullBleed(
-        tolerance: Double = 0.5,
-        file: StaticString = #file,
-        line: UInt = #line
-    ) {
-        let probeElement = element(AID.VideoReview.root)
-        guard let probe = waitForVideoReviewLayoutProbe(
-            probeElement,
-            timeout: 8,
-            file: file,
-            line: line
-        ) else {
-            return
-        }
-
-        XCTAssertLessThanOrEqual(
-            probe.videoMinX,
-            tolerance,
-            "Video surface must start at (or left of) the container's leading edge; videoMinX=\(probe.videoMinX)",
-            file: file,
-            line: line
-        )
-        XCTAssertGreaterThanOrEqual(
-            probe.videoMaxX,
-            probe.containerWidth - tolerance,
-            "Video surface must reach the container's trailing edge; videoMaxX=\(probe.videoMaxX), containerWidth=\(probe.containerWidth)",
-            file: file,
-            line: line
-        )
+    /// Assert the video spans the full width of the screen.
+    private func assertVideoFillsWidth(file: StaticString = #file, line: UInt = #line) {
+        assertExists(AID.VideoReview.videoSurface, "Video must exist", file: file, line: line)
+        let window = app.windows.firstMatch.frame
+        let video = element(AID.VideoReview.videoSurface).frame
+        XCTAssertEqual(Double(video.minX), Double(window.minX), accuracy: 2, file: file, line: line)
+        XCTAssertEqual(Double(video.maxX), Double(window.maxX), accuracy: 2, file: file, line: line)
     }
 
     /// Default audit categories to exclude in tests.
@@ -310,100 +254,60 @@ final class StructuralUITests: XCTestCase {
         app = launchScenario("Trends_squat_focus")
 
         assertExists(AID.Trends.root, timeout: 5, "Trends root must exist")
-        assertExists(AID.Trends.filterMovement, "Movement filter must exist")
-        assertExists(AID.Trends.primaryFixCard, "Primary fix card must exist")
-        assertExists(AID.Trends.todayCue, "Today cue must exist")
-        assertExists(AID.Trends.qualitySummary, "Quality summary must exist")
-        assertExists(AID.Trends.troubleAreaList, "Trouble area list must exist")
-        assertExists(AID.Trends.quickRoutine, "Quick routine card must exist")
-        assertExists(AID.Trends.expertSection, "Expert section must exist")
-        assertExists(AID.Trends.progressNarrative, "Progress narrative card must exist")
-        assertExists(AID.Trends.smallWins, "Small wins section must exist")
-
-        let fixItById = element(AID.Trends.primaryFixActionFixIt)
-        let fixIt = fixItById.exists ? fixItById : (app.buttons["Fix It"].exists ? app.buttons["Fix It"] : app.staticTexts["Fix It"])
-        XCTAssertTrue(fixIt.waitForExistence(timeout: 3), "Fix It action must exist")
-
-        let watchExamplesById = element(AID.Trends.primaryFixActionWatchExamples)
-        let watchExamples = watchExamplesById.exists ? watchExamplesById : (app.buttons["Watch Examples"].exists ? app.buttons["Watch Examples"] : app.staticTexts["Watch Examples"])
-        XCTAssertTrue(watchExamples.waitForExistence(timeout: 3), "Watch Examples action must exist")
-
-        let trackWorkoutById = element(AID.Trends.primaryFixActionTrackWorkout)
-        let trackWorkout = trackWorkoutById.exists ? trackWorkoutById : (app.buttons["Track During Workout"].exists ? app.buttons["Track During Workout"] : app.staticTexts["Track During Workout"])
-        XCTAssertTrue(trackWorkout.waitForExistence(timeout: 3), "Track During Workout action must exist")
-
-        let expertCard = element("\(AID.Trends.expertCard).0")
-        XCTAssertTrue(expertCard.waitForExistence(timeout: 3), "At least one expert card should render")
-
-        XCTAssertFalse(
-            app.staticTexts["No clear improvements yet in recent sessions."].exists,
-            "Discouraging legacy copy should not appear"
+        assertExists("\(AID.Trends.filterMovement).squat", "Movement filter must exist")
+        assertExists(AID.Trends.headline, "Headline must say what changed")
+        XCTAssertTrue(
+            element(AID.Trends.headline).label.hasPrefix("Steady since"),
+            "64 to 62 is steady, got: \(element(AID.Trends.headline).label)"
         )
+        assertExists(AID.Trends.scoreLine, "Score line must exist")
+
+        // Drills and expert videos open from the fault.
+        let fix = element("\(AID.Trends.fixCard).squat.heels_lift")
+        XCTAssertTrue(fix.waitForExistence(timeout: 3), "The fault from the latest clip must be listed")
+        if !fix.isHittable { app.swipeUp() }
+        fix.tap()
+        assertExists(AID.Trends.faultDetail, "Tapping a fault must open its details")
+        assertExists(AID.Trends.faultDrills, "Fault details must include drills")
+        assertExists("\(AID.Trends.expertCard).0", "Fault details must include an expert video")
     }
 
     // =========================================================================
-    // MARK: - Video Review: Medium Sheet
+    // MARK: - Video Review
     // =========================================================================
+
+    func testVideoReview_showsOneFaultAndItsCue() throws {
+        app = launchScenario("VideoReview_overview_collapsed")
+
+        assertExists(AID.VideoReview.root, timeout: 5, "Review must exist")
+        assertVideoFillsWidth()
+        XCTAssertEqual(element(AID.VideoReview.fault).label, "Knees cave in", "The critical fault comes first")
+        XCTAssertEqual(element(AID.VideoReview.cue).label, "“Push your knees out over your toes”")
+        assertExists(AID.VideoReview.score, "Score must exist")
+        assertExists(AID.VideoReview.shareButton, "Share button must exist")
+        assertExists(AID.VideoReview.playPauseButton, "Play button must exist")
+        assertExists(AID.VideoReview.timeline, "Timeline must exist")
+        assertNotExists(AID.ReviewDetails.root, "Details must start closed")
+
+        element(AID.VideoReview.detailsButton).tap()
+        assertExists(AID.ReviewDetails.root, "Details must open")
+    }
 
     func testVideoReviewMedium_structure() throws {
         app = launchScenario("VideoReview_overview_medium")
 
-        // Root layout
-        assertExists(AID.VideoReview.root, timeout: 5, "VideoReviewLayoutView root must exist")
-
-        // Sheet
-        assertExists(AID.VideoReview.sheet, "Analysis sheet must exist")
-        assertExists(AID.VideoReview.shareButton, "Share button must exist in Video Review top bar")
-
-        // Tab buttons — Overview is the active tab
-        XCTAssertTrue(
-            app.buttons["Overview"].exists || app.staticTexts["Overview"].exists,
-            "Overview tab must be visible"
+        assertExists(AID.ReviewDetails.root, timeout: 5, "Details must be open")
+        assertVideoFillsWidth()
+        XCTAssertLessThan(
+            element(AID.VideoReview.videoSurface).frame.midY,
+            app.windows.firstMatch.frame.midY,
+            "The video must move up to stay visible above the details"
         )
-        XCTAssertTrue(
-            app.buttons["Issues"].exists || app.staticTexts["Issues"].exists,
-            "Issues tab must be visible"
-        )
-        XCTAssertTrue(
-            app.buttons["Notes"].exists || app.staticTexts["Notes"].exists,
-            "Notes tab must be visible"
-        )
+        assertExists(AID.ReviewDetails.reps, "Rep summary must be visible")
+        XCTAssertTrue(app.buttons["Watch rep 2"].exists, "The open fault must offer its rep")
 
-        // Compact middle state: only score + rep summary are visible.
-        XCTAssertTrue(app.staticTexts["Score"].exists, "Score label must be visible")
-        XCTAssertTrue(app.staticTexts["72"].exists, "Score value 72 from fixture must be visible")
-
-        let repSummary = app.staticTexts.matching(
-            NSPredicate(format: "label CONTAINS 'total'")
-        )
-        XCTAssertTrue(
-            repSummary.firstMatch.waitForExistence(timeout: 3),
-            "Rep summary must be visible in medium state"
-        )
-
-        assertNotExists(
-            "WorkoutSummary.TopFixesSection",
-            "Top fixes list must not be visible in compact medium state"
-        )
-
-        assertSheetFlushWithPlaybackBar()
-        assertVideoSurfaceFullBleed()
-
-        // Tapping Issues/Notes in medium should switch tabs (no auto expansion).
-        let issuesTabById = element(AID.Tabs.issues)
-        let issuesTab = issuesTabById.exists ? issuesTabById : (app.buttons["Issues"].exists ? app.buttons["Issues"] : app.staticTexts["Issues"])
-        XCTAssertTrue(issuesTab.exists, "Issues tab must exist in medium state")
-        issuesTab.tap()
-        XCTAssertTrue(
-            app.staticTexts["SAFETY"].waitForExistence(timeout: 3),
-            "Selecting Issues from medium should show Issues content"
-        )
-
-        let notesTabById = element(AID.Tabs.notes)
-        let notesTab = notesTabById.exists ? notesTabById : (app.buttons["Notes"].exists ? app.buttons["Notes"] : app.staticTexts["Notes"])
-        XCTAssertTrue(notesTab.exists, "Notes tab must exist after selecting Issues")
-        notesTab.tap()
-        assertExists(AID.Notes.root, timeout: 3, "Selecting Notes should show Notes content")
+        // The close button works while details are open.
+        XCTAssertTrue(element(AID.VideoReview.closeButton).isHittable)
     }
 
     func testVideoReviewMedium_a11yAudit() throws {
@@ -411,67 +315,14 @@ final class StructuralUITests: XCTestCase {
         runA11yAudit()
     }
 
-    // =========================================================================
-    // MARK: - Video Review: Collapsed
-    // =========================================================================
-
-    func testVideoReviewCollapsed_structure() throws {
-        app = launchScenario("VideoReview_overview_collapsed")
-
-        assertExists(AID.VideoReview.root, timeout: 5, "VideoReviewLayoutView root must exist")
-
-        // Sheet exists (drag handle visible).
-        assertExists(AID.VideoReview.sheet, "Sheet must exist even when collapsed")
-
-        // Collapsed state should only expose the handle strip.
-        XCTAssertFalse(
-            app.buttons["Overview"].exists || app.staticTexts["Overview"].exists,
-            "Overview tab must be hidden when collapsed"
-        )
-        XCTAssertFalse(
-            app.buttons["Issues"].exists || app.staticTexts["Issues"].exists,
-            "Issues tab must be hidden when collapsed"
-        )
-        XCTAssertFalse(
-            app.buttons["Notes"].exists || app.staticTexts["Notes"].exists,
-            "Notes tab must be hidden when collapsed"
-        )
-        assertNotExists("WorkoutSummary.ScoreTitle", "Score content must be hidden when collapsed")
-
-        assertSheetFlushWithPlaybackBar()
-        assertVideoSurfaceFullBleed()
-    }
-
-    // =========================================================================
-    // MARK: - Video Review: Expanded
-    // =========================================================================
-
-    func testVideoReviewExpanded_structure() throws {
+    func testVideoReviewExpanded_listsEveryFault() throws {
         app = launchScenario("VideoReview_overview_expanded")
 
-        assertExists(AID.VideoReview.root, timeout: 5, "VideoReviewLayoutView root must exist")
-
-        // Tabs should be visible in expanded state
-        XCTAssertTrue(
-            app.buttons["Overview"].exists || app.staticTexts["Overview"].exists,
-            "Overview tab must be visible in expanded state"
-        )
-
-        // Score and overview content
-        XCTAssertTrue(app.staticTexts["Score"].exists, "Score label must be visible in expanded state")
-
-        // Rep summary (4 reps from fixture)
-        let repSummary = app.staticTexts.matching(
-            NSPredicate(format: "label CONTAINS %@", "4 total")
-        )
-        XCTAssertTrue(
-            repSummary.firstMatch.waitForExistence(timeout: 3),
-            "Rep summary 4 total must be visible in expanded state"
-        )
-
-        assertExists("WorkoutSummary.TopFixesSection", "Top fixes must be visible in expanded state")
-        assertSheetFlushWithPlaybackBar()
-        assertVideoSurfaceFullBleed()
+        assertExists(AID.ReviewDetails.root, timeout: 5, "Details must be open")
+        for title in ["Knees cave in", "Chest tips forward", "Hips stop too high"] {
+            let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 3), "\(title) must be listed")
+        }
     }
 
     // =========================================================================
@@ -481,36 +332,17 @@ final class StructuralUITests: XCTestCase {
     func testHomeLoaded_structure() throws {
         app = launchScenario("Home_loaded")
 
-        // Navigation title
-        XCTAssertTrue(
-            app.navigationBars["MoveAI"].waitForExistence(timeout: 5),
-            "Navigation bar title 'MoveAI' must exist"
-        )
+        assertExists(AID.Home.root, timeout: 5, "Train must exist")
+        assertExists(AID.Home.lastClip, "The last squat must be shown")
+        assertExists("\(AID.Home.movementOption).squat", "Squat must be offered")
+        assertExists("\(AID.Home.movementOption).muay_thai", "Muay Thai must be offered")
+        assertExists("\(AID.Home.movementOption).running", "Running must be offered")
+        assertExists("\(AID.Home.movementOption).squat.Record", "Record button must exist")
+        assertExists("\(AID.Home.movementOption).squat.Upload", "Choose a video button must exist")
 
-        // Telemetry header
-        assertExists(AID.Home.welcomeHeader, "Telemetry header must be visible")
-
-        // Start Session section
-        XCTAssertTrue(
-            app.staticTexts["Start Session"].exists,
-            "'Start Session' section title must be visible"
-        )
-
-        // Working movements with direct 1-tap actions
-        assertExists("\(AID.Home.movementOption).squat", "Squat movement card must exist")
-        assertExists("Home.Movement.squat.Record", "Squat Record button must exist")
-        assertExists("Home.Movement.squat.Upload", "Squat Upload button must exist")
-
-        assertExists("\(AID.Home.movementOption).muay_thai", "Muay Thai movement card must exist")
-        assertExists("Home.Movement.muay_thai.Configure", "Muay Thai Configure button must exist")
-
-        assertExists("\(AID.Home.movementOption).running", "Running movement card must exist")
-
-        // Recent Sessions section (fixture has 3 sessions)
-        XCTAssertTrue(
-            app.staticTexts["Recent Sessions"].exists,
-            "'Recent Sessions' section must be visible"
-        )
+        element("\(AID.Home.movementOption).muay_thai").tap()
+        assertExists(AID.Home.firstClip, "A movement without clips must invite the first one")
+        assertExists("\(AID.Home.movementOption).muay_thai.Configure", "Muay Thai must offer its settings")
     }
 
     func testHomeLoaded_a11yAudit() throws {
@@ -639,53 +471,33 @@ final class StructuralUITests: XCTestCase {
     }
 
     // =========================================================================
-    // MARK: - Video Review: Medium Sheet Anti-Clipping Guards (All Tabs)
+    // MARK: - Video Review: Other Details
     // =========================================================================
 
-    func testVideoReviewIssuesEmptyMedium_fitsWithoutClipping() throws {
+    func testVideoReviewClean_saysNothingToFix() throws {
         app = launchScenario("VideoReview_issues_empty_medium", appearance: .dark)
-
-        assertExists(AID.Issues.root, timeout: 5, "Issues tab root must exist")
-        let emptyLabel = element(AID.Issues.emptyText)
-        XCTAssertTrue(emptyLabel.waitForExistence(timeout: 3), "'No issues yet' label must exist")
-
-        let playbackBar = element("VideoReview.PlaybackBar")
-        XCTAssertTrue(playbackBar.waitForExistence(timeout: 3), "Playback bar must exist")
-
-        XCTAssertLessThanOrEqual(
-            emptyLabel.frame.maxY,
-            playbackBar.frame.minY + 1.0,
-            "Issues empty label must not be vertically clipped by playback bar (label maxY=\(emptyLabel.frame.maxY), playback minY=\(playbackBar.frame.minY))"
-        )
-        assertSheetFlushWithPlaybackBar()
+        assertExists(AID.ReviewDetails.noFaults, timeout: 5, "A clean clip must say so")
     }
 
-    func testVideoReviewNotesMedium_fitsWithoutClipping() throws {
-        app = launchScenario("VideoReview_notes_medium", appearance: .dark)
-
-        assertExists(AID.Notes.root, timeout: 5, "Notes tab root must exist")
-        let notesText = element(AID.Notes.notesText)
-        XCTAssertTrue(notesText.waitForExistence(timeout: 3), "Notes preview text must exist")
-        let editButton = element(AID.Notes.editButton)
-        XCTAssertTrue(editButton.waitForExistence(timeout: 3), "Notes edit button must exist")
-
-        let playbackBar = element("VideoReview.PlaybackBar")
-        XCTAssertTrue(playbackBar.waitForExistence(timeout: 3), "Playback bar must exist")
-
-        XCTAssertLessThanOrEqual(
-            notesText.frame.maxY,
-            playbackBar.frame.minY + 1.0,
-            "Notes preview text must fit inside medium sheet without vertical clipping (text maxY=\(notesText.frame.maxY), playback minY=\(playbackBar.frame.minY))"
+    func testVideoReviewNotes_openAndEditable() throws {
+        app = launchScenario("VideoReview_notes_expanded", appearance: .dark)
+        assertExists(AID.ReviewDetails.notesField, timeout: 5, "Notes must be open")
+        XCTAssertTrue(
+            String(describing: element(AID.ReviewDetails.notesField).value ?? "").contains("Focus on depth"),
+            "Saved notes must be shown"
         )
-        assertSheetFlushWithPlaybackBar()
     }
 
-    func testVideoReviewDiagonalExpanded_showsCoverageAndPersonalBest() throws {
+    func testVideoReviewDiagonal_showsCoverageAndPersonalBest() throws {
         app = launchScenario("VideoReview_diagonal_expanded", appearance: .dark)
 
-        assertExists("WorkoutSummary.CameraCoverageSection", timeout: 5, "Diagonal camera coverage callout should appear")
-        assertExists("WorkoutSummary.PersonalBestSection", timeout: 3, "Personal best comparison strip should appear when history exists")
-        assertExists("WorkoutSummary.CleanExecutionSection", timeout: 3, "Clean execution card should appear when zero issues")
+        assertExists(AID.ReviewDetails.personalBest, timeout: 5, "Comparison must appear when history exists")
+        app.buttons["About this clip"].firstMatch.tap()
+        XCTAssertTrue(
+            app.staticTexts["Filmed at an angle, so depth and knees were checked but lean wasn't."]
+                .waitForExistence(timeout: 3),
+            "The clip section must say what the angle hid"
+        )
     }
 
     // =========================================================================

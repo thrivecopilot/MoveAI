@@ -1,0 +1,138 @@
+import XCTest
+@testable import MoveAI
+
+final class CoachingTests: XCTestCase {
+    private func item(
+        _ kind: MovementIssueKind?,
+        _ severity: FeedbackSeverity = .warning,
+        at time: Double = 1,
+        rep: Int? = 1,
+        message: String = "message"
+    ) -> FormFeedback {
+        FormFeedback(
+            category: .posture, message: message, severity: severity,
+            timestamp: time, repNumber: rep, issueKind: kind
+        )
+    }
+
+    private func session(_ kinds: [MovementIssueKind], score: Double, daysAgo: Int) -> Session {
+        Session(
+            movementType: .squat,
+            videoURL: URL(fileURLWithPath: "/tmp/none.mov"),
+            timestamp: Date(timeIntervalSince1970: 1_760_000_000 - Double(daysAgo) * 86_400),
+            analysisResult: AnalysisResult(score: score, feedback: kinds.map { item($0) }),
+            poseData: nil,
+            notes: nil
+        )
+    }
+
+    // MARK: - Words
+
+    func testEveryFaultHasShortWords() {
+        for kind in MovementIssueKind.allCases {
+            guard let lines = CoachLines.lines(for: kind) else {
+                XCTFail("\(kind.rawValue) has no words")
+                continue
+            }
+            XCTAssertFalse(lines.fault.isEmpty, kind.rawValue)
+            XCTAssertLessThanOrEqual(lines.fault.count, 30, "\(kind.rawValue): \(lines.fault)")
+        }
+    }
+
+    // MARK: - Faults
+
+    func testFaultsAreGroupedAndCriticalComesFirst() {
+        let result = AnalysisResult(score: 60, feedback: [
+            item(.squatDepthTooShallow, at: 2, rep: 1),
+            item(.squatDepthTooShallow, at: 6, rep: 2),
+            item(.squatKneeValgus, .critical, at: 7, rep: 2),
+            item(nil, .good, at: 1),
+        ])
+        let faults = FormFault.all(in: result)
+        XCTAssertEqual(faults.map(\.kind), [.squatKneeValgus, .squatDepthTooShallow])
+        XCTAssertEqual(faults[1].moments.map(\.timestamp), [2, 6])
+        XCTAssertEqual(faults[1].repNumbers, [1, 2])
+    }
+
+    func testCameraWarningIsAClipProblemNotAFault() {
+        let result = AnalysisResult(score: 60, feedback: [item(.squatCameraAngleLimited)])
+        XCTAssertTrue(FormFault.all(in: result).isEmpty)
+        XCTAssertNotNil(FormFault.clipProblem(in: result))
+    }
+
+    func testDepthMarkUsesTheSideFacingTheCamera() {
+        let mark = FaultMark(moment: item(.squatDepthTooShallow), nearSide: .right)
+        XCTAssertEqual(mark, FaultMark(joints: [.rightHip], level: .rightKnee))
+    }
+
+    // MARK: - Progress
+
+    func testHeadlineComparesFirstAndLatest() {
+        let up = ProgressStory.build(
+            sessions: [session([], score: 81, daysAgo: 0), session([], score: 70, daysAgo: 9)], movement: .squat)
+        XCTAssertTrue(up.headline().hasPrefix("Up 11 since"), up.headline())
+        let one = ProgressStory.build(sessions: [session([], score: 81, daysAgo: 0)], movement: .squat)
+        XCTAssertEqual(one.headline(), "First clip is in")
+        XCTAssertEqual(ProgressStory.build(sessions: [], movement: .squat).headline(), "Nothing to compare yet")
+    }
+
+    // MARK: - Timeline
+
+    func testClockRepTimesStartAtTheFirstPose() throws {
+        let start = 1_760_000_000.0
+        let rep = SquatRep(
+            repNumber: 1, startFrame: 0, endFrame: 60, startTime: start + 1, endTime: start + 3,
+            isFullRep: true, bottomFrame: 30, bottomTime: start + 2, reachedDepth: true, returnedToStart: true
+        )
+        let timeline = ReviewTimeline(
+            result: AnalysisResult(score: 80, feedback: [], reps: [rep]),
+            firstPose: Date(timeIntervalSince1970: start),
+            offset: 0.5
+        )
+        let shown = try XCTUnwrap(timeline.reps.first)
+        XCTAssertEqual(shown.start, 1.5, accuracy: 0.001)
+        XCTAssertEqual(shown.end, 3.5, accuracy: 0.001)
+
+        let span = timeline.span(around: item(.squatDepthTooShallow, at: 2))
+        XCTAssertEqual(span.start, 1.5, accuracy: 0.001)
+        XCTAssertEqual(span.end, 3.5, accuracy: 0.001)
+    }
+
+    func testSpanWithoutRepsIsTheSecondsAroundTheFault() {
+        let span = ReviewTimeline(result: nil, firstPose: nil, offset: 0).span(around: item(nil, at: 1))
+        XCTAssertEqual(span.start, 0)
+        XCTAssertEqual(span.end, 2)
+    }
+
+    // MARK: - Framing and motion
+
+    func testFramingAlwaysCoversTheContainer() {
+        let container = CGSize(width: 350, height: 500)
+        for body in [nil, CGRect(x: 0, y: 0, width: 0.1, height: 0.2), CGRect(x: 0.9, y: 0.7, width: 0.1, height: 0.3)] {
+            let frame = ClipFraming.frame(picture: CGSize(width: 1080, height: 1920), body: body, container: container)
+            XCTAssertLessThanOrEqual(frame.minX, 0.01)
+            XCTAssertLessThanOrEqual(frame.minY, 0.01)
+            XCTAssertGreaterThanOrEqual(frame.maxX, container.width - 0.01)
+            XCTAssertGreaterThanOrEqual(frame.maxY, container.height - 0.01)
+        }
+    }
+
+    func testWaveIsLowestAtTheBottomOfTheSquat() throws {
+        // Hips go from 0.6 of the picture's height down to 0.4 and back, over two seconds.
+        let poses = (0...60).map { index -> PoseDetectionResult in
+            let time = Double(index) / 30
+            let date = Date(timeIntervalSince1970: 1_760_000_000 + time)
+            let y = 0.5 + 0.1 * cos(time * .pi)
+            let hips = ["leftHip", "rightHip"].map {
+                PoseKeypoint(name: $0, position: CGPoint(x: 0.5, y: y), confidence: 0.9, timestamp: date)
+            }
+            return PoseDetectionResult(keypoints: hips, frameIndex: index, timestamp: date)
+        }
+        let track = PoseTrack(poses: poses, isRecordedLive: false, duration: 2)
+        let wave = ClipMotion.wave(track: track, movement: .squat, isRecordedLive: false, duration: 2, count: 41)
+        XCTAssertEqual(wave.count, 41)
+        XCTAssertEqual(Double(try XCTUnwrap(wave.indices.min { wave[$0] < wave[$1] })), 20, accuracy: 2)
+        let bottom = try XCTUnwrap(ClipMotion.keyMoment(track: track, movement: .squat, isRecordedLive: false))
+        XCTAssertEqual(bottom, 1, accuracy: 0.05)
+    }
+}
