@@ -13,7 +13,6 @@ struct OnboardingFlowView: View {
 
     @State private var currentStep = 0
     @EnvironmentObject private var appleAuthManager: AppleAuthManager
-    @State private var healthManager = HealthManager()
 
     private let steps = ["Welcome", "Apple Sign In", "Health Permissions", "Personal Info"]
 
@@ -48,7 +47,6 @@ struct OnboardingFlowView: View {
                     .accessibilityIdentifier(AccessibilityID.Onboarding.signIn)
 
                     HealthPermissionStepView(
-                        healthManager: healthManager,
                         onPermissionGranted: {
                             moveToNextStep()
                         }
