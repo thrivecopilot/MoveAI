@@ -489,6 +489,9 @@ final class StructuralUITests: XCTestCase {
     func testVideoReviewClean_saysNothingToFix() throws {
         app = launchScenario("VideoReview_issues_empty_medium", appearance: .dark)
         assertExists(AID.ReviewDetails.noFaults, timeout: 5, "A clean clip must say so")
+        assertExists(AID.ReviewDetails.checks, timeout: 5, "A clean clip must list what was checked")
+        XCTAssertTrue(app.staticTexts["Knees stayed out"].exists, "Passed checks must be named")
+        XCTAssertTrue(app.staticTexts["Couldn't be judged from this clip"].exists, "Unjudged checks must be kept apart")
     }
 
     func testVideoReviewNotes_openAndEditable() throws {

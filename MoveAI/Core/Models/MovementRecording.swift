@@ -70,6 +70,7 @@ struct AnalysisResult: Codable {
     let analysisSummary: AnalysisSummary? // Optional movement-agnostic summary for overview UI
     let detectedTechnique: MuayThaiTechnique? // Optional auto-detected Muay Thai technique (Phase 2)
     let detectedCombination: [MuayThaiTechnique]? // The strikes of a mixed clip, such as jab and cross
+    let checks: FormChecks? // Checks passed and not judged. Nil in older sessions
     let detectionConfidence: Double? // Optional confidence for auto-detected technique (0-1)
     let cameraAngle: CameraAngle? // Optional detected camera perspective for coverage transparency
 
@@ -82,7 +83,8 @@ struct AnalysisResult: Codable {
         detectedTechnique: MuayThaiTechnique? = nil,
         detectionConfidence: Double? = nil,
         cameraAngle: CameraAngle? = nil,
-        detectedCombination: [MuayThaiTechnique]? = nil
+        detectedCombination: [MuayThaiTechnique]? = nil,
+        checks: FormChecks? = nil
     ) {
         self.score = score
         self.feedback = feedback
@@ -94,6 +96,7 @@ struct AnalysisResult: Codable {
         self.detectionConfidence = detectionConfidence
         self.cameraAngle = cameraAngle
         self.detectedCombination = detectedCombination
+        self.checks = checks
     }
 }
 

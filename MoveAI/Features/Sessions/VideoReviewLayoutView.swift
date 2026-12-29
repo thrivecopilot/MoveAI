@@ -431,6 +431,9 @@ struct VideoReviewLayoutView: View {
             if let fault {
                 return Coaching(label: label, headline: fault.lines.fault, detail: fault.lines.cue, isQuote: true)
             }
+            if let checks = FormFault.checksSummary(in: result) {
+                return Coaching(label: label, headline: checks.headline, detail: checks.detail)
+            }
             if let problem = FormFault.clipProblem(in: result) {
                 return Coaching(headline: problem.fault, detail: problem.cue)
             }

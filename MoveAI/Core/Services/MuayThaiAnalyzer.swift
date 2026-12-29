@@ -81,7 +81,12 @@ enum MuayThaiAnalyzer {
         detectedTechnique: MuayThaiTechnique? = nil,
         detectionConfidence: Double? = nil
     ) -> AnalysisResult {
-        let stanceResolution = FightStanceResolver.resolve(preferred: fightStance, from: poses)
+        let strikes = MuayThaiStrikeFinder.find(in: poses, aspect: nil)
+        var stanceResolution = FightStanceResolver.resolve(preferred: fightStance, from: poses)
+        if stanceResolution.source != .userSelected, let lead = strikes.leadSide {
+            // Which foot is nearer the target says more than how the shoulders line up.
+            stanceResolution = FightStanceResolution(stance: lead == .left ? .orthodox : .southpaw, confidence: 0.8, source: .autoInferred)
+        }
         var attempts = MuayThaiEventDetector.detectAttempts(
             poses: poses,
             technique: technique,
@@ -89,7 +94,7 @@ enum MuayThaiAnalyzer {
         )
         if [.roundhouseKick, .teep, .straightKnee].contains(technique) {
             // The detector above follows only the lead leg, and people kick with either.
-            let kicks = MuayThaiStrikeFinder.find(in: poses, aspect: nil).kicks
+            let kicks = strikes.kicks
             if !kicks.isEmpty {
                 attempts = kicks.map { kick in
                     TechniqueAttempt(
@@ -292,7 +297,8 @@ enum MuayThaiAnalyzer {
             analysisSummary: analysisSummary,
             detectedTechnique: detectedTechnique,
             detectionConfidence: detectionConfidence,
-            detectedCombination: detectedCombination
+            detectedCombination: detectedCombination,
+            checks: outcome.checks
         )
     }
 

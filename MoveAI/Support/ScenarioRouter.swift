@@ -531,7 +531,10 @@ private enum ScenarioFixtures {
             score: 100,
             feedback: [],
             analysisSummary: summary,
-            cameraAngle: cameraAngle
+            cameraAngle: cameraAngle,
+            checks: cameraAngle == .front
+                ? FormChecks(passed: [.squatKneeValgus], notJudged: [.squatDepthTooShallow, .squatIncompleteROM, .squatForwardLean])
+                : FormChecks(passed: [.squatDepthTooShallow, .squatIncompleteROM, .squatKneeValgus], notJudged: [.squatForwardLean])
         )
         return Session(
             movementType: .squat,

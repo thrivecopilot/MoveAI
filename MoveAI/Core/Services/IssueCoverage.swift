@@ -16,6 +16,7 @@ enum IssueCoverage {
         movement: MovementType
     ) -> Bool {
         guard result.reliableScore != nil else { return false }
+        if result.checks?.notJudged.contains(kind) == true { return false }
         if [.muayThaiJabRearHandDropping, .muayThaiJabPoorRetraction].contains(kind),
            (result.analysisSummary?.uncheckedUnits ?? 0) > 0 {
             // These two are skipped on a jab that runs straight into a cross.

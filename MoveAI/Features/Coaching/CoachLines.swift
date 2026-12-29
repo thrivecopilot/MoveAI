@@ -107,6 +107,47 @@ struct CoachLines: Equatable {
     ]
 }
 
+/// The words for a check that found no fault, and for one that could not be made.
+enum CheckLines {
+    /// "Stayed over your base"
+    static func passed(_ kind: MovementIssueKind) -> String? { words[kind]?.passed }
+    /// "Lean". Names the check, never the fault.
+    static func topic(_ kind: MovementIssueKind) -> String? { words[kind]?.topic }
+
+    private static let words: [MovementIssueKind: (passed: String, topic: String)] = [
+        .squatDepthTooShallow: ("Hips passed your knees", "Depth"),
+        .squatIncompleteROM: ("Stood all the way up", "Standing all the way up"),
+        .squatKneeValgus: ("Knees stayed out", "Knees caving in"),
+        .squatForwardLean: ("Chest stayed up", "Forward lean"),
+
+        .runningLowCadence: ("Quick steps", "Step rate"),
+        .runningExcessiveForwardLean: ("Ran tall", "Forward lean"),
+        .runningExcessiveVerticalOscillation: ("Little bounce", "Bounce"),
+        .runningAsymmetricStride: ("Even stride", "Left and right stride"),
+        .runningOverstriding: ("Feet landed under your hips", "Where your feet land"),
+
+        .muayThaiJabRearHandDropping: ("Rear hand stayed up on the jab", "Rear hand during the jab"),
+        .muayThaiJabPoorRetraction: ("Jab came back fast", "Jab coming back"),
+        .muayThaiPostureForwardOverBase: ("Stayed over your base", "Leaning over your front foot"),
+        .muayThaiCrossNoHipRotation: ("Hips turned with the cross", "Hip turn on the cross"),
+        .muayThaiCrossRearHeelNotPivoting: ("Back foot turned", "Back foot pivot"),
+        .muayThaiLeadHookArmOnly: ("Body turned with the hook", "Body turn on the hook"),
+        .muayThaiLeadHookTooWide: ("Hook stayed tight", "Width of the hook"),
+        .muayThaiRoundhouseNoSupportFootPivot: ("Standing foot turned", "Standing foot pivot"),
+        .muayThaiRoundhouseNoHipTurnover: ("Hip rolled over", "Hip turn on the kick"),
+        .muayThaiRoundhouseKickingWithFoot: ("Landed with the shin", "Shin or foot contact"),
+        .muayThaiRoundhouseNoArmCounterbalance: ("Arm swung with the kick", "Arm swing on the kick"),
+        .muayThaiTeepNoKneeChamber: ("Knee came up first", "Knee lift before the teep"),
+        .muayThaiTeepFallingForward: ("Stayed balanced", "Balance on the teep"),
+        .muayThaiStraightKneeTravelVertical: ("Knee drove forward", "Direction of the knee"),
+        .muayThaiStraightKneeNoHipThrust: ("Hips pushed in", "Hip drive on the knee"),
+        .muayThaiHorizontalElbowTooWide: ("Elbow stayed tight", "Width of the elbow"),
+        .muayThaiHorizontalElbowNoBodyRotation: ("Body turned with the elbow", "Body turn on the elbow"),
+        .muayThaiMovementCrossingFeet: ("Feet didn't cross", "Feet crossing"),
+        .muayThaiMovementFlatFooted: ("Light on your feet", "Weight on the balls of your feet"),
+    ]
+}
+
 extension MovementIssueKind {
     /// About the recording, not about the athlete.
     var isAboutTheClip: Bool {

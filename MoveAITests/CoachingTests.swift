@@ -39,6 +39,33 @@ final class CoachingTests: XCTestCase {
         }
     }
 
+    // MARK: - Checks
+
+    func testPassedAndUnjudgedChecksAreToldApart() throws {
+        func summary(_ checks: FormChecks?, _ feedback: [FormFeedback] = []) -> (headline: String, detail: String)? {
+            FormFault.checksSummary(in: AnalysisResult(score: 100, feedback: feedback, checks: checks))
+        }
+        let mixed = FormChecks(passed: [.squatDepthTooShallow, .squatForwardLean], notJudged: [.squatKneeValgus])
+        XCTAssertEqual(summary(mixed)?.headline, "2 checks passed")
+        XCTAssertEqual(summary(mixed)?.detail, "Hips passed your knees. Chest stayed up. 1 check couldn't be judged.")
+        let unjudged = FormChecks(passed: [], notJudged: [.squatKneeValgus, .squatForwardLean])
+        XCTAssertEqual(summary(unjudged)?.headline, "No faults seen")
+        XCTAssertEqual(summary(unjudged)?.detail, "2 checks couldn't be judged.")
+        XCTAssertNil(summary(nil), "Older sessions have no list of checks")
+        XCTAssertNil(summary(mixed, [item(.squatKneeValgus)]), "The fault comes first")
+        XCTAssertNil(summary(mixed, [item(.squatCameraAngleLimited)]), "Filming advice comes first")
+
+        let clean = AnalysisResult(score: 100, feedback: [], checks: mixed)
+        XCTAssertTrue(IssueCoverage.canObserve(.squatDepthTooShallow, in: clean, movement: .squat))
+        XCTAssertFalse(IssueCoverage.canObserve(.squatKneeValgus, in: clean, movement: .squat))
+
+        let data = try JSONEncoder().encode(clean)
+        XCTAssertEqual(try JSONDecoder().decode(AnalysisResult.self, from: data).checks, mixed)
+        var old = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertNotNil(old.removeValue(forKey: "checks"))
+        XCTAssertNil(try JSONDecoder().decode(AnalysisResult.self, from: JSONSerialization.data(withJSONObject: old)).checks)
+    }
+
     // MARK: - Faults
 
     func testFaultsAreGroupedAndCriticalComesFirst() {
