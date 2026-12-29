@@ -273,6 +273,27 @@ var base: [Int: [String: CGPoint]] = [:]
 var bodySize = 1.0
 var box = Box()
 var rows: [[String: Any]] = []
+/// COVERAGE=1: how much of the clip and of each rep shows the joints that a squat score needs, in percent of frames.
+func coverage(_ poses: [PoseDetectionResult], aspect: Double) -> [String] {
+    guard case .success(let r) = SquatAnalyzer.analyzeFullSequence(poses, videoAspect: aspect) else { return [] }
+    func has(_ pose: PoseDetectionResult, _ name: String) -> Bool { (PoseAnalysisHelpers.extractKeypoint(name, from: pose)?.confidence ?? 0) >= 0.3 }
+    func all(_ pose: PoseDetectionResult, _ side: String, _ parts: [String]) -> Bool { parts.allSatisfy { has(pose, side + $0) } }
+    let leg = ["Hip", "Knee", "Ankle"]
+    let tests: [(String, (PoseDetectionResult) -> Bool)] = [
+        ("hip+knee", { all($0, "left", ["Hip", "Knee"]) || all($0, "right", ["Hip", "Knee"]) }),
+        ("leg", { all($0, "left", leg) || all($0, "right", leg) }), ("legL", { all($0, "left", leg) }), ("legR", { all($0, "right", leg) }),
+        ("shoulder", { has($0, "leftShoulder") || has($0, "rightShoulder") }), ("neck", { has($0, "neck") }),
+        ("leg+anyShoulder", { p in (all(p, "left", leg) || all(p, "right", leg)) && (has(p, "leftShoulder") || has(p, "rightShoulder")) }),
+        ("leg+ownShoulder", { all($0, "left", leg + ["Shoulder"]) || all($0, "right", leg + ["Shoulder"]) }),
+        ("hip+knee+anyShoulder", { p in (all(p, "left", ["Hip", "Knee"]) || all(p, "right", ["Hip", "Knee"])) && (has(p, "leftShoulder") || has(p, "rightShoulder")) })]
+    func line(_ title: String, _ part: [PoseDetectionResult]) -> String {
+        "    \(title) (\(part.count) frames): " + tests.map { name, test in "\(name) \(Int((100 * Double(part.filter(test).count) / Double(max(1, part.count))).rounded()))" }.joined(separator: ", ")
+    }
+    return [line("clip", poses)] + r.reps.map { rep in
+        line("rep \(rep.repNumber)", poses.filter { (rep.startTime...rep.endTime).contains($0.timestamp.timeIntervalSince1970) })
+    }
+}
+
 var shownWrong: Double?
 var lines = ["== \(clip.id), expected \(clip.expected), aspect \(String(format: "%.2f", aspect)), \(String(format: "%.1f", duration)) s"]
 let only = ProcessInfo.processInfo.environment["ONLY"]
@@ -324,6 +345,7 @@ for number in 0..<count {
     }
     func pc(_ key: String) -> String { (row[key] as? Double).map { "\(Int(($0 * 100).rounded()))" } ?? "-" }
     lines.append("\(v.name) | seen \(pc("seen")) legs \(pc("legs")) lost \(pc("lost")) err \(pc("medianError")) over10 \(pc("over10")) LRswap \(pc("swapped")) ppl \(String(format: "%.1f", people))\(shownWrong.map { " vsPlayer \(Int(($0 * 100).rounded()))" } ?? "") | \(short(row["result"]))")
+    if clip.movement == .squat, ProcessInfo.processInfo.environment["COVERAGE"] == "1" { lines += coverage(poses, aspect: shape) }
     try lines.joined(separator: "\n").write(to: results.appendingPathComponent("\(clip.id).txt"), atomically: true, encoding: .utf8)
     try JSONSerialization.data(withJSONObject: rows, options: [.sortedKeys]).write(to: results.appendingPathComponent("\(clip.id).json"))
     FileHandle.standardError.write(Data("\(clip.id) \(number + 1)/\(count) \(v.name)\n".utf8))
