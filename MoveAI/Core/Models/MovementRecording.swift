@@ -40,7 +40,24 @@ struct MovementRecording: Identifiable, Codable {
 }
 
 struct AnalysisResult: Codable {
-    let score: Double // 0-100 overall form score
+    /// Raw 0–100 analyzer output, retained for Codable compatibility and diagnostics.
+    /// Use reliableScore for presentation and comparison.
+    let score: Double
+    var reliableScore: Double? {
+        Self.hasCriticalCaptureFailure(in: feedback) ? nil : score
+    }
+
+    static func hasCriticalCaptureFailure(in feedback: [FormFeedback]) -> Bool {
+        feedback.contains { item in
+            guard item.severity == .critical else { return false }
+            switch item.issueKind {
+            case .muayThaiCaptureQualityLimited?, .squatCaptureQualityLimited?, .runningCaptureQualityLimited?:
+                return true
+            default:
+                return false
+            }
+        }
+    }
     let feedback: [FormFeedback]
     let timestamp: Date
     let reps: [SquatRep]? // Optional for backward compatibility
@@ -107,6 +124,7 @@ struct MovementIssueKind: RawRepresentable, Codable, Hashable, CaseIterable {
     static let squatIncompleteROM = MovementIssueKind(rawValue: "squat.incomplete_rom")
     static let squatDepthInconsistent = MovementIssueKind(rawValue: "squat.depth_inconsistent")
     static let squatCameraAngleLimited = MovementIssueKind(rawValue: "squat.camera_angle_limited")
+    static let squatCaptureQualityLimited = MovementIssueKind(rawValue: "squat.capture_quality_limited")
 
     static var squatCases: [MovementIssueKind] {
         [
@@ -122,6 +140,7 @@ struct MovementIssueKind: RawRepresentable, Codable, Hashable, CaseIterable {
             .squatIncompleteROM,
             .squatDepthInconsistent,
             .squatCameraAngleLimited,
+            .squatCaptureQualityLimited,
         ]
     }
 

@@ -24,6 +24,23 @@ final class TrendsInsightsEngineTests: XCTestCase {
         XCTAssertEqual(snapshot.scoreTrend.last?.score ?? -1, 91, accuracy: 0.001)
     }
 
+    func testUnreliableClipDoesNotEnterTrendOrPersonalBest() throws {
+        let failed = makeSession(daysAgo: 0, movement: .muayThai, score: 100,
+                                 feedback: [feedback(.muayThaiCaptureQualityLimited, severity: .critical)])
+        let limited = makeSession(daysAgo: 1, movement: .muayThai, score: 81,
+                                  feedback: [feedback(.muayThaiCaptureQualityLimited, severity: .warning)])
+        XCTAssertTrue(failed.hasAnalysis)
+        XCTAssertNil(failed.score)
+        XCTAssertEqual(limited.score, 81)
+        let snapshot = TrendsInsightsEngine.buildSnapshot(sessions: [failed, limited], movement: .muayThai)
+        XCTAssertEqual(snapshot.analyzedSessionCount, 1)
+        XCTAssertEqual(snapshot.scoreTrend.map(\.score), [81])
+        let memory = try XCTUnwrap(snapshot.athleteMemory)
+        XCTAssertEqual(memory.baseline.personalBestSessionId, limited.id)
+        XCTAssertEqual(memory.baseline.averageScore, 81)
+        XCTAssertNil(AthleteMemoryEngine.compareSession(failed, against: [limited, failed]))
+    }
+
     func testBuildSnapshot_primaryFixUsesHighestWeightedIssue() {
         let sessions: [Session] = [
             makeSession(daysAgo: 1, score: 70, feedback: [feedback(.squatHeelsLift, severity: .critical)]),
