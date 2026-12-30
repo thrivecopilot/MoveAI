@@ -104,6 +104,37 @@ final class CoachingTests: XCTestCase {
         XCTAssertEqual(FormFault.historyCardMessage(in: nil).headline, "Not reviewed yet")
     }
 
+    func testScoreCardGradeUsesJudgedChecksWithoutChangingScore() {
+        func result(passed: [MovementIssueKind], skipped: [MovementIssueKind],
+                    feedback: [FormFeedback] = []) -> AnalysisResult {
+            AnalysisResult(score: 100, feedback: feedback, checks: FormChecks(passed: passed, notJudged: skipped))
+        }
+        let limited = result(passed: [.squatKneeValgus],
+                             skipped: [.squatDepthTooShallow, .squatIncompleteROM, .squatForwardLean])
+        XCTAssertEqual(limited.reliableScore, 100)
+        XCTAssertNil(ShareWording.scoreCardGrade(in: limited))
+        for checks in [nil, FormChecks()] as [FormChecks?] {
+            XCTAssertNil(ShareWording.scoreCardGrade(in: AnalysisResult(score: 100, feedback: [], checks: checks)))
+        }
+        let tie = result(passed: [.squatDepthTooShallow], skipped: [.squatKneeValgus])
+        XCTAssertEqual(ShareWording.scoreCardGrade(in: tie), "ELITE FORM")
+        let partialLean = AnalysisResult(score: 80, feedback: [],
+            checks: FormChecks(passed: [.squatDepthTooShallow], notJudged: [.squatForwardLean],
+                               leanCoverage: .init(judged: 1, total: 6)))
+        XCTAssertEqual(ShareWording.scoreCardGrade(in: partialLean), "SOLID FORM", "Count checks, not reps")
+        let majority = result(passed: [.squatKneeValgus, .squatDepthTooShallow], skipped: [.squatForwardLean])
+        XCTAssertEqual(ShareWording.scoreCardGrade(in: majority), "ELITE FORM")
+        XCTAssertEqual(ShareWording.scoreCardGrade(in: result(passed: [.squatForwardLean], skipped: [])), "ELITE FORM")
+        // A fault is a judged check, but repeating it does not increase the number judged.
+        let fault = item(.squatIncompleteROM)
+        let faultTie = result(passed: [], skipped: [.squatKneeValgus], feedback: [fault])
+        XCTAssertEqual(ShareWording.scoreCardGrade(in: faultTie), "ELITE FORM")
+        let repeated = result(passed: [], skipped: [.squatKneeValgus, .squatForwardLean], feedback: [fault, fault])
+        XCTAssertNil(ShareWording.scoreCardGrade(in: repeated))
+        let noScore = result(passed: [.squatKneeValgus], skipped: [], feedback: [item(.squatCaptureQualityLimited, .critical)])
+        XCTAssertNil(ShareWording.scoreCardGrade(in: noScore))
+    }
+
     func testShareScoreCardReportsSkippedChecksInsteadOfClean() {
         let cases: [(FormChecks, String, String)] = [
             (FormChecks(passed: [.squatKneeValgus], notJudged: [.squatDepthTooShallow, .squatIncompleteROM, .squatForwardLean]),

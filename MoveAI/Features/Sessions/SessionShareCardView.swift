@@ -95,8 +95,8 @@ struct SessionShareCardView: View {
                         CoachScoreRing(score: score, size: 108, lineWidth: 9.5)
 
                         VStack(alignment: .leading, spacing: 10) {
-                            HStack(spacing: 6) {
-                                Text(ShareWording.grade(score))
+                            if let grade = ShareWording.scoreCardGrade(in: analysisResult) {
+                                Text(grade)
                                     .font(.system(size: 10.5, weight: .black))
                                     .tracking(1.2)
                                     .foregroundColor(CoachTheme.Palette.scoreColor(score))

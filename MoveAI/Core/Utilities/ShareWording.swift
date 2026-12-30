@@ -28,6 +28,15 @@ enum ShareWording {
         return .clean
     }
 
+    /// A score can be reliable for what was measured without supporting an overall grade.
+    static func scoreCardGrade(in result: AnalysisResult) -> String? {
+        guard let score = result.reliableScore, let checks = result.checks else { return nil }
+        let judged = Set(checks.passed).union(FormFault.all(in: result).compactMap(\.kind))
+        let skipped = Set(checks.notJudged).subtracting(judged)
+        guard !judged.isEmpty, judged.count >= skipped.count else { return nil }
+        return grade(score)
+    }
+
     static func grade(_ score: Double) -> String {
         if score >= 85 { return "ELITE FORM" }
         if score >= 75 { return "SOLID FORM" }
