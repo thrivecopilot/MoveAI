@@ -388,10 +388,9 @@ private enum ScenarioFixtures {
     static func configurePersistentState(for scenario: UIScenario) {
         let defaults = UserDefaults.standard
         if scenario == .muayThaiTechniqueSelection {
-            // This scene represents a fresh picker even on a reused simulator.
-            defaults.removeObject(forKey: MuayThaiSelectionMemory.autoDetectKey)
-            defaults.removeObject(forKey: MuayThaiSelectionMemory.techniqueKey)
-            defaults.removeObject(forKey: MuayThaiSelectionMemory.stanceKey)
+            // This scene represents a fresh picker even on a reused simulator. Saved rather than
+            // removed: a settings file outside the app's own storage would show through a missing value.
+            MuayThaiSelectionMemory(useAutoDetect: true, technique: .jab, stance: .unknown).save()
             return
         }
         guard scenario == .dataInputPrefilled || scenario == .onboardingPersonalInfo else { return }

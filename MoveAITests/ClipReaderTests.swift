@@ -4,8 +4,14 @@ import XCTest
 @MainActor
 final class ClipReaderTests: XCTestCase {
     private struct ReadFailure: Error {}
-    private let manager = SessionManager()
+    private var manager: SessionManager!
     private var added: [Session] = []
+
+    override func setUp() async throws {
+        // Made here, not with the property: XCTest builds every test case before the first one
+        // runs, and another class may delete the Sessions folder in between.
+        manager = SessionManager()
+    }
 
     override func tearDown() async throws {
         added.forEach { manager.deleteSession($0) }
@@ -57,7 +63,7 @@ final class ClipReaderTests: XCTestCase {
 
     func testNotesWrittenWhileReadingAreKept() async throws {
         let session = recordedClip()
-        let reader = ClipReader { [manager, poses] session, progress in
+        let reader = ClipReader { [manager = manager!, poses] session, progress in
             progress(0.52)
             manager.updateSession(Session(
                 id: session.id,

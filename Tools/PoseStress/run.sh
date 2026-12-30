@@ -6,7 +6,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"; OUT="${OUT:-${TMPDIR:-/tmp}/posestress}"
 SRC="$OUT/pkg/Sources/PoseStress"; mkdir -p "$SRC" "$OUT/results"
 for f in Models/{AnalysisSummary,FeedbackMetricKind+MuayThai,FeedbackMetricKind+Running,Movement,MovementIssueKind+MuayThai,MovementIssueKind+Running,MovementRecording,MovementType,MuayThaiIssueCatalog,MuayThaiTechnique,PoseKeypoint,VideoAnalysis}.swift \
-  Services/{AnalysisService,AnalysisSummaryBuilder,AnthropometryEstimator,FightStanceResolver,FormDeviationAnalyzer,KinematicAnalyzer,MuayThaiAnalyzer,MuayThaiAttemptRoleResolver,MuayThaiComboDetector,MuayThaiEventDetector,MuayThaiIssueDetectors,MuayThaiScoring,MuayThaiStrikeFinder,MuayThaiTechniqueDetector,PoseBasedAnalysisService,PoseExtractor,PoseNormalizer,SquatAnalyzer,SquatMechanicsSolver,SquatRepFilter,VideoPoseReader}.swift \
+  Services/{AnalysisService,AnalysisSummaryBuilder,AnthropometryEstimator,FightStanceResolver,FormDeviationAnalyzer,KinematicAnalyzer,MuayThaiAnalyzer,MuayThaiAttemptRoleResolver,MuayThaiComboDetector,MuayThaiEventDetector,MuayThaiIssueDetectors,MuayThaiPunchHabits,MuayThaiScoring,MuayThaiStrikeFinder,MuayThaiTechniqueDetector,PoseBasedAnalysisService,PoseExtractor,PoseNormalizer,SquatAnalyzer,SquatMechanicsSolver,SquatRepFilter,VideoPoseReader}.swift \
   Utilities/{Log,MuayThaiDebug,PoseAnalysisHelpers,PoseTrack,SquatMechanicsConfig,SubjectTracker,VideoCaptureTips,VideoFrameReader,VideoFrameTimes,VideoProcessingHelpers}.swift; do
   sed '/^import UIKit$/d' "$ROOT/MoveAI/Core/$f" > "$SRC/$(basename "$f")"
 done
