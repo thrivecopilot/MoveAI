@@ -1,4 +1,5 @@
 # App files that build without Apple frameworks, from MoveAI/. A folder means every file in it.
+AppleAccountStore.swift
 Core/Actions
 Core/Models
 Core/State

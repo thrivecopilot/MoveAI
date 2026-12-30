@@ -39,7 +39,7 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(
             for: ASAuthorizationAppleIDProvider.credentialRevokedNotification
         )) { _ in
-            appleAuthManager.signOut()
+            appleAuthManager.credentialRevoked()
         }
         .onChange(of: appleAuthManager.isSignedIn) { signedIn in
             // Keep the onboarding gate in sync when the credential goes away

@@ -225,7 +225,7 @@ struct ProfileView: View {
         userWeight = 0
         userAge = 0
         hasHealthPermissions = false
-        appleAuthManager.signOut()
+        appleAuthManager.deleteAccountData()
         isSignedIn = false
     }
 
