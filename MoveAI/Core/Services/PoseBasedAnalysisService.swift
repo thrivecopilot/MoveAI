@@ -321,11 +321,12 @@ class PoseBasedAnalysisService: AnalysisServiceProtocol {
         let openStep = 0.25 * leg
 
         var steps: [TimeInterval] = []
-        var watchedTime: TimeInterval = 0
+        var (framesSeen, framesOpen) = (0, 0)
         // Body tracking sometimes puts both ankles on the same foot. That says nothing about where
         // the other one is, so those frames count as hidden.
         for span in footGaps(poses, closest: 0.06 * leg) where span.count >= 8 {
-            watchedTime += span[span.count - 1].time - span[0].time
+            framesSeen += span.count
+            framesOpen += span.filter { abs($0.offset.x) >= openStep }.count
             let gaps = withoutLabelSwaps(span)
             var side = 0
             var lastPass: TimeInterval?
@@ -348,8 +349,9 @@ class PoseBasedAnalysisService: AnalysisServiceProtocol {
         // A missed or extra pass makes one step look twice as long or half as long.
         guard let typical = median(steps), typical > 0 else { return nil }
         let clearSteps = steps.filter { $0 > typical / 1.5 && $0 < typical * 1.5 }
-        // A few lucky passes in a clip filmed from behind are not a cadence.
-        guard clearSteps.count >= 3, clearSteps.reduce(0, +) >= watchedTime / 2 else { return nil }
+        // Side on, the feet are wide open most of the time. From behind they hardly ever are, and
+        // a few passes that only look like steps are not a cadence.
+        guard clearSteps.count >= 3, framesOpen * 3 >= framesSeen else { return nil }
         return mean(clearSteps).map { 60 / $0 }
     }
 
