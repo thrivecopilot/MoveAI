@@ -28,3 +28,4 @@ RecordingScoringTests.swift
 TestHelpers/MuayThaiLabeledFixtureRunner.swift
 TestHelpers/RunningLabeledFixtureRunner.swift
 TestHelpers/PoseCacheManager.swift
+CameraRecordingStateTests.swift

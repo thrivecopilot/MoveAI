@@ -19,8 +19,6 @@ struct CameraCaptureView: View {
     let onSessionCreated: (Session) -> Void
 
     @State private var previewLayer: AVCaptureVideoPreviewLayer?
-    /// The recording has stopped and its file is being completed.
-    @State private var isFinishing = false
     @State private var showingRecordingError = false
     @Environment(\.dismiss) private var dismiss
 
@@ -91,11 +89,14 @@ struct CameraCaptureView: View {
                 }
             }
         }
-        .disabled(isFinishing)
+        .disabled(cameraService.isFinishingRecording)
+        .onChange(of: cameraService.completedRecording) { _, result in
+            if let result { completeRecording(result) }
+        }
         .alert("Couldn't save that recording", isPresented: $showingRecordingError) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("Check that your phone has free space, then film it again.")
+            Text("The video could not be saved. Check that your phone has free space, then film it again.")
         }
         .onDisappear {
             cameraService.cancelRecording()
@@ -151,7 +152,10 @@ struct CameraCaptureView: View {
 
     private var topBar: some View {
         HStack(spacing: 12) {
-            Button(action: { dismiss() }) { roundIcon("xmark") }
+            Button(action: {
+                cameraService.cancelRecording()
+                dismiss()
+            }) { roundIcon("xmark") }
                 .accessibilityLabel("Close")
 
             VStack(spacing: 2) {
@@ -183,8 +187,8 @@ struct CameraCaptureView: View {
 
             Button(action: flipCamera) { roundIcon("arrow.triangle.2.circlepath.camera") }
                 .accessibilityLabel("Switch camera")
-                .opacity(cameraService.hasPermission && !cameraService.isRecording ? 1 : 0)
-                .disabled(!cameraService.hasPermission || cameraService.isRecording)
+                .opacity(cameraService.hasPermission && cameraService.canStartRecording ? 1 : 0)
+                .disabled(!cameraService.hasPermission || !cameraService.canStartRecording)
         }
         .buttonStyle(.plain)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
@@ -254,6 +258,7 @@ struct CameraCaptureView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(cameraService.isRecording ? "Stop Recording" : "Start Recording")
+        .disabled(!cameraService.isRecording && !cameraService.canStartRecording)
     }
 
     private func roundIcon(_ name: String, isDimmed: Bool = false) -> some View {
@@ -284,7 +289,7 @@ struct CameraCaptureView: View {
 
     private func toggleRecording() {
         if cameraService.isRecording {
-            Task { await stopRecording() }
+            cameraService.finishRecording()
         } else {
             startRecording()
         }
@@ -303,15 +308,15 @@ struct CameraCaptureView: View {
         cameraService.startRecording(for: movementType)
     }
 
-    private func stopRecording() async {
-        guard !isFinishing else { return }
-        isFinishing = true
-        defer { isFinishing = false }
-        let duration = cameraService.recordingDuration
-        guard let videoURL = await cameraService.finishRecording() else {
+    private func completeRecording(_ expected: CameraRecordingState.Completion) {
+        // Cancellation or another consumer may already have taken this result.
+        guard let result = cameraService.takeCompletedRecording(expected) else { return }
+        guard result.isUsable else {
             showingRecordingError = true
             return
         }
+        let videoURL = result.url
+        let duration = cameraService.recordingDuration
 
         let recording = MovementRecording(
             movementType: movementType,

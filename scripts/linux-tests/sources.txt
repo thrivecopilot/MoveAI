@@ -54,3 +54,4 @@ Features/Trends/ProgressStory.swift
 Features/Trends/TrendsExpertCatalog.swift
 Features/Trends/TrendsInsightsEngine.swift
 Features/Trends/TrendsMappings.swift
+Core/Services/CameraRecordingState.swift

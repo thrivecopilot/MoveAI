@@ -12,7 +12,11 @@ import Vision
 
 @MainActor
 class CameraService: NSObject, ObservableObject {
-    @Published var isRecording = false
+    @Published private var recordingState: CameraRecordingState = .idle
+    var isRecording: Bool { recordingState.isRecording }
+    var isFinishingRecording: Bool { recordingState.isFinishing }
+    var canStartRecording: Bool { recordingState.canStart }
+    var completedRecording: CameraRecordingState.Completion? { recordingState.completion }
     @Published var recordingDuration: TimeInterval = 0
     @Published var hasPermission = false {
         didSet {
@@ -30,12 +34,6 @@ class CameraService: NSObject, ObservableObject {
     private var videoDataOutput: AVCaptureVideoDataOutput?
     private var recordingTimer: Timer?
     private var recordingStartTime: Date?
-    private var discardedRecordingURL: URL?
-    /// Set when a recording ended by itself, such as when a call came in or the phone was full.
-    private var hasRecordingEnded = false
-    /// The video of a recording that ended by itself, if it can be used.
-    private var endedRecordingURL: URL?
-    private var finishContinuation: CheckedContinuation<URL?, Never>?
     @Published var currentCameraPosition: AVCaptureDevice.Position = .back
     private var videoInput: AVCaptureDeviceInput?
     
@@ -152,71 +150,62 @@ class CameraService: NSObject, ObservableObject {
     // MARK: - Recording Control
     
     func startRecording(for movementType: MovementType) {
-        guard hasPermission, let videoOutput = videoOutput else {
+        guard recordingState.canStart, hasPermission, let videoOutput = videoOutput else {
             errorMessage = "Camera not ready for recording"
             return
         }
-        
+
         let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        let fileName = "\(movementType.rawValue)_\(Date().timeIntervalSince1970).mov"
+        let fileName = "\(movementType.rawValue)_\(UUID().uuidString).mov"
         let fileURL = documentsPath.appendingPathComponent(fileName)
-        
-        hasRecordingEnded = false
-        endedRecordingURL = nil
-        videoOutput.startRecording(to: fileURL, recordingDelegate: self)
-        
-        isRecording = true
+
+        guard recordingState.begin(fileURL) else { return }
         recordingStartTime = Date()
         recordingDuration = 0
-        
-        // Start timer for duration tracking
+        videoOutput.startRecording(to: fileURL, recordingDelegate: self)
+
+        // A queued timer update after a finish must not advance the duration.
         recordingTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
             Task { @MainActor in
-                guard let self = self, let startTime = self.recordingStartTime else { return }
+                guard let self, self.isRecording, let startTime = self.recordingStartTime else { return }
                 self.recordingDuration = Date().timeIntervalSince(startTime)
             }
         }
     }
-    
-    func stopRecording() -> URL? {
-        guard isRecording, let videoOutput = videoOutput else { return nil }
-        
-        videoOutput.stopRecording()
-        isRecording = false
+
+    private func stopRecordingTimer() {
         recordingTimer?.invalidate()
         recordingTimer = nil
-        
-        return videoOutput.outputFileURL
+        recordingStartTime = nil
     }
-    
-    /// Stops the recording and waits until its file is complete and can be read.
-    /// Returns nil when there is no usable video.
-    func finishRecording() async -> URL? {
-        guard isRecording, finishContinuation == nil else { return nil }
-        if hasRecordingEnded {
-            _ = stopRecording()
-            return endedRecordingURL
-        }
-        return await withCheckedContinuation { continuation in
-            finishContinuation = continuation
-            if stopRecording() == nil {
-                finishContinuation = nil
-                continuation.resume(returning: nil)
-            }
-        }
+
+    /// Stop and let the delegate publish the terminal result, just as it
+    /// would if the camera had stopped recording without a button press.
+    func finishRecording() {
+        guard recordingState.requestStop() else { return }
+        stopRecordingTimer()
+        videoOutput?.stopRecording()
     }
-    
-    /// Stop an in-progress recording and delete its file (the camera was closed).
+
+    func takeCompletedRecording(_ expected: CameraRecordingState.Completion) -> CameraRecordingState.Completion? {
+        recordingState.takeCompletion(expected)
+    }
+
+    /// Discard the current movie, even if Stop was already requested or
+    /// its completion hasn't reached the view yet.
     func cancelRecording() {
-        guard isRecording else { return }
-        let url = stopRecording()
-        if hasRecordingEnded {
-            if let url { try? FileManager.default.removeItem(at: url) }
-        } else {
-            discardedRecordingURL = url
+        let action = recordingState.cancel()
+        stopRecordingTimer()
+        switch action {
+        case .stop:
+            videoOutput?.stopRecording()
+        case .delete(let url):
+            try? FileManager.default.removeItem(at: url)
+        case .none:
+            break
         }
     }
-    
+
     // MARK: - Preview Layer
     
     func createPreviewLayer() -> AVCaptureVideoPreviewLayer {
@@ -303,25 +292,22 @@ class CameraService: NSObject, ObservableObject {
 extension CameraService: AVCaptureFileOutputRecordingDelegate {
     nonisolated func fileOutput(_ output: AVCaptureFileOutput, didFinishRecordingTo outputFileURL: URL, from connections: [AVCaptureConnection], error: Error?) {
         Task { @MainActor in
-            if self.discardedRecordingURL == outputFileURL {
-                self.discardedRecordingURL = nil
-                try? FileManager.default.removeItem(at: outputFileURL)
-                return
-            }
             // Some errors only say why the recording ended. The video is still good.
             let isUsable = error.map {
                 ($0 as NSError).userInfo[AVErrorRecordingSuccessfullyFinishedKey] as? Bool ?? false
             } ?? true
-            if let error, !isUsable {
-                self.errorMessage = "Recording failed: \(error.localizedDescription)"
-            }
-            let usableURL = isUsable ? outputFileURL : nil
-            if let continuation = self.finishContinuation {
-                self.finishContinuation = nil
-                continuation.resume(returning: usableURL)
-            } else {
-                self.hasRecordingEnded = true
-                self.endedRecordingURL = usableURL
+            switch self.recordingState.didFinish(outputFileURL, isUsable: isUsable) {
+            case .present:
+                self.stopRecordingTimer()
+                if !isUsable {
+                    self.errorMessage = "Recording failed: \(error?.localizedDescription ?? "No usable video")"
+                    try? FileManager.default.removeItem(at: outputFileURL)
+                }
+            case .delete:
+                try? FileManager.default.removeItem(at: outputFileURL)
+            case .ignore:
+                // Delayed or duplicate callback; never change a newer movie.
+                break
             }
         }
     }
