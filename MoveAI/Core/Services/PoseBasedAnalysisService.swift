@@ -304,69 +304,136 @@ class PoseBasedAnalysisService: AnalysisServiceProtocol {
         return total / Double(poses.count)
     }
 
+    /// Left ankle minus right ankle in one frame, in units of picture height.
+    private struct FootGap {
+        let time: TimeInterval
+        let offset: SIMD2<Double>
+    }
+
+    /// Steps per minute, from how often the feet pass each other seen from the side.
+    ///
+    /// Only steps that were watched from one pass to the next count, so time when the feet were
+    /// hidden doesn't slow the runner down. From in front or behind the feet hardly pass each
+    /// other, and the cadence is not judged.
     private func estimateCadenceSpm(_ poses: [PoseDetectionResult]) -> Double? {
-        // Keep the existing estimator for uninterrupted footage. Steps in a long tracking gap
-        // are unknown: never count a sign change across it. One leg hides the other for a
-        // moment in every step, and a gap that short can't hide more than one crossing.
+        guard let leg = medianLegLength(poses), leg > 0 else { return nil }
+        // The feet must open this far on both sides of a pass, or it is only jitter.
+        let openStep = 0.25 * leg
+
+        var steps: [TimeInterval] = []
+        var (framesSeen, framesOpen) = (0, 0)
+        // Body tracking sometimes puts both ankles on the same foot. That says nothing about where
+        // the other one is, so those frames count as hidden.
+        for span in footGaps(poses, closest: 0.06 * leg) where span.count >= 8 {
+            framesSeen += span.count
+            framesOpen += span.filter { abs($0.offset.x) >= openStep }.count
+            let gaps = withoutLabelSwaps(span)
+            var side = 0
+            var lastPass: TimeInterval?
+            var pass: TimeInterval?
+            for (previous, gap) in zip(gaps, gaps.dropFirst()) {
+                let (from, to) = (previous.offset.x, gap.offset.x)
+                if (from < 0) != (to < 0) {
+                    pass = previous.time + (gap.time - previous.time) * from / (from - to)
+                }
+                guard abs(to) >= openStep else { continue }
+                let newSide = to < 0 ? -1 : 1
+                if side != 0, newSide != side, let pass {
+                    if let lastPass { steps.append(pass - lastPass) }
+                    lastPass = pass
+                }
+                side = newSide
+            }
+        }
+
+        // A missed or extra pass makes one step look twice as long or half as long.
+        guard let typical = median(steps), typical > 0 else { return nil }
+        let clearSteps = steps.filter { $0 > typical / 1.5 && $0 < typical * 1.5 }
+        // Side on, the feet are wide open most of the time. From behind they hardly ever are, and
+        // a few passes that only look like steps are not a cadence.
+        guard clearSteps.count >= 3, framesOpen * 3 >= framesSeen else { return nil }
+        return mean(clearSteps).map { 60 / $0 }
+    }
+
+    /// The feet over time, split wherever they were out of sight for long enough to hide a step.
+    private func footGaps(_ poses: [PoseDetectionResult], closest: Double) -> [[FootGap]] {
+        // One leg hides the other for a moment in every step. That is shorter than a step.
         let longestBridgedGap: TimeInterval = 0.15
-        var spans: [[(sign: Int, time: TimeInterval)]] = []
-        var span: [(sign: Int, time: TimeInterval)] = []
+        var spans: [[FootGap]] = [[]]
         var previousIndex: Int?
         for pose in poses {
             let time = pose.timestamp.timeIntervalSince1970
-            guard let left = keypoint(.leftAnkle, in: pose),
-                  let right = keypoint(.rightAnkle, in: pose),
-                  time.isFinite, left.position.x.isFinite, right.position.x.isFinite else {
+            guard let left = keypoint(.leftAnkle, in: pose)?.position,
+                  let right = keypoint(.rightAnkle, in: pose)?.position,
+                  time.isFinite, left.x.isFinite, left.y.isFinite, right.x.isFinite, right.y.isFinite,
+                  Double(distance(left, right)) >= closest else {
                 previousIndex = nil
                 continue
             }
-            if let last = span.last {
+            if let last = spans[spans.count - 1].last {
                 let isNextFrame = previousIndex.map { pose.frameIndex > 0 && pose.frameIndex - 1 == $0 } ?? false
-                if time <= last.time || (!isNextFrame && time - last.time > longestBridgedGap) {
-                    spans.append(span)
-                    span = []
-                }
+                if time <= last.time || (!isNextFrame && time - last.time > longestBridgedGap) { spans.append([]) }
             }
-            span.append((left.position.x >= right.position.x ? 1 : -1, time))
+            spans[spans.count - 1].append(
+                FootGap(time: time, offset: SIMD2(Double(left.x - right.x), Double(left.y - right.y)))
+            )
             previousIndex = pose.frameIndex
         }
-        if !span.isEmpty { spans.append(span) }
+        return spans
+    }
 
-        var steps = 0
-        var observedTime: TimeInterval = 0
-        for samples in spans where samples.count >= 8 {
-            var lastSign = samples[0].sign
-            var framesSinceChange = 0
-            var changes: [TimeInterval] = []
-            var crossingTime: TimeInterval?
-            for sample in samples.dropFirst() {
-                framesSinceChange += 1
-                if sample.sign == lastSign {
-                    crossingTime = nil
-                } else if crossingTime == nil {
-                    crossingTime = sample.time
-                }
-                if let crossing = crossingTime, framesSinceChange >= 4 {
-                    // The first crossing in a truncated span may need a few more
-                    // samples for confirmation. Time the crossing, not its confirmation.
-                    changes.append(crossing)
-                    crossingTime = nil
-                    lastSign = sample.sign
-                    framesSinceChange = 0
-                }
-            }
-            if samples.count == poses.count {
-                let duration = max(0.5, samples[samples.count - 1].time - samples[0].time)
-                return changes.isEmpty ? nil : Double(changes.count) * 60 / duration
-            }
-            // Count only complete step intervals inside each observed span. Fragment
-            // edges need not coincide with a footfall; a single crossing has no period.
-            if changes.count >= 2, let first = changes.first, let last = changes.last {
-                steps += changes.count - 1
-                observedTime += last - first
-            }
+    /// Body tracking sometimes calls the left foot right and the right foot left for some frames,
+    /// which turns the gap around. Feet move smoothly, so this picks, for the whole span at once,
+    /// which frames to turn back so that the gap changes speed as little as possible.
+    /// Which foot is really the left one stays unknown, and counting steps doesn't need it.
+    private func withoutLabelSwaps(_ span: [FootGap]) -> [FootGap] {
+        guard span.count > 2 else { return span }
+        let signs = [1.0, -1.0]
+        func squaredLength(_ v: SIMD2<Double>) -> Double { v.x * v.x + v.y * v.y }
+        // cost[a][b]: the smoothest way to get here with sign a one frame ago and sign b now.
+        var cost = signs.map { first in
+            signs.map { second in squaredLength(second * span[1].offset - first * span[0].offset) }
         }
-        return observedTime > 0 ? Double(steps) * 60 / observedTime : nil
+        var cameFrom: [[[Int]]] = []
+        for i in 2..<span.count {
+            let (a, b, c) = (span[i - 2], span[i - 1], span[i])
+            let stretch = (c.time - b.time) / (b.time - a.time)
+            var next = [[0.0, 0.0], [0.0, 0.0]]
+            var from = [[0, 0], [0, 0]]
+            for one in 0..<2 {
+                for now in 0..<2 {
+                    let options = (0..<2).map { two -> Double in
+                        let before = signs[one] * b.offset
+                        let expected = before + stretch * (before - signs[two] * a.offset)
+                        return cost[two][one] + squaredLength(signs[now] * c.offset - expected)
+                    }
+                    from[one][now] = options[0] <= options[1] ? 0 : 1
+                    next[one][now] = options[from[one][now]]
+                }
+            }
+            cost = next
+            cameFrom.append(from)
+        }
+
+        var (one, now) = (0, 0)
+        for a in 0..<2 { for b in 0..<2 where cost[a][b] < cost[one][now] { (one, now) = (a, b) } }
+        var chosen = [now, one]
+        for from in cameFrom.reversed() {
+            (one, now) = (from[one][now], one)
+            chosen.append(one)
+        }
+        return zip(span, chosen.reversed()).map { gap, sign in FootGap(time: gap.time, offset: signs[sign] * gap.offset) }
+    }
+
+    private func medianLegLength(_ poses: [PoseDetectionResult]) -> Double? {
+        let sides: [(BodyJoint, BodyJoint, BodyJoint)] = [(.leftHip, .leftKnee, .leftAnkle), (.rightHip, .rightKnee, .rightAnkle)]
+        return median(poses.flatMap { pose in
+            sides.compactMap { side -> Double? in
+                guard let hip = keypoint(side.0, in: pose), let knee = keypoint(side.1, in: pose),
+                      let ankle = keypoint(side.2, in: pose) else { return nil }
+                return Double(distance(hip.position, knee.position) + distance(knee.position, ankle.position))
+            }
+        })
     }
 
     private func averageTorsoLeanDegrees(_ poses: [PoseDetectionResult]) -> Double? {
@@ -473,6 +540,10 @@ class PoseBasedAnalysisService: AnalysisServiceProtocol {
         let dx = a.x - b.x
         let dy = a.y - b.y
         return sqrt(dx * dx + dy * dy)
+    }
+
+    private func median(_ values: [Double]) -> Double? {
+        values.isEmpty ? nil : values.sorted()[values.count / 2]
     }
 
     private func mean(_ values: [Double]) -> Double? {
