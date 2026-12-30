@@ -203,4 +203,44 @@ final class ClipReaderTests: XCTestCase {
         XCTAssertTrue(second.isEmpty)
         XCTAssertEqual(reads, 1)
     }
+
+    private let framesWithoutABody = (0..<3).map { PoseDetectionResult(keypoints: [], frameIndex: $0) }
+
+    func testAClipWithNobodyInItIsSavedAsAnEmptyReadAndNotReadAgain() async throws {
+        let session = recordedClip()
+        var reads = 0
+        let reader = ClipReader { [framesWithoutABody] _, _ in reads += 1; return framesWithoutABody }
+        let first = try await reader.posesForReview(session, in: manager)
+        XCTAssertTrue(first.isEmpty, "Review only says there is no body when the list is empty")
+        let cold = SessionManager()
+        let second = try await reader.posesForReview(try XCTUnwrap(cold.sessions.first { $0.id == session.id }), in: cold)
+        XCTAssertTrue(second.isEmpty)
+        XCTAssertEqual(reads, 1)
+    }
+
+    /// What earlier versions saved when body tracking failed on every frame.
+    func testSavedFramesWithoutABodyAreReadOnceMoreAndKeepTheScore() async throws {
+        let session = Session(movementType: .muayThai, technique: .jab, fightStance: .orthodox,
+                              videoURL: FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).mov"),
+                              analysisResult: AnalysisResult(score: 83, feedback: []),
+                              poseData: framesWithoutABody, notes: "Test note")
+        manager.addSession(session)
+        added.append(session)
+        let cold = SessionManager()
+        let clip = try XCTUnwrap(cold.sessions.first { $0.id == session.id })
+
+        let failing = ClipReader { _, _ in throw ReadFailure() }
+        do {
+            _ = try await failing.posesForReview(clip, in: cold)
+            XCTFail("Expected the read to fail")
+        } catch is ReadFailure {}
+
+        let reader = ClipReader { [poses] _, _ in poses }
+        let recovered = try await reader.posesForReview(clip, in: cold)
+        XCTAssertEqual(recovered.count, 3)
+        let saved = try XCTUnwrap(SessionManager().sessions.first { $0.id == session.id })
+        XCTAssertEqual(saved.score, 83)
+        XCTAssertEqual(saved.technique, .jab)
+        XCTAssertEqual(saved.notes, "Test note")
+    }
 }

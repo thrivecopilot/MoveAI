@@ -11,6 +11,8 @@ public enum VideoPoseReader {
     private static let sampleRate = PoseTrack.importedSampleRate
 
     /// One pose per point of an even 30 per second grid.
+    ///
+    /// Throws `bodyTrackingFailed` when nobody was found and some frames couldn't be looked at.
     /// - Parameter progress: Called with 0...1 while reading.
     public static func poses(
         in asset: AVAsset,
@@ -22,6 +24,9 @@ public enum VideoPoseReader {
         }
         do {
             return try await readWithAssetReader(asset, duration: duration, progress: progress)
+        } catch VideoProcessingError.bodyTrackingFailed {
+            // The pictures were fine, so reading them the slower way wouldn't help.
+            throw VideoProcessingError.bodyTrackingFailed
         } catch {
             // The slower way opens some files that the asset reader cannot.
             try Task.checkCancellation()
@@ -57,7 +62,7 @@ public enum VideoPoseReader {
                 await progress(Double(index + 1) / Double(total))
             }
         }
-        return subjectPoses(people, aspectRatio: aspectRatio, duration: duration)
+        return try checked(subjectPoses(people, aspectRatio: aspectRatio, duration: duration), from: extractor)
     }
 
     private static func readWithImageGenerator(
@@ -84,8 +89,15 @@ public enum VideoPoseReader {
         guard let lastFrame = peopleByFrame.keys.max() else { return [] }
         let aspectRatio = await VideoProcessingHelpers.displayAspectRatio(of: asset) ?? 1
         let people = (0...lastFrame).map { peopleByFrame[$0] ?? [] }
-        return subjectPoses(people, aspectRatio: aspectRatio, duration: duration)
+        let poses = subjectPoses(people, aspectRatio: aspectRatio, duration: duration)
             .filter { peopleByFrame[$0.frameIndex] != nil }
+        return try checked(poses, from: extractor)
+    }
+
+    /// Only a clip that was really looked at can be said to have nobody in it.
+    private static func checked(_ poses: [PoseDetectionResult], from extractor: PoseExtractor) throws -> [PoseDetectionResult] {
+        if poses.showNobody, extractor.failedPictures > 0 { throw VideoProcessingError.bodyTrackingFailed }
+        return poses
     }
 
     private static func find(
