@@ -258,17 +258,21 @@ class SessionManager: ObservableObject {
         }
     }
     
-    func deleteSession(_ session: Session) {
-        sessions.removeAll { $0.id == session.id }
-        // A legacy record waiting on a failed migration must not reappear after deletion.
-        if !userDefaults.bool(forKey: migrationKey),
-           let data = userDefaults.data(forKey: sessionsKey),
-           let pending = try? decodeLegacySessions(data),
-           pending.contains(where: { $0.id == session.id }) {
-            do { try storePendingMigration(pending.filter { $0.id != session.id }) }
-            catch { reportSaveFailure(session, error: error) }
+    /// True once the saved record is removed. On failure, keep the clip available to retry.
+    @discardableResult
+    func deleteSession(_ session: Session) -> Bool {
+        do {
+            // Prepare any legacy edit before touching disk, but retain its source
+            // until the current record is gone. A failure must leave both copies intact.
+            let removeLegacyCopy = try pendingLegacyRemoval(of: session.id)
+            try removeSessionFile(session.id)
+            removeLegacyCopy?()
+        } catch {
+            Log.storage.error("SessionManager: Failed to delete session \(session.id): \(error.localizedDescription)")
+            lastStorageError = "This clip couldn’t be deleted. Its video and tracking haven’t been removed. Try again."
+            return false
         }
-        deleteSessionFile(session.id)
+        sessions.removeAll { $0.id == session.id }
         deletePoseFile(session.id)
         // Reclaim the video unless another session still references the same file.
         let videoStillReferenced = sessions.contains { $0.videoURL == session.videoURL }
@@ -276,6 +280,7 @@ class SessionManager: ObservableObject {
             VideoStorage.deleteIfOwned(session.videoURL)
         }
         updateSessionsIndex()
+        return true
     }
 
     /// Returns the session with pose data attached, loading the sidecar on first access.
@@ -346,7 +351,8 @@ class SessionManager: ObservableObject {
         userDefaults.set(true, forKey: migrationKey)
         HighlightExportFiles.shared.removeLeftovers()
         for session in sessions {
-            deleteSessionFile(session.id)
+            do { try removeSessionFile(session.id) }
+            catch { Log.storage.error("SessionManager: Failed to delete session file \(session.id): \(error.localizedDescription)") }
             deletePoseFile(session.id)
             VideoStorage.deleteIfOwned(session.videoURL)
         }
@@ -469,15 +475,11 @@ class SessionManager: ObservableObject {
         }
     }
 
-    private func deleteSessionFile(_ sessionId: UUID) {
-        let fileURL = sessionFileURL(for: sessionId)
-        let fileManager = FileManager.default
+    private func removeSessionFile(_ sessionId: UUID) throws {
         do {
-            if fileManager.fileExists(atPath: fileURL.path) {
-                try fileManager.removeItem(at: fileURL)
-            }
-        } catch {
-            Log.storage.error("SessionManager: Failed to delete session file \(sessionId): \(error.localizedDescription)")
+            try FileManager.default.removeItem(at: sessionFileURL(for: sessionId))
+        } catch let error as CocoaError where error.code == .fileNoSuchFile {
+            // A session whose initial save failed has no record on disk.
         }
     }
 
@@ -565,14 +567,27 @@ class SessionManager: ObservableObject {
         }
     }
 
-    private func storePendingMigration(_ pending: [Session]) throws {
-        if pending.isEmpty {
+    private func pendingLegacyRemoval(of id: UUID) throws -> (() -> Void)? {
+        guard !userDefaults.bool(forKey: migrationKey),
+              let source = userDefaults.data(forKey: sessionsKey) else { return nil }
+        let pending = try decodeLegacySessions(source)
+        let remaining = pending.filter { $0.id != id }
+        guard remaining.count != pending.count else { return nil }
+        let data = try encodePendingMigration(remaining)
+        return { self.storePendingMigration(data) }
+    }
+
+    private func encodePendingMigration(_ pending: [Session]) throws -> Data? {
+        // Default date coding preserves fractional pose timestamps and the legacy decoder supports it.
+        try pending.isEmpty ? nil : JSONEncoder().encode(pending)
+    }
+
+    private func storePendingMigration(_ data: Data?) {
+        if let data {
+            userDefaults.set(data, forKey: sessionsKey)
+        } else {
             userDefaults.removeObject(forKey: sessionsKey)
             userDefaults.set(true, forKey: migrationKey)
-        } else {
-            // Keep only entries that still need a durable copy. Default date coding
-            // preserves fractional pose timestamps; the legacy decoder supports it.
-            userDefaults.set(try JSONEncoder().encode(pending), forKey: sessionsKey)
         }
     }
 
@@ -594,7 +609,7 @@ class SessionManager: ObservableObject {
                     pending.append(old)
                 }
             }
-            try storePendingMigration(pending)
+            storePendingMigration(try encodePendingMigration(pending))
         } catch {
             // Leave the original source intact on a decode/encode failure.
             Log.storage.error("SessionManager: Failed to migrate sessions from UserDefaults: \(error.localizedDescription)")

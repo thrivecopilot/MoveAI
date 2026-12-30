@@ -75,9 +75,9 @@ struct SessionHistoryView: View {
         ) {
             Button("Delete Clip", role: .destructive) {
                 if let session = sessionPendingDeletion {
-                    sessionManager.deleteSession(session)
+                    let deleted = sessionManager.deleteSession(session)
                     sessionPendingDeletion = nil
-                    CoachHaptics.impact(.medium)
+                    if deleted { CoachHaptics.impact(.medium) }
                 }
             }
             Button("Cancel", role: .cancel) {

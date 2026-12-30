@@ -321,6 +321,56 @@ final class SessionStorageTests: XCTestCase {
 
     // MARK: - Deletion reclaims the video
 
+    func testFailedRecordDeletionKeepsClipIntactForRetry() throws {
+        let (defaults, suite) = try migrationDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let manager = SessionManager(userDefaults: defaults)
+        let fm = FileManager.default
+        let video = try makeVideoFile(named: "imported_\(UUID().uuidString).mov")
+        let session = Session(movementType: .squat, videoURL: video, poseData: [])
+        manager.addSession(session)
+        // Simulate an interrupted migration with a second, still-pending copy.
+        let pending = try JSONEncoder().encode([session])
+        defaults.set(pending, forKey: "saved_sessions")
+        defaults.set(false, forKey: "sessions_migrated_to_files")
+        let record = sessionsDirectory.appendingPathComponent("\(session.id).json")
+        let poses = sessionsDirectory.appendingPathComponent("Poses/\(session.id).json")
+        XCTAssertTrue(fm.fileExists(atPath: record.path))
+        XCTAssertTrue(fm.fileExists(atPath: poses.path))
+        let oldPermissions = try XCTUnwrap(fm.attributesOfItem(atPath: sessionsDirectory.path)[.posixPermissions] as? NSNumber)
+        try fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: sessionsDirectory.path)
+        defer { try? fm.setAttributes([.posixPermissions: oldPermissions], ofItemAtPath: sessionsDirectory.path) }
+        let probe = sessionsDirectory.appendingPathComponent("permission-check")
+        if fm.createFile(atPath: probe.path, contents: Data()) {
+            throw XCTSkip("This process can write to read-only directories")
+        }
+        XCTAssertFalse(manager.deleteSession(session))
+        XCTAssertTrue(manager.sessions.contains { $0.id == session.id }, "Keep the row when the record cannot be removed")
+        XCTAssertNotNil(manager.lastStorageError, "Explain the failed deletion")
+        XCTAssertEqual(defaults.data(forKey: "saved_sessions"), pending)
+        XCTAssertTrue(fm.fileExists(atPath: video.path), "Do not remove the playable video")
+        XCTAssertTrue(fm.fileExists(atPath: poses.path), "Do not remove the tracking")
+        try fm.setAttributes([.posixPermissions: oldPermissions], ofItemAtPath: sessionsDirectory.path)
+        let reopened = SessionManager(userDefaults: defaults)
+        XCTAssertTrue(reopened.sessions.contains { $0.id == session.id })
+        XCTAssertTrue(reopened.deleteSession(session))
+        XCTAssertFalse(fm.fileExists(atPath: record.path))
+        XCTAssertFalse(fm.fileExists(atPath: poses.path))
+        XCTAssertFalse(fm.fileExists(atPath: video.path))
+        XCTAssertFalse(SessionManager(userDefaults: defaults).sessions.contains { $0.id == session.id })
+    }
+
+    func testDeletingClipWithNoRecordStillReclaimsItsVideo() throws {
+        let manager = SessionManager()
+        let video = try makeVideoFile(named: "imported_\(UUID().uuidString).mov")
+        let session = makeSession(videoURL: video)
+        manager.addSession(session)
+        try FileManager.default.removeItem(at: sessionsDirectory.appendingPathComponent("\(session.id).json"))
+        XCTAssertTrue(manager.deleteSession(session))
+        XCTAssertFalse(manager.sessions.contains { $0.id == session.id })
+        XCTAssertFalse(FileManager.default.fileExists(atPath: video.path))
+    }
+
     func testDeleteSessionRemovesOwnedVideo() throws {
         let videoURL = try makeVideoFile(named: "to_delete.mov")
         let manager = SessionManager()
