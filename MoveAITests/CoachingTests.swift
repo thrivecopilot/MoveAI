@@ -135,6 +135,38 @@ final class CoachingTests: XCTestCase {
         XCTAssertNil(ShareWording.scoreCardGrade(in: noScore))
     }
 
+    func testSharedCountsAndHighlightFallbackRespectCheckCoverage() {
+        func result(_ kind: AnalysisUnitKind?, _ checks: FormChecks?, total: Int = 3) -> AnalysisResult {
+            let summary = kind.map { AnalysisSummary(unitKind: $0, totalUnits: total, goodUnits: total,
+                                                     unitsNeedingAttention: 0, warningEvents: 0) }
+            return AnalysisResult(score: 100, feedback: [], analysisSummary: summary, checks: checks)
+        }
+        let limited = FormChecks(passed: [.squatKneeValgus],
+                                 notJudged: [.squatDepthTooShallow, .squatForwardLean, .squatIncompleteROM])
+        for checks in [limited, nil, FormChecks()] as [FormChecks?] {
+            let squat = result(.rep, checks)
+            XCTAssertEqual(squat.reliableScore, 100)
+            let count = ShareWording.count(in: squat)
+            XCTAssertEqual(count?.total, 3)
+            XCTAssertEqual(count?.text, "3 REPS")
+            XCTAssertNil(count?.clean)
+            XCTAssertEqual(ShareWording.highlightSummary(in: squat), "3 REPS")
+            XCTAssertEqual(ShareWording.highlightSummary(in: result(nil, checks)), "FORM CLIP")
+            XCTAssertEqual(ShareWording.count(in: result(.strike, checks, total: 1))?.text, "1 STRIKE")
+            XCTAssertNil(ShareWording.count(in: result(.strike, checks, total: 1))?.clean)
+            XCTAssertEqual(ShareWording.count(in: result(.attempt, checks))?.text, "3 SEGMENTS")
+        }
+        for checks in [FormChecks(passed: [.squatDepthTooShallow], notJudged: [.squatKneeValgus]),
+                       FormChecks(passed: [.squatDepthTooShallow, .squatForwardLean], notJudged: [.squatKneeValgus])] {
+            let squat = result(.rep, checks)
+            XCTAssertEqual(ShareWording.count(in: squat)?.clean, 3)
+            XCTAssertEqual(ShareWording.highlightSummary(in: squat), "3/3 GOOD")
+            XCTAssertEqual(ShareWording.highlightSummary(in: result(.attempt, checks)), "3/3 CLEAN")
+            XCTAssertEqual(ShareWording.highlightSummary(in: result(.strike, checks)), "3 STRIKES")
+            XCTAssertEqual(ShareWording.highlightSummary(in: result(nil, checks)), "ELITE FORM")
+        }
+    }
+
     func testShareScoreCardReportsSkippedChecksInsteadOfClean() {
         let cases: [(FormChecks, String, String)] = [
             (FormChecks(passed: [.squatKneeValgus], notJudged: [.squatDepthTooShallow, .squatIncompleteROM, .squatForwardLean]),
