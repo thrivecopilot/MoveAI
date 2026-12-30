@@ -321,7 +321,11 @@ class PoseBasedAnalysisService: AnalysisServiceProtocol {
         let openStep = 0.25 * leg
 
         var steps: [TimeInterval] = []
-        for span in footGaps(poses) where span.count >= 8 {
+        var watchedTime: TimeInterval = 0
+        // Body tracking sometimes puts both ankles on the same foot. That says nothing about where
+        // the other one is, so those frames count as hidden.
+        for span in footGaps(poses, closest: 0.06 * leg) where span.count >= 8 {
+            watchedTime += span[span.count - 1].time - span[0].time
             let gaps = withoutLabelSwaps(span)
             var side = 0
             var lastPass: TimeInterval?
@@ -343,11 +347,14 @@ class PoseBasedAnalysisService: AnalysisServiceProtocol {
 
         // A missed or extra pass makes one step look twice as long or half as long.
         guard let typical = median(steps), typical > 0 else { return nil }
-        return mean(steps.filter { $0 > typical / 1.5 && $0 < typical * 1.5 }).map { 60 / $0 }
+        let clearSteps = steps.filter { $0 > typical / 1.5 && $0 < typical * 1.5 }
+        // A few lucky passes in a clip filmed from behind are not a cadence.
+        guard clearSteps.count >= 3, clearSteps.reduce(0, +) >= watchedTime / 2 else { return nil }
+        return mean(clearSteps).map { 60 / $0 }
     }
 
     /// The feet over time, split wherever they were out of sight for long enough to hide a step.
-    private func footGaps(_ poses: [PoseDetectionResult]) -> [[FootGap]] {
+    private func footGaps(_ poses: [PoseDetectionResult], closest: Double) -> [[FootGap]] {
         // One leg hides the other for a moment in every step. That is shorter than a step.
         let longestBridgedGap: TimeInterval = 0.15
         var spans: [[FootGap]] = [[]]
@@ -356,7 +363,8 @@ class PoseBasedAnalysisService: AnalysisServiceProtocol {
             let time = pose.timestamp.timeIntervalSince1970
             guard let left = keypoint(.leftAnkle, in: pose)?.position,
                   let right = keypoint(.rightAnkle, in: pose)?.position,
-                  time.isFinite, left.x.isFinite, left.y.isFinite, right.x.isFinite, right.y.isFinite else {
+                  time.isFinite, left.x.isFinite, left.y.isFinite, right.x.isFinite, right.y.isFinite,
+                  Double(distance(left, right)) >= closest else {
                 previousIndex = nil
                 continue
             }

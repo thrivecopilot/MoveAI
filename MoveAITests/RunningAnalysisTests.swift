@@ -177,12 +177,39 @@ final class RunningAnalysisTests: XCTestCase {
         }
     }
 
+    func testBothAnklesOnOneFootDoNotAddOrHideSteps() throws {
+        // Seen on a real clip in about one frame in seven, together with swapped labels.
+        for (cadence, isSlow) in [(170.0, false), (145.0, true)] {
+            for seed in 1...20 {
+                var random = SeededRandom(state: UInt64(seed))
+                var swapped = false
+                let swaps = (0..<150).map { _ -> Bool in
+                    if Double.random(in: 0..<1, using: &random) < 0.15 { swapped.toggle() }
+                    return swapped
+                }
+                let merged = (0..<150).map { _ in Double.random(in: 0..<1, using: &random) < 0.14 }
+                let noise = (0..<600).map { _ in Double.random(in: -0.004...0.004, using: &random) }
+                let result = try analyzeRunner(aspect: 1, lean: 5, cadence: cadence, swapAnkles: { swaps[$0] },
+                                               mergeAnkles: { merged[$0] }, footLift: 0.06, noise: { noise[$0] })
+                let label = "\(cadence) steps, seed \(seed)"
+                XCTAssertFalse(result.checks?.notJudged.contains(.runningLowCadence) == true, label)
+                let warning = result.feedback.first { $0.issueKind == .runningLowCadence }
+                XCTAssertEqual(warning != nil, isSlow, label)
+                if let value = warning?.metrics?.first?.value { XCTAssertEqual(value, cadence, accuracy: 4, label) }
+            }
+        }
+    }
+
     func testCadenceIsNotJudgedFromBehind() throws {
         // The feet stay side by side and only go up and down.
         for seed in 1...10 {
             var random = SeededRandom(state: UInt64(seed))
             let noise = (0..<600).map { _ in Double.random(in: -0.01...0.01, using: &random) }
-            let result = try analyzeRunner(aspect: 1, lean: 5, footLift: 0.06, fromBehind: true, noise: { noise[$0] })
+            // Now and then tracking throws a foot far to one side, which looks like a wide step.
+            let stray = (0..<150).map { _ in Double.random(in: 0..<1, using: &random) < 0.05 }
+            let result = try analyzeRunner(aspect: 1, lean: 5, footLift: 0.06, fromBehind: true, noise: {
+                noise[$0] + ($0 % 4 == 0 && stray[$0 / 4] ? ($0 % 8 == 0 ? 0.15 : -0.15) : 0)
+            })
             XCTAssertTrue(result.checks?.notJudged.contains(.runningLowCadence) == true)
         }
     }
@@ -199,7 +226,7 @@ final class RunningAnalysisTests: XCTestCase {
     private func analyzeRunner(
         aspect: Double, lean: Double, rightSwing: Double = 0.12, travel: Double = 0,
         cadence: Double = 176, hideAnkles: (Int) -> Bool = { _ in false }, omitFrame: (Int) -> Bool = { _ in false },
-        swapAnkles: (Int) -> Bool = { _ in false }, footLift: Double = 0, fromBehind: Bool = false,
+        swapAnkles: (Int) -> Bool = { _ in false }, mergeAnkles: (Int) -> Bool = { _ in false }, footLift: Double = 0, fromBehind: Bool = false,
         noise: (Int) -> Double = { _ in 0 }
     ) throws -> AnalysisResult {
         let poses = (0..<150).filter { !omitFrame($0) }.map { frame -> PoseDetectionResult in
@@ -219,6 +246,7 @@ final class RunningAnalysisTests: XCTestCase {
                 (x: (fromBehind ? 0.02 : right) + noise(4 * frame + 2), y: 0.22 + max(0, -lift) + noise(4 * frame + 3)),
             ]
             if swapAnkles(frame) { feet.swapAt(0, 1) }
+            if mergeAnkles(frame) { feet[1] = (feet[0].x + 0.002, feet[0].y) }
             func at(_ joint: BodyJoint, _ x: Double, _ y: Double) -> PoseKeypoint {
                 kp(joint, x: (hipX + x) / aspect, y: y, timestamp: timestamp)
             }
@@ -253,10 +281,11 @@ final class RunningAnalysisTests: XCTestCase {
     private func makeRunningPoses(frameCount: Int) -> [PoseDetectionResult] {
         (0..<frameCount).map { frame in
             let t = Double(frame)
-            let phase = (2.0 * Double.pi * t) / 60.0
-            let swing = 0.05 * sin(phase)
-            let leftAnkleX = 0.45 + swing
-            let rightAnkleX = 0.55 - swing
+            // The feet pass each other every 20 frames, 90 times a minute.
+            let phase = (2.0 * Double.pi * t) / 40.0
+            let swing = 0.1 * sin(phase)
+            let leftAnkleX = 0.5 + swing
+            let rightAnkleX = 0.5 - swing
 
             let timestamp = Date(timeIntervalSince1970: t / 30.0)
             let keypoints: [PoseKeypoint] = [
