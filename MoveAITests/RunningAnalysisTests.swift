@@ -222,19 +222,53 @@ final class RunningAnalysisTests: XCTestCase {
         }
     }
 
+    func testSlowDriftInThePictureIsNotBounce() throws {
+        // Up and down by a quarter of a leg over 20 seconds, as on a treadmill or with a phone that sags.
+        let drift: (Double) -> Double = { 0.07 * sin(2 * .pi * $0 / 20) }
+        for seconds in [5.0, 50] {
+            let drifting = try analyzeRunner(aspect: 9.0 / 16, lean: 5, seconds: seconds, hipShift: drift)
+            XCTAssertFalse(drifting.feedback.contains { $0.issueKind == .runningExcessiveVerticalOscillation }, "\(seconds) s")
+            XCTAssertTrue(drifting.checks?.passed.contains(.runningExcessiveVerticalOscillation) == true, "\(seconds) s")
+        }
+    }
+
+    func testRealBounceIsStillFound() throws {
+        // The leg is about 0.29, so a bounce of 0.04 each way is a spread of about 0.10 leg lengths.
+        for (cadence, seconds) in [(176.0, 5.0), (176, 50), (120, 5)] {
+            for drift in [0, 0.07] {
+                let result = try analyzeRunner(aspect: 9.0 / 16, lean: 5, cadence: cadence, seconds: seconds, bounce: 0.04,
+                                               hipShift: { drift * sin(2 * .pi * $0 / 20) })
+                let label = "\(cadence) steps, \(seconds) s, drift \(drift)"
+                let warning = result.feedback.first { $0.issueKind == .runningExcessiveVerticalOscillation }
+                let value = try XCTUnwrap(warning?.metrics?.first?.value, label)
+                XCTAssertEqual(value, 0.098, accuracy: 0.012, label)
+            }
+        }
+    }
+
+    func testBounceIsNotJudgedFromBrokenUpFrames() throws {
+        // Half a second seen, half a second hidden: no full second to measure.
+        let broken = try analyzeRunner(aspect: 1, lean: 5, omitFrame: { $0 % 30 >= 15 }, bounce: 0.04)
+        XCTAssertTrue(broken.checks?.notJudged.contains(.runningExcessiveVerticalOscillation) == true)
+        // One long gap leaves enough on both sides.
+        let gap = try analyzeRunner(aspect: 1, lean: 5, omitFrame: { (45..<90).contains($0) }, bounce: 0.04)
+        XCTAssertTrue(gap.feedback.contains { $0.issueKind == .runningExcessiveVerticalOscillation })
+    }
+
     /// Five seconds of one made-up runner, side on, placed in a picture of the given width / height.
     private func analyzeRunner(
         aspect: Double, lean: Double, rightSwing: Double = 0.12, travel: Double = 0,
         cadence: Double = 176, hideAnkles: (Int) -> Bool = { _ in false }, omitFrame: (Int) -> Bool = { _ in false },
         swapAnkles: (Int) -> Bool = { _ in false }, mergeAnkles: (Int) -> Bool = { _ in false }, footLift: Double = 0, fromBehind: Bool = false,
-        noise: (Int) -> Double = { _ in 0 }
+        noise: (Int) -> Double = { _ in 0 }, seconds: Double = 5, bounce: Double = 0.004, hipShift: (Double) -> Double = { _ in 0 }
     ) throws -> AnalysisResult {
-        let poses = (0..<150).filter { !omitFrame($0) }.map { frame -> PoseDetectionResult in
+        let poses = (0..<Int(seconds * 30)).filter { !omitFrame($0) }.map { frame -> PoseDetectionResult in
             let t = Double(frame) / 30
             let timestamp = Date(timeIntervalSince1970: t)
             let phase = 2 * Double.pi * (cadence / 120) * t
             let hipX = aspect / 2 + travel * (t / 5 - 0.5)
-            let bounce = 0.004 * sin(2 * phase)
+            let rise = hipShift(t)
+            let bounce = bounce * sin(2 * phase) + rise
             let shoulderX = 0.2 * sin(lean * .pi / 180)
             let shoulderY = 0.5 + 0.2 * cos(lean * .pi / 180) + bounce
             let left = 0.12 * sin(phase)
@@ -242,8 +276,8 @@ final class RunningAnalysisTests: XCTestCase {
             // The foot swinging forward is off the ground, the other one is on it.
             let lift = footLift * cos(phase)
             var feet = [
-                (x: (fromBehind ? -0.02 : left) + noise(4 * frame), y: 0.22 + max(0, lift) + noise(4 * frame + 1)),
-                (x: (fromBehind ? 0.02 : right) + noise(4 * frame + 2), y: 0.22 + max(0, -lift) + noise(4 * frame + 3)),
+                (x: (fromBehind ? -0.02 : left) + noise(4 * frame), y: 0.22 + rise + max(0, lift) + noise(4 * frame + 1)),
+                (x: (fromBehind ? 0.02 : right) + noise(4 * frame + 2), y: 0.22 + rise + max(0, -lift) + noise(4 * frame + 3)),
             ]
             if swapAnkles(frame) { feet.swapAt(0, 1) }
             if mergeAnkles(frame) { feet[1] = (feet[0].x + 0.002, feet[0].y) }
@@ -262,7 +296,7 @@ final class RunningAnalysisTests: XCTestCase {
             )
         }
         let recording = MovementRecording(
-            movementType: .running, videoURL: URL(fileURLWithPath: "/tmp/runner.mov"), duration: 5, poseData: poses
+            movementType: .running, videoURL: URL(fileURLWithPath: "/tmp/runner.mov"), duration: seconds, poseData: poses
         )
         return try PoseBasedAnalysisService().analyzeRunning(recording: recording, poseData: poses, videoAspect: aspect)
     }

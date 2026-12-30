@@ -456,34 +456,45 @@ class PoseBasedAnalysisService: AnalysisServiceProtocol {
         return mean(angles)
     }
 
+    /// How much the hips go up and down with the steps, in leg lengths.
+    ///
+    /// Measured one second at a time, which holds at least two steps. Over a whole clip the runner
+    /// also drifts up and down in the picture and gets nearer or further away, and that isn't bounce.
     private func verticalOscillationRatio(_ poses: [PoseDetectionResult]) -> Double? {
-        let hipMidY: [Double] = poses.compactMap { pose in
-            guard
-                let leftHip = keypoint(.leftHip, in: pose),
-                let rightHip = keypoint(.rightHip, in: pose)
-            else { return nil }
-            return Double((leftHip.position.y + rightHip.position.y) / 2.0)
+        let window: TimeInterval = 1
+        var hips: [(time: TimeInterval, y: Double)] = []
+        var legs: [(time: TimeInterval, length: Double)] = []
+        for pose in poses {
+            let time = pose.timestamp.timeIntervalSince1970
+            guard time.isFinite, let leftHip = keypoint(.leftHip, in: pose),
+                  let rightHip = keypoint(.rightHip, in: pose) else { continue }
+            hips.append((time, Double(leftHip.position.y + rightHip.position.y) / 2))
+            if let length = medianLegLength([pose]) { legs.append((time, length)) }
         }
+        guard let first = hips.map(\.time).min(), let last = hips.map(\.time).max() else { return nil }
 
-        let referenceLegLengths = poses.compactMap { pose -> Double? in
-            guard
-                let leftHip = keypoint(.leftHip, in: pose),
-                let leftKnee = keypoint(.leftKnee, in: pose),
-                let leftAnkle = keypoint(.leftAnkle, in: pose),
-                let rightHip = keypoint(.rightHip, in: pose),
-                let rightKnee = keypoint(.rightKnee, in: pose),
-                let rightAnkle = keypoint(.rightAnkle, in: pose)
-            else { return nil }
-
-            let leftLeg = distance(leftHip.position, leftKnee.position) + distance(leftKnee.position, leftAnkle.position)
-            let rightLeg = distance(rightHip.position, rightKnee.position) + distance(rightKnee.position, rightAnkle.position)
-            return Double((leftLeg + rightLeg) / 2.0)
+        var ratios: [Double] = []
+        for step in 0..<max(0, Int(((last - first) / (window / 2)).rounded(.up))) {
+            let start = first + Double(step) * window / 2
+            let seen = hips.filter { $0.time >= start && $0.time < start + window }
+            // With the hips hidden for part of the second, a step or its high point may be missing.
+            guard seen.count >= 10, let from = seen.first?.time, let to = seen.last?.time, to - from >= 0.8 * window,
+                  zip(seen, seen.dropFirst()).allSatisfy({ $1.time - $0.time <= 0.2 }),
+                  let leg = median(legs.filter { $0.time >= start && $0.time < start + window }.map(\.length)), leg > 0,
+                  let spread = spreadAroundTrend(seen) else { continue }
+            ratios.append(spread / leg)
         }
+        // One second alone could be a stumble or a jump in the tracking.
+        return ratios.count >= 2 ? median(ratios) : nil
+    }
 
-        guard let stdev = standardDeviation(hipMidY), let legLength = mean(referenceLegLengths), legLength > 0 else {
-            return nil
-        }
-        return stdev / legLength
+    /// The standard deviation from the straight line that fits the points best.
+    private func spreadAroundTrend(_ points: [(time: TimeInterval, y: Double)]) -> Double? {
+        guard let meanTime = mean(points.map(\.time)), let meanY = mean(points.map(\.y)) else { return nil }
+        let timeSpread = points.reduce(0) { $0 + ($1.time - meanTime) * ($1.time - meanTime) }
+        guard timeSpread > 0 else { return nil }
+        let slope = points.reduce(0) { $0 + ($1.time - meanTime) * ($1.y - meanY) } / timeSpread
+        return standardDeviation(points.map { $0.y - meanY - slope * ($0.time - meanTime) })
     }
 
     private func strideSymmetryRatio(_ poses: [PoseDetectionResult]) -> Double? {
