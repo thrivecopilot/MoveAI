@@ -2,6 +2,32 @@ import Foundation
 
 /// The short words on everything that is shared: the score card and the exported clip.
 enum ShareWording {
+    enum ScoreCardTakeaway {
+        case faults([FormFault])
+        case limited(headline: String, detail: String)
+        case clean
+    }
+
+    /// Share only what the clip actually establishes. Use the same coverage
+    /// wording as Review and History rather than turning missing checks into passes.
+    static func scoreCardTakeaway(in result: AnalysisResult) -> ScoreCardTakeaway {
+        let faults = Array(FormFault.all(in: result).prefix(2))
+        if !faults.isEmpty { return .faults(faults) }
+        let summary = FormFault.checksSummary(in: result)
+        if let summary, let skipped = summary.skipped {
+            return .limited(headline: summary.headline, detail: skipped)
+        }
+        if let problem = FormFault.clipProblem(in: result) {
+            return .limited(headline: problem.fault, detail: problem.cue)
+        }
+        // An old result may not include any check list. A clean score alone is
+        // not evidence that every check was evaluated.
+        guard summary != nil else {
+            return .limited(headline: "No faults seen", detail: "Check coverage not recorded.")
+        }
+        return .clean
+    }
+
     static func grade(_ score: Double) -> String {
         if score >= 85 { return "ELITE FORM" }
         if score >= 75 { return "SOLID FORM" }
