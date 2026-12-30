@@ -322,6 +322,7 @@ class SessionManager: ObservableObject {
     
     /// Remove every session, its owned video, and the index (account deletion).
     func deleteAllData() {
+        HighlightExportFiles.shared.removeLeftovers()
         for session in sessions {
             deleteSessionFile(session.id)
             deletePoseFile(session.id)

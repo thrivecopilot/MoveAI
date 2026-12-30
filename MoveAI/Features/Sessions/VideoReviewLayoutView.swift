@@ -154,7 +154,7 @@ struct VideoReviewLayoutView: View {
                 }
             }
             .sheet(item: $sharePayload) { payload in
-                ActivityShareSheet(items: payload.items)
+                ActivityShareSheet(payload: payload)
                     .presentationDetents([.medium, .large])
             }
             .alert(
@@ -671,20 +671,23 @@ struct VideoReviewLayoutView: View {
         highlightExportError = nil
 
         highlightExportTask = Task {
+            defer {
+                isExportingHighlight = false
+                highlightExportTask = nil
+            }
             do {
-                let exportedURL = try await ShareVideoExporter.exportHighlightVideo(for: hydrated)
+                let file = try await ShareVideoExporter.exportHighlightVideo(for: hydrated)
                 guard !Task.isCancelled else { return }
                 CoachHaptics.success()
                 sharePayload = SharePayload(
-                    items: SessionSharePayloadBuilder.highlightItems(session: hydrated, exportedURL: exportedURL)
+                    items: SessionSharePayloadBuilder.highlightItems(session: hydrated, exportedURL: file.url),
+                    highlight: file
                 )
             } catch ShareVideoExportError.cancelled {
                 // Leaving the screen cancels the export. Nothing to say.
             } catch {
                 highlightExportError = error.localizedDescription
             }
-            isExportingHighlight = false
-            highlightExportTask = nil
         }
     }
 

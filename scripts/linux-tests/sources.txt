@@ -25,6 +25,7 @@ Core/Services/PoseNormalizer.swift
 Core/Services/SquatAnalyzer.swift
 Core/Services/SquatMechanicsSolver.swift
 Core/Services/SquatRepFilter.swift
+Core/Utilities/HighlightExportFiles.swift
 Core/Utilities/Log.swift
 Core/Utilities/MuayThaiDebug.swift
 Core/Utilities/PoseAnalysisHelpers.swift

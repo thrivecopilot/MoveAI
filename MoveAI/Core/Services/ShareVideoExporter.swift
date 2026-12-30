@@ -179,7 +179,7 @@ enum ShareVideoExporter {
 
     /// Renders a share-ready `.mp4` highlight clip into `FileManager.default.temporaryDirectory`
     /// with the movement and score on it, and the body drawn as in Review when there are poses.
-    static func exportHighlightVideo(for session: Session) async throws -> URL {
+    static func exportHighlightVideo(for session: Session) async throws -> HighlightExportFile {
         guard FileManager.default.fileExists(atPath: session.videoURL.path) else {
             throw ShareVideoExportError.missingVideoFile(session.videoURL)
         }
@@ -277,13 +277,6 @@ enum ShareVideoExporter {
             in: parentLayer
         )
 
-        let slug = session.movementType.rawValue.replacingOccurrences(of: "_", with: "-")
-        let filename = "MoveAI-\(slug)-\(UUID().uuidString.prefix(8)).mp4"
-        let outputURL = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
-        if FileManager.default.fileExists(atPath: outputURL.path) {
-            try? FileManager.default.removeItem(at: outputURL)
-        }
-
         guard let exportSession = AVAssetExportSession(
             asset: composition,
             presetName: AVAssetExportPresetHighestQuality
@@ -297,14 +290,13 @@ enum ShareVideoExporter {
         exportSession.videoComposition = videoComposition
         exportSession.shouldOptimizeForNetworkUse = true
 
+        let file = try HighlightExportFiles.shared.makeExport(for: session.movementType)
         do {
-            try await exportSession.export(to: outputURL, as: .mp4)
-            return outputURL
+            try await exportSession.export(to: file.url, as: .mp4)
+            return file
         } catch is CancellationError {
-            try? FileManager.default.removeItem(at: outputURL)
             throw ShareVideoExportError.cancelled
         } catch {
-            try? FileManager.default.removeItem(at: outputURL)
             Log.video.error("ShareVideoExporter failed: \(error.localizedDescription, privacy: .public)")
             throw ShareVideoExportError.exportFailed(error.localizedDescription)
         }
