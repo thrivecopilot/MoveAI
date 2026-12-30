@@ -174,7 +174,7 @@ class PoseBasedAnalysisService: AnalysisServiceProtocol {
             return AnalysisResult(score: score, feedback: feedback, analysisSummary: summary)
         }
 
-        let cadence = estimateCadenceSpm(poseData)
+        let cadence = estimateCadenceSpm(validFrames)
         if let cadence, cadence < 158 {
             feedback.append(
                 FormFeedback(
