@@ -54,16 +54,22 @@ enum CameraRecordingState: Equatable {
     mutating func didFinish(_ url: URL, isUsable: Bool) -> FinishAction {
         switch self {
         case .recording(let active), .finishing(let active):
-            guard active == url else { return .ignore }
+            guard Self.isSameMovie(active, url) else { return .ignore }
             self = .completed(Completion(url: url, isUsable: isUsable))
             return .present
         case .discarding(let active):
-            guard active == url else { return .ignore }
+            guard Self.isSameMovie(active, url) else { return .ignore }
             self = .idle
             return .delete
         default:
             return .ignore
         }
+    }
+
+    /// Every movie has its own file name. The system may write the folder another way
+    /// (`/var` or `/private/var`), and a missed match would leave the camera locked.
+    private static func isSameMovie(_ a: URL, _ b: URL) -> Bool {
+        a.lastPathComponent == b.lastPathComponent
     }
 
     mutating func takeCompletion(_ expected: Completion) -> Completion? {

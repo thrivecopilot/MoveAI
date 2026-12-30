@@ -51,6 +51,22 @@ final class CameraRecordingStateTests: XCTestCase {
         XCTAssertEqual(state.takeCompletion(result), result)
     }
 
+    func testFinishMatchesTheSameMovieWhenTheFolderIsWrittenAnotherWay() {
+        let started = URL(fileURLWithPath: "/var/mobile/Documents/movie.mov")
+        let finished = URL(fileURLWithPath: "/private/var/mobile/Documents/movie.mov")
+        var state = CameraRecordingState.idle
+        XCTAssertTrue(state.begin(started))
+        XCTAssertTrue(state.requestStop())
+        XCTAssertEqual(state.didFinish(finished, isUsable: true), .present)
+        XCTAssertEqual(state.completion?.url, finished)
+
+        var discarded = CameraRecordingState.idle
+        XCTAssertTrue(discarded.begin(started))
+        XCTAssertEqual(discarded.cancel(), .stop)
+        XCTAssertEqual(discarded.didFinish(finished, isUsable: true), .delete)
+        XCTAssertTrue(discarded.canStart)
+    }
+
     func testFailedUserStopPresentsOneFailure() throws {
         var state = CameraRecordingState.idle
         XCTAssertTrue(state.begin(first))

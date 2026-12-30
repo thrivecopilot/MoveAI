@@ -90,6 +90,8 @@ struct CameraCaptureView: View {
             }
         }
         .disabled(cameraService.isFinishingRecording)
+        // Closing the screen discards the movie, so it can't be swiped away after Stop.
+        .interactiveDismissDisabled(cameraService.isFinishingRecording)
         .onChange(of: cameraService.completedRecording) { _, result in
             if let result { completeRecording(result) }
         }
