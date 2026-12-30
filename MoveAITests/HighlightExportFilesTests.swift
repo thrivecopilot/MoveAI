@@ -28,11 +28,30 @@ final class HighlightExportFilesTests: XCTestCase {
         }
     }
 
+    func testCancelledActivityRetainsFileForRetryUntilSuccessOrDismissal() throws {
+        try withStore { store, _ in
+            for completed in [true, false] {
+                let file = try store.makeExport(for: .squat)
+                try Data([1]).write(to: file.url)
+                file.activityDidFinish(hasSelectedActivity: true, completed: false)
+                XCTAssertEqual(try Data(contentsOf: file.url), Data([1]))
+                if completed {
+                    file.activityDidFinish(hasSelectedActivity: true, completed: true)
+                } else {
+                    file.activityDidFinish(hasSelectedActivity: false, completed: false)
+                }
+                XCTAssertFalse(FileManager.default.fileExists(atPath: file.url.path))
+            }
+        }
+    }
+
     func testCancelledHandoffOrDismissedSheetReleasesFileWithoutCallback() throws {
         try withStore { store, _ in
             var file: HighlightExportFile? = try store.makeExport(for: .running)
             let url = try XCTUnwrap(file?.url)
             try Data([1]).write(to: url)
+            file?.activityDidFinish(hasSelectedActivity: true, completed: false)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
             file = nil
             XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
         }

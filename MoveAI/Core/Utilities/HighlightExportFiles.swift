@@ -6,7 +6,13 @@ final class HighlightExportFile: Sendable {
 
     fileprivate init(_ url: URL) { self.url = url }
 
-    /// Called by the share activity on completion/cancellation. Safe to call more than once.
+    /// A selected activity can fail or be cancelled while the share sheet stays open.
+    /// Keep the file in that case so the person can pick another destination.
+    func activityDidFinish(hasSelectedActivity: Bool, completed: Bool) {
+        if completed || !hasSelectedActivity { finish() }
+    }
+
+    /// Safe to call more than once.
     func finish() { HighlightExportFiles.removeRegularFile(url) }
 
     // Covers export errors, a cancelled handoff and a dismissed/unpresented share sheet.

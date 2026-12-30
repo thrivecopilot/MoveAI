@@ -53,7 +53,14 @@ final class SessionShareCardTests: XCTestCase {
             let controller = ActivityShareSheet(payload: payload).makeController()
             XCTAssertTrue(FileManager.default.fileExists(atPath: file.url.path))
             let callback = try XCTUnwrap(controller.completionWithItemsHandler)
-            callback(nil, completed, nil, nil)
+            // Cancelling Mail can return to the same share sheet.
+            callback(.mail, false, nil, nil)
+            XCTAssertEqual(try Data(contentsOf: file.url), Data([1]))
+            if completed {
+                callback(.copyToPasteboard, true, nil, nil)
+            } else {
+                callback(nil, false, nil, nil) // dismiss the sheet itself
+            }
             XCTAssertFalse(FileManager.default.fileExists(atPath: file.url.path))
         }
         let original = root.appendingPathComponent("original.mov")

@@ -357,7 +357,9 @@ struct ActivityShareSheet: UIViewControllerRepresentable {
         let controller = UIActivityViewController(activityItems: payload.items, applicationActivities: nil)
         if let file = payload.highlight {
             // UIKit (not the review screen) owns the file until the activity finishes using it.
-            controller.completionWithItemsHandler = { _, _, _, _ in file.finish() }
+            controller.completionWithItemsHandler = { activityType, completed, _, _ in
+                file.activityDidFinish(hasSelectedActivity: activityType != nil, completed: completed)
+            }
         }
         return controller
     }
