@@ -151,29 +151,25 @@ class PoseBasedAnalysisService: AnalysisServiceProtocol {
         let totalFrames = poseData.count
         let nonEmptyRatio = totalFrames > 0 ? Double(validFrames.count) / Double(totalFrames) : 0
 
-        var feedback: [FormFeedback] = []
-
-        if validFrames.count < 45 || nonEmptyRatio < 0.6 {
-            feedback.append(
-                FormFeedback(
-                    category: .safety,
-                    message: "Running capture quality limited: full-body visibility was not consistent enough for confident gait checks.",
-                    severity: .critical,
-                    timestamp: 0,
-                    issueKind: .runningCaptureQualityLimited
-                )
-            )
-
-            let score = 62.0
+        func limitedCapture(checks: FormChecks? = nil) -> AnalysisResult {
+            let feedback = [FormFeedback(
+                category: .safety,
+                message: "Running capture quality limited: full-body visibility was not consistent enough for confident gait checks.",
+                severity: .critical,
+                timestamp: 0,
+                issueKind: .runningCaptureQualityLimited
+            )]
             let summary = AnalysisSummaryBuilder.build(
-                movementType: recording.movementType,
-                feedback: feedback,
-                reps: nil,
-                depthMetrics: nil
+                movementType: recording.movementType, feedback: feedback, reps: nil, depthMetrics: nil
             )
-            return AnalysisResult(score: score, feedback: feedback, analysisSummary: summary)
+            return AnalysisResult(score: 62, feedback: feedback, analysisSummary: summary, checks: checks)
         }
 
+        if validFrames.count < 45 || nonEmptyRatio < 0.6 {
+            return limitedCapture()
+        }
+
+        var feedback: [FormFeedback] = []
         let cadence = estimateCadenceSpm(validFrames)
         if let cadence, cadence < 158 {
             feedback.append(
@@ -250,6 +246,11 @@ class PoseBasedAnalysisService: AnalysisServiceProtocol {
         ]
         for (kind, value) in measured where !feedback.contains(where: { $0.issueKind == kind }) {
             if value == nil { checks.notJudged.append(kind) } else { checks.passed.append(kind) }
+        }
+
+        // Some landmarks can be visible throughout without supporting any gait metric.
+        guard measured.contains(where: { $0.value != nil }) else {
+            return limitedCapture(checks: checks)
         }
 
         if feedback.isEmpty {

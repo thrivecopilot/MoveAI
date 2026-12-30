@@ -8,14 +8,14 @@ extension MovementIssueKind {
     static let runningOverstriding = MovementIssueKind(rawValue: "running.stride.overstriding")
     static let runningCaptureQualityLimited = MovementIssueKind(rawValue: "running.capture_quality_limited")
 
-    static var runningCases: [MovementIssueKind] {
-        [
-            .runningLowCadence,
-            .runningExcessiveForwardLean,
-            .runningExcessiveVerticalOscillation,
-            .runningAsymmetricStride,
-            .runningOverstriding,
-            .runningCaptureQualityLimited,
-        ]
-    }
+    /// Actual gait measurements, excluding the capture-quality diagnostic.
+    static let runningGaitChecks: [MovementIssueKind] = [
+        .runningLowCadence,
+        .runningExcessiveForwardLean,
+        .runningExcessiveVerticalOscillation,
+        .runningAsymmetricStride,
+        .runningOverstriding,
+    ]
+
+    static var runningCases: [MovementIssueKind] { runningGaitChecks + [.runningCaptureQualityLimited] }
 }

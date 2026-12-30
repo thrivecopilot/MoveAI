@@ -59,6 +59,45 @@ final class RunningAnalysisTests: XCTestCase {
         XCTAssertNil(AnalysisResult(score: 62, feedback: [old]).reliableScore)
     }
 
+
+    func testPartialBodyWithNoMeasurableGaitChecksHasNoScore() async throws {
+        let poses = makeRunningPoses(frameCount: 90).map { pose in
+            PoseDetectionResult(keypoints: pose.keypoints.filter { $0.name == BodyJoint.nose.rawValue },
+                                frameIndex: pose.frameIndex, timestamp: pose.timestamp)
+        }
+        let recording = MovementRecording(movementType: .running,
+                                         videoURL: URL(fileURLWithPath: "/tmp/synthetic-run.mov"),
+                                         duration: 3, poseData: poses)
+        let result = try await PoseBasedAnalysisService().analyzeMovement(recording)
+        XCTAssertNil(result.reliableScore)
+        XCTAssertEqual(result.checks?.notJudged.count, 5)
+        XCTAssertTrue(result.feedback.contains { $0.issueKind == .runningCaptureQualityLimited })
+        XCTAssertFalse(result.feedback.contains { $0.severity == .good || $0.severity == .excellent })
+        XCTAssertNotNil(FormFault.clipProblem(in: result))
+    }
+
+    func testSavedAllSkippedRunDoesNotCountAsAPerfectScore() throws {
+        let skipped: [MovementIssueKind] = [.runningLowCadence, .runningExcessiveForwardLean,
+                                             .runningExcessiveVerticalOscillation, .runningAsymmetricStride,
+                                             .runningOverstriding]
+        let oldPositive = FormFeedback(category: .posture, message: "Running form looked stable in this clip.",
+                                       severity: .good, timestamp: 0)
+        let old = AnalysisResult(score: 100, feedback: [oldPositive], checks: FormChecks(notJudged: skipped))
+        let loaded = try JSONDecoder().decode(AnalysisResult.self, from: JSONEncoder().encode(old))
+        let session = Session(movementType: .running, videoURL: URL(fileURLWithPath: "/tmp/old-run.mov"),
+                              analysisResult: loaded)
+        XCTAssertNil(session.score)
+        XCTAssertNotNil(FormFault.clipProblem(in: loaded))
+        XCTAssertNil(FormFault.checksSummary(in: loaded))
+        XCTAssertEqual(loaded.score, 100, "Keep the original diagnostic value on disk.")
+
+        // Unknown metadata is not proof of failed tracking. Measured results still count.
+        XCTAssertEqual(AnalysisResult(score: 91, feedback: [], checks: nil).reliableScore, 91)
+        XCTAssertEqual(AnalysisResult(score: 91, feedback: [], checks: FormChecks()).reliableScore, 91)
+        XCTAssertEqual(try analyzeRunner(aspect: 1, lean: 5).reliableScore, 100)
+        XCTAssertEqual(try analyzeRunner(aspect: 1, lean: 25).reliableScore, 88)
+    }
+
     func testChecksDoNotDependOnTheShapeOfTheVideo() throws {
         for lean in [5.0, 13, 25] {
             for aspect in [9.0 / 16, 1, 16.0 / 9] {
