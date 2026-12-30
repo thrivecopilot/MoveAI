@@ -90,13 +90,16 @@ struct PoseTrack {
                 after = middle
             }
         }
-        // At an observed frame (or the brief hold outside the track), draw that
-        // sample alone. Gap limits and the lower of two confidences are for
-        // interpolated frames, not a reason to discard a known observation.
-        if seconds <= times[before] {
-            after = before
-        } else if seconds >= times[after] {
-            before = after
+        // Next to a long gap there is nothing to interpolate, but the frame at its edge was
+        // measured, so draw that one alone. Close frames keep the lower of the two confidences,
+        // also at exactly one of them: it hides joints that tracking finds for a single frame,
+        // which would flicker during playback.
+        if times[after] - times[before] > Self.maxGap {
+            if seconds <= times[before] {
+                after = before
+            } else if seconds >= times[after] {
+                before = after
+            }
         }
         let span = times[after] - times[before]
         guard span <= Self.maxGap else { return nil }

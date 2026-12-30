@@ -54,18 +54,16 @@ final class PoseTrackTests: XCTestCase {
         XCTAssertNil(x(track, at: 7.6 / 30))
     }
 
-    func testObservedFrameKeepsItsOwnConfidence() throws {
+    func testJointTrackedForASingleFrameStaysFaint() throws {
+        // Drawn from its own confidence, it would flash on for one frame during playback.
         let track = PoseTrack(
-            poses: [pose(0, x: 0.1, confidence: 0.95), pose(1, x: 0.2, confidence: 0.15),
-                    pose(2, x: 0.3, confidence: 0.85)],
+            poses: [pose(0, x: 0.1, confidence: 0.15), pose(1, x: 0.2, confidence: 0.95),
+                    pose(2, x: 0.3, confidence: 0.15)],
             isRecordedLive: false, duration: 1
         )
-        for (time, expected) in [(0.0, Float(0.95)), (1.0 / 30, 0.15), (2.0 / 30, 0.85)] {
-            let point = try XCTUnwrap(track.pose(at: time)?.keypoints.first)
-            XCTAssertEqual(point.confidence, expected)
+        for time in [0, 0.5 / 30, 1.0 / 30, 1.5 / 30, 2.0 / 30] {
+            XCTAssertEqual(try XCTUnwrap(track.pose(at: time)?.keypoints.first).confidence, 0.15, "at \(time)")
         }
-        // A real interpolation still uses the lower confidence.
-        XCTAssertEqual(track.pose(at: 0.5 / 30)?.keypoints.first?.confidence, 0.15)
     }
 
     func testObservedEndsOfLongGapAndTheirOuterHoldsAreDrawn() throws {
