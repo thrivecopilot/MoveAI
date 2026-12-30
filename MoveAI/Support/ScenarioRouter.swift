@@ -124,6 +124,9 @@ struct ScenarioHostView: View {
 
         let manager = SessionManager()
         manager.sessions = ScenarioFixtures.sessions(for: scenario)
+        if ProcessInfo.processInfo.arguments.contains("-uiStorageError") {
+            manager.lastStorageError = "Your session couldn't be saved. Free up storage and try again."
+        }
         _sessionManager = StateObject(wrappedValue: manager)
 
         if settings.disableAnimations {
