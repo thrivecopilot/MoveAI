@@ -46,6 +46,11 @@ struct FormFault: Identifiable {
         }
     }
 
+    static func leanCoverageNote(_ checks: FormChecks?) -> String? {
+        guard let coverage = checks?.leanCoverage, coverage.total > coverage.judged else { return nil }
+        return "Lean couldn't be judged in \(coverage.total - coverage.judged) of \(coverage.total) \(coverage.total == 1 ? "rep" : "reps")."
+    }
+
     /// What to say when a clip has no faults: which checks passed, and how many could not be
     /// judged. Nil when a problem with the clip matters more, and for sessions saved before
     /// checks were recorded.
@@ -54,7 +59,9 @@ struct FormFault: Identifiable {
               !result.feedback.contains(where: { $0.issueKind == .squatCameraAngleLimited }) else { return nil }
         let passed = checks.passed.compactMap(CheckLines.passed)
         let skipped = checks.notJudged.compactMap(CheckLines.topic).count
-        let skippedText = skipped == 0 ? nil : "\(skipped) \(skipped == 1 ? "check" : "checks") couldn't be judged."
+        let skippedCount = skipped == 0 ? nil : "\(skipped) \(skipped == 1 ? "check" : "checks") couldn't be judged."
+        let notes = [skippedCount, leanCoverageNote(checks)].compactMap { $0 }
+        let skippedText = notes.isEmpty ? nil : notes.joined(separator: " ")
         guard !passed.isEmpty else {
             guard let skippedText, clipProblem(in: result) == nil else { return nil }
             return ("No faults seen", skippedText, skippedText)

@@ -56,6 +56,13 @@ final class CoachingTests: XCTestCase {
         XCTAssertNil(summary(mixed, [item(.squatKneeValgus)]), "The fault comes first")
         XCTAssertNil(summary(mixed, [item(.squatCameraAngleLimited)]), "Filming advice comes first")
 
+        let partial = FormChecks(passed: [.squatDepthTooShallow], notJudged: [.squatForwardLean],
+                                 leanCoverage: .init(judged: 2, total: 3))
+        XCTAssertTrue(try XCTUnwrap(summary(partial)).detail.contains("Lean couldn't be judged in 1 of 3 reps."))
+        XCTAssertEqual(try JSONDecoder().decode(FormChecks.self, from: JSONEncoder().encode(partial)), partial)
+        let legacy = Data(#"{"passed":[],"notJudged":[]}"#.utf8)
+        XCTAssertNil(try JSONDecoder().decode(FormChecks.self, from: legacy).leanCoverage)
+
         let clean = AnalysisResult(score: 100, feedback: [], checks: mixed)
         XCTAssertTrue(IssueCoverage.canObserve(.squatDepthTooShallow, in: clean, movement: .squat))
         XCTAssertFalse(IssueCoverage.canObserve(.squatKneeValgus, in: clean, movement: .squat))

@@ -65,6 +65,10 @@ struct ReviewDetailsView: View {
                             .padding(.bottom, 20)
                             .accessibilityIdentifier(AccessibilityID.ReviewDetails.noFaults)
                         checksSection(result.checks)
+                    } else if result.reliableScore != nil, let note = FormFault.leanCoverageNote(result.checks) {
+                        // A fault in a visible rep does not make the hidden reps observable.
+                        checkRow(note, symbol: "minus", isMuted: true)
+                            .padding(.bottom, 20)
                     }
                     let wins = result.reliableScore != nil ? result.feedback.filter { $0.severity == .good || $0.severity == .excellent } : []
                     if !wins.isEmpty {
@@ -216,7 +220,10 @@ struct ReviewDetailsView: View {
     @ViewBuilder
     private func checksSection(_ checks: FormChecks?) -> some View {
         let passed = (checks?.passed ?? []).compactMap(CheckLines.passed)
-        let notJudged = (checks?.notJudged ?? []).compactMap(CheckLines.topic)
+        let notJudged: [String] = (checks?.notJudged ?? []).compactMap { kind in
+            if kind == .squatForwardLean, let note = FormFault.leanCoverageNote(checks) { return note }
+            return CheckLines.topic(kind)
+        }
         if !passed.isEmpty || !notJudged.isEmpty {
             section(Self.checksSection, title: "What was checked", trailing: passed.isEmpty ? nil : "\(passed.count) passed") {
                 ForEach(passed, id: \.self) { checkRow($0, symbol: "checkmark", isMuted: false) }

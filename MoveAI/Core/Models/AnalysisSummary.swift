@@ -21,6 +21,13 @@ enum AnalysisUnitKind: String, Codable {
 struct FormChecks: Codable, Equatable {
     var passed: [MovementIssueKind] = []
     var notJudged: [MovementIssueKind] = []
+    /// Side-view squats only. Older sessions have no per-rep lean coverage.
+    var leanCoverage: RepCoverage?
+
+    struct RepCoverage: Codable, Equatable {
+        let judged: Int
+        let total: Int
+    }
 }
 
 struct AnalysisSummary: Codable {
