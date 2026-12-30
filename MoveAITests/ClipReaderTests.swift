@@ -37,7 +37,6 @@ final class ClipReaderTests: XCTestCase {
 
     func testARecordingIsReadOnceAndThenTreatedLikeAnImport() async throws {
         let session = recordedClip()
-        XCTAssertTrue(ClipReader.needsReading(session, poses: []))
         var reads = 0
         let reader = ClipReader { [poses] _, _ in
             reads += 1
@@ -52,7 +51,6 @@ final class ClipReaderTests: XCTestCase {
         XCTAssertEqual(reads, 1)
         let result = try saved(session)
         XCTAssertFalse(result.isRecordedLive)
-        XCTAssertFalse(ClipReader.needsReading(result, poses: poses))
         XCTAssertEqual(result.poseData?.count, 3)
         XCTAssertNil(reader.percent[session.id])
     }
@@ -87,24 +85,116 @@ final class ClipReaderTests: XCTestCase {
             try await reader.readAndSave(session, in: manager)
             XCTFail("Expected the read to fail")
         } catch is ReadFailure {}
-        XCTAssertTrue(ClipReader.needsReading(try saved(session), poses: []))
+        let missing = await manager.storedPoses(for: try saved(session))
+        XCTAssertNil(missing)
 
         fails = false
         try await reader.readAndSave(session, in: manager)
-        XCTAssertFalse(ClipReader.needsReading(try saved(session), poses: []))
+        let recovered = await manager.storedPoses(for: try saved(session))
+        XCTAssertEqual(recovered?.count, 3)
     }
 
-    func testImportsAndOlderRecordingsAreLeftAlone() {
-        let url = URL(fileURLWithPath: "/tmp/clip.mov")
-        XCTAssertFalse(ClipReader.needsReading(Session(movementType: .squat, videoURL: url), poses: []))
-        let older = Session(movementType: .squat, videoURL: url, isRecordedLive: true)
-        XCTAssertFalse(ClipReader.needsReading(older, poses: poses))
-        let scored = Session(
-            movementType: .squat,
-            videoURL: url,
-            analysisResult: AnalysisResult(score: 80, feedback: []),
-            isRecordedLive: true
-        )
-        XCTAssertFalse(ClipReader.needsReading(scored, poses: []))
+    private struct FakeAnalysis: AnalysisServiceProtocol {
+        let analyze: (MovementRecording) throws -> AnalysisResult
+        func analyzeMovement(_ recording: MovementRecording) async throws -> AnalysisResult {
+            try analyze(recording)
+        }
+    }
+
+    /// Remove/damage only the sidecar of the synthetic test session, then simulate a
+    /// cold start so recovery can't accidentally pass by reading the in-memory cache.
+    private func restoredClip(corrupt: Bool) throws -> (SessionManager, Session, URL) {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).mov")
+        try Data("synthetic video placeholder".utf8).write(to: url)
+        let session = Session(movementType: .muayThai, technique: .jab, fightStance: .orthodox,
+                              videoURL: url, analysisResult: AnalysisResult(score: 80, feedback: []),
+                              poseData: poses, notes: "Test note")
+        manager.addSession(session)
+        added.append(session)
+        let sidecar = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Sessions/Poses/\(session.id.uuidString).json")
+        if corrupt {
+            try Data("broken".utf8).write(to: sidecar)
+        } else {
+            try FileManager.default.removeItem(at: sidecar)
+        }
+        let reopened = SessionManager()
+        return (reopened, try XCTUnwrap(reopened.sessions.first { $0.id == session.id }), url)
+    }
+
+    func testMissingAndCorruptSidecarsRecoverFromVideoWithoutChangingPreviousScore() async throws {
+        for corrupt in [false, true] {
+            let (store, clip, url) = try restoredClip(corrupt: corrupt)
+            defer { try? FileManager.default.removeItem(at: url) }
+            let missing = await store.storedPoses(for: clip)
+            XCTAssertNil(missing)
+            var reads = 0
+            let reader = ClipReader { [poses] session, _ in
+                reads += 1
+                XCTAssertEqual(session.videoURL, url)
+                XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+                return poses
+            }
+            let recovered = try await reader.posesForReview(clip, in: store)
+            XCTAssertEqual(recovered.count, 3)
+            try await reader.scoreForReview(clip, poses: recovered, changingTo: nil, in: store,
+                using: FakeAnalysis { _ in XCTFail("Opening a scored clip must not rescore it"); throw ReadFailure() })
+            let cold = SessionManager()
+            let again = try XCTUnwrap(cold.sessions.first { $0.id == clip.id })
+            let reread = try await reader.posesForReview(again, in: cold)
+            XCTAssertEqual(reread.count, 3)
+            XCTAssertEqual(reads, 1)
+            XCTAssertEqual(again.score, 80)
+            XCTAssertEqual(again.technique, .jab)
+            XCTAssertEqual(again.notes, "Test note")
+        }
+    }
+
+    func testFailedReassessmentRetainsPriorSelectionAndScoreUntilSuccess() async throws {
+        let (store, clip, url) = try restoredClip(corrupt: true)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let failedReader = ClipReader { _, _ in throw ReadFailure() }
+        do {
+            _ = try await failedReader.posesForReview(clip, in: store)
+            XCTFail("Read should fail")
+        } catch is ReadFailure {}
+        XCTAssertEqual(store.sessions.first { $0.id == clip.id }?.score, 80)
+
+        let reader = ClipReader { [poses] _, _ in poses }
+        let poses = try await reader.posesForReview(clip, in: store)
+        let change = ClipReader.Selection(technique: .cross, stance: .southpaw)
+        do {
+            try await reader.scoreForReview(clip, poses: poses, changingTo: change, in: store,
+                                           using: FakeAnalysis { _ in throw ReadFailure() })
+            XCTFail("Reassessment should fail")
+        } catch is ReadFailure {}
+        var saved = try XCTUnwrap(SessionManager().sessions.first { $0.id == clip.id })
+        XCTAssertEqual(saved.score, 80)
+        XCTAssertEqual(saved.technique, .jab)
+        XCTAssertEqual(saved.fightStance, .orthodox)
+        try await reader.scoreForReview(clip, poses: poses, changingTo: change, in: store, using:
+            FakeAnalysis { recording in
+                XCTAssertEqual(recording.technique, .cross)
+                XCTAssertEqual(recording.fightStance, .southpaw)
+                return AnalysisResult(score: 95, feedback: [])
+            })
+        saved = try XCTUnwrap(SessionManager().sessions.first { $0.id == clip.id })
+        XCTAssertEqual(saved.score, 95)
+        XCTAssertEqual(saved.technique, .cross)
+        XCTAssertEqual(saved.fightStance, .southpaw)
+        XCTAssertEqual(saved.notes, "Test note")
+    }
+
+    func testCompletedEmptyReadIsNotRepeatedEvenAfterRelaunch() async throws {
+        let session = recordedClip()
+        var reads = 0
+        let reader = ClipReader { _, _ in reads += 1; return [] }
+        let first = try await reader.posesForReview(session, in: manager)
+        XCTAssertTrue(first.isEmpty)
+        let cold = SessionManager()
+        let clip = try XCTUnwrap(cold.sessions.first { $0.id == session.id })
+        let second = try await reader.posesForReview(clip, in: cold)
+        XCTAssertTrue(second.isEmpty)
+        XCTAssertEqual(reads, 1)
     }
 }

@@ -20,10 +20,43 @@ final class ClipReader: ObservableObject {
         self.read = read
     }
 
-    /// True for a recording that has no poses yet. Older versions of the app stored the poses seen
-    /// while filming. Those recordings keep them, and are never read again.
-    static func needsReading(_ session: Session, poses: [PoseDetectionResult]) -> Bool {
-        session.isRecordedLive && session.analysisResult == nil && poses.isEmpty
+    struct Selection {
+        let technique: MuayThaiTechnique?
+        let stance: FightStance?
+    }
+
+    /// A completed empty read is not the same as a missing/corrupt sidecar. Recover the
+    /// latter from the video regardless of how it was captured or whether it was scored.
+    func posesForReview(_ session: Session, in manager: SessionManager) async throws -> [PoseDetectionResult] {
+        if let stored = await manager.storedPoses(for: session) { return stored }
+        try await readAndSave(session, in: manager)
+        guard let saved = manager.sessions.first(where: { $0.id == session.id }),
+              let poses = await manager.storedPoses(for: saved) else { throw CancellationError() }
+        return poses
+    }
+
+    /// Commit a choice and its result together, only after analysis succeeds. Read the
+    /// latest session after awaiting analysis so edits to notes aren't overwritten.
+    func scoreForReview(_ session: Session, poses: [PoseDetectionResult], changingTo change: Selection?,
+                        in manager: SessionManager, using service: AnalysisServiceProtocol) async throws {
+        guard let saved = manager.sessions.first(where: { $0.id == session.id }) else { return }
+        guard saved.analysisResult == nil || change != nil else { return }
+        guard !poses.isEmpty else { throw AnalysisError.noPoseData }
+        let choice = change ?? Selection(technique: saved.technique, stance: saved.fightStance)
+        let result = try await service.analyzeMovement(MovementRecording(
+            movementType: saved.movementType, technique: choice.technique, fightStance: choice.stance,
+            videoURL: saved.videoURL, duration: 0,
+            poseData: saved.isRecordedLive ? poses.olderRecordingForScoring : poses
+        ))
+        guard let latest = manager.sessions.first(where: { $0.id == saved.id }),
+              latest.technique == saved.technique, latest.fightStance == saved.fightStance,
+              latest.analysisResult?.timestamp == saved.analysisResult?.timestamp else { return }
+        manager.updateSession(Session(
+            id: latest.id, movementType: latest.movementType, technique: choice.technique,
+            fightStance: choice.stance, videoURL: latest.videoURL, timestamp: latest.timestamp,
+            analysisResult: result, poseData: latest.poseData, notes: latest.notes,
+            isRecordedLive: latest.isRecordedLive
+        ))
     }
 
     /// Reads the clip and saves its poses. A second call for the same clip waits for the first,
