@@ -90,6 +90,14 @@ struct PoseTrack {
                 after = middle
             }
         }
+        // At an observed frame (or the brief hold outside the track), draw that
+        // sample alone. Gap limits and the lower of two confidences are for
+        // interpolated frames, not a reason to discard a known observation.
+        if seconds <= times[before] {
+            after = before
+        } else if seconds >= times[after] {
+            before = after
+        }
         let span = times[after] - times[before]
         guard span <= Self.maxGap else { return nil }
         let fraction = span > 0 ? min(1, max(0, (seconds - times[before]) / span)) : 0
