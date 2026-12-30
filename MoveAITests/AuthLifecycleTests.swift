@@ -6,6 +6,7 @@
 //  the account-deletion data wipe.
 //
 
+import AuthenticationServices
 import Security
 import XCTest
 @testable import MoveAI
@@ -126,6 +127,44 @@ final class AuthLifecycleTests: XCTestCase {
         XCTAssertFalse(manager.isSignedIn)
         await manager.validateCredentialState()
         XCTAssertFalse(manager.isSignedIn)
+    }
+
+    func testCredentialCheckErrorPreservesSessionAndRememberedName() async throws {
+        try skipIfKeychainUnavailable()
+        var name = PersonNameComponents()
+        name.givenName = "Example"
+        let manager = AppleAuthManager()
+        manager.saveUserData(userIdentifier: "fixture-a", email: nil, fullName: name)
+
+        // Simulate the zero/default state alongside an error.
+        await manager.validateCredentialState { identifier, completion in
+            XCTAssertEqual(identifier, "fixture-a")
+            completion(.revoked, NSError(domain: "AuthFixture", code: 1))
+        }
+
+        XCTAssertTrue(manager.isSignedIn)
+        XCTAssertEqual(manager.currentUser?.displayName, "Example")
+        XCTAssertEqual(AppleAuthManager().currentUser?.displayName, "Example")
+        manager.signOut()
+        manager.saveUserData(userIdentifier: "fixture-a", email: nil, fullName: nil)
+        XCTAssertEqual(manager.currentUser?.displayName, "Example")
+    }
+
+    func testSuccessfulRevocationCheckStillSignsOutAndForgetsName() async throws {
+        try skipIfKeychainUnavailable()
+        var name = PersonNameComponents()
+        name.givenName = "Example"
+        let manager = AppleAuthManager()
+        manager.saveUserData(userIdentifier: "fixture-a", email: nil, fullName: name)
+
+        await manager.validateCredentialState { _, completion in
+            completion(.revoked, nil)
+        }
+
+        XCTAssertFalse(manager.isSignedIn)
+        XCTAssertNil(AppleAuthManager().currentUser)
+        manager.saveUserData(userIdentifier: "fixture-a", email: nil, fullName: nil)
+        XCTAssertEqual(manager.currentUser?.displayName, "User")
     }
 
     // MARK: - Account deletion wipe

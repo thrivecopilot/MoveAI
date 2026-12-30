@@ -55,18 +55,27 @@ class AppleAuthManager: ObservableObject {
     /// No-op when there is no stored credential (e.g. UI-test sessions that set
     /// the onboarding flag without a real sign-in).
     func validateCredentialState() async {
-        guard let identifier = currentUser?.identifier else {
-            return
+        await validateCredentialState { identifier, completion in
+            ASAuthorizationAppleIDProvider().getCredentialState(forUserID: identifier) { state, error in
+                completion(state, error)
+            }
         }
+    }
 
-        let provider = ASAuthorizationAppleIDProvider()
-        let state: ASAuthorizationAppleIDProvider.CredentialState = await withCheckedContinuation { continuation in
-            provider.getCredentialState(forUserID: identifier) { state, _ in
-                continuation.resume(returning: state)
+    // Inject the callback boundary so validation errors can be tested without Apple servers.
+    func validateCredentialState(
+        using getCredentialState: (String, @escaping (ASAuthorizationAppleIDProvider.CredentialState, Error?) -> Void) -> Void
+    ) async {
+        guard let identifier = currentUser?.identifier else { return }
+        let state: ASAuthorizationAppleIDProvider.CredentialState? = await withCheckedContinuation { continuation in
+            getCredentialState(identifier) { state, error in
+                // A failed check is not proof of revocation: the state may be a
+                // default value, so neither sign out nor erase the remembered name.
+                continuation.resume(returning: error == nil ? state : nil)
             }
         }
 
-        guard currentUser?.identifier == identifier else { return }
+        guard let state, currentUser?.identifier == identifier else { return }
         switch state {
         case .revoked, .notFound:
             credentialRevoked()
