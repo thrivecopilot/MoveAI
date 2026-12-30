@@ -274,7 +274,8 @@ struct VideoImportView: View {
                     fightStance: recording.fightStance,
                     videoURL: recording.videoURL,
                     timestamp: recording.timestamp,
-                    poseData: recording.poseData,
+                    // An empty list means the clip was read and has nobody in it.
+                    poseData: recording.poseData.map { $0.showNobody ? [] : $0 },
                     isRecordedLive: false
                 )
 

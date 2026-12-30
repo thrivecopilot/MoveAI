@@ -90,3 +90,8 @@ enum BodyJoint: String, CaseIterable, Codable {
         return rawValue.hasPrefix("right")
     }
 }
+
+extension Array where Element == PoseDetectionResult {
+    /// Not a single body point in any frame.
+    var showNobody: Bool { allSatisfy { $0.keypoints.isEmpty } }
+}

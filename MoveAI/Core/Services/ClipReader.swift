@@ -27,8 +27,11 @@ final class ClipReader: ObservableObject {
 
     /// A completed empty read is not the same as a missing/corrupt sidecar. Recover the
     /// latter from the video regardless of how it was captured or whether it was scored.
+    ///
+    /// Frames without a single body point were saved before a completed empty read was an empty
+    /// list, and may come from a read where body tracking failed. Those are read once more.
     func posesForReview(_ session: Session, in manager: SessionManager) async throws -> [PoseDetectionResult] {
-        if let stored = await manager.storedPoses(for: session) { return stored }
+        if let stored = await manager.storedPoses(for: session), stored.isEmpty || !stored.showNobody { return stored }
         try await readAndSave(session, in: manager)
         guard let saved = manager.sessions.first(where: { $0.id == session.id }),
               let poses = await manager.storedPoses(for: saved) else { throw CancellationError() }
@@ -77,7 +80,7 @@ final class ClipReader: ObservableObject {
             }
             // Notes may have changed meanwhile, so start from the saved copy.
             guard let saved = sessionManager.sessions.first(where: { $0.id == id }) else { return }
-            sessionManager.updateSession(saved.read(as: poses))
+            sessionManager.updateSession(saved.read(as: poses.showNobody ? [] : poses))
         }
         running[id] = task
         try await task.value

@@ -10,6 +10,8 @@ final class PoseExtractor {
     private let request: VNDetectHumanBodyPoseRequest
     private let fallbackRequest: VNDetectHumanBodyPoseRequest
     private var shouldUseFallbackRequest = false
+    /// Pictures Vision couldn't look at, which is not the same as finding nobody in them.
+    private(set) var failedPictures = 0
 
     private static let jointNames: [VNHumanBodyPoseObservation.JointName] = [
         .nose, .leftEye, .rightEye, .leftEar, .rightEar,
@@ -53,9 +55,12 @@ final class PoseExtractor {
         }
         // If the primary revision fails due model-loading/runtime issues, permanently
         // fall back to the default revision for this extractor instance.
-        guard !shouldUseFallbackRequest else { return [] }
-        shouldUseFallbackRequest = true
-        return people(fallbackRequest, with: handler) ?? []
+        if !shouldUseFallbackRequest {
+            shouldUseFallbackRequest = true
+            if let people = people(fallbackRequest, with: handler) { return people }
+        }
+        failedPictures += 1
+        return []
     }
 
     /// nil when the request failed.

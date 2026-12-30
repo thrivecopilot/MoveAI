@@ -387,6 +387,7 @@ public enum VideoProcessingError: LocalizedError {
     case videoNotReadable
     case noVideoTrack
     case noFramesExtracted
+    case bodyTrackingFailed
     case unsupportedFormat
     case processingFailed(String)
     
@@ -400,6 +401,8 @@ public enum VideoProcessingError: LocalizedError {
             return "Video file does not contain a video track"
         case .noFramesExtracted:
             return "No frames could be extracted from the video"
+        case .bodyTrackingFailed:
+            return "Body tracking didn't work this time. Your video is fine, so try again."
         case .unsupportedFormat:
             return "Video format is not supported. Please use MP4 or MOV format."
         case .processingFailed(let reason):
