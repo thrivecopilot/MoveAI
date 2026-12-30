@@ -156,6 +156,68 @@ final class ClipReaderTests: XCTestCase {
         }
     }
 
+    private func reviewRep(_ number: Int, from start: Double, to end: Double) -> SquatRep {
+        SquatRep(repNumber: number, startFrame: number * 4 - 3, endFrame: number * 4 - 1,
+                 startTime: start, endTime: end, isFullRep: true, bottomFrame: number * 4 - 2,
+                 bottomTime: (start + end) / 2, reachedDepth: true, returnedToStart: true)
+    }
+
+    func testRecoveredPosesAdvanceThroughSavedClockRepsWithoutRescoring() async throws {
+        let clock = 1_700_000_000.0
+        let reps = [reviewRep(1, from: clock + 1, to: clock + 3),
+                    reviewRep(2, from: clock + 5, to: clock + 7)]
+        let fault = FormFeedback(category: .posture, message: "Test fault", severity: .warning,
+                                 timestamp: 5, repNumber: 2)
+        let original = AnalysisResult(score: 80, feedback: [fault], reps: reps)
+        let session = Session(movementType: .squat,
+                              videoURL: FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).mov"),
+                              analysisResult: original, notes: "Test note", isRecordedLive: true)
+        manager.addSession(session)
+        added.append(session)
+
+        let reader = ClipReader { [poses] _, _ in
+            (0...10).map { PoseDetectionResult(keypoints: poses[0].keypoints, frameIndex: $0,
+                                               timestamp: Date(timeIntervalSince1970: Double($0))) }
+        }
+        let rebuilt = try await reader.posesForReview(session, in: manager)
+        try await reader.scoreForReview(session, poses: rebuilt, changingTo: nil, in: manager,
+            using: FakeAnalysis { _ in XCTFail("Opening a scored clip must not rescore it"); throw ReadFailure() })
+
+        let stored = try saved(session)
+        let result = try XCTUnwrap(stored.analysisResult)
+        XCTAssertEqual(stored.notes, "Test note")
+        XCTAssertEqual(result.score, 80)
+        let storedReps = try XCTUnwrap(result.reps)
+        XCTAssertEqual(storedReps.map(\.id), reps.map(\.id))
+        XCTAssertEqual(storedReps.map(\.startTime), reps.map(\.startTime))
+        let timeline = ReviewTimeline(result: result, firstPose: rebuilt.first?.timestamp, offset: 0)
+        XCTAssertEqual(timeline.reps.map(\.start), [0, 4])
+        XCTAssertEqual(timeline.reps.map(\.end), [2, 6])
+        XCTAssertEqual(timeline.rep(at: 3)?.number, 1, "The prior rep stays selected in a gap")
+        XCTAssertEqual(timeline.rep(at: 5)?.number, 2)
+        let moment = try XCTUnwrap(result.feedback.first)
+        XCTAssertEqual(timeline.time(of: moment), 5)
+        XCTAssertEqual(timeline.span(around: moment).start, 4)
+        XCTAssertEqual(timeline.span(around: moment).end, 6)
+    }
+
+    func testReviewClockFallbackIgnoresInvalidRangesAndKeepsRelativeTimes() {
+        let clock = 1_700_000_000.0
+        let result = AnalysisResult(score: 80, feedback: [],
+            reps: [reviewRep(3, from: 8, to: 7), reviewRep(2, from: clock + 5, to: clock + 7),
+                   reviewRep(1, from: clock + 1, to: clock + 3), reviewRep(4, from: clock + 8, to: .infinity)])
+        for pose: Date? in [nil, Date(timeIntervalSince1970: 2), Date(timeIntervalSince1970: .nan)] {
+            let timeline = ReviewTimeline(result: result, firstPose: pose, offset: 0.5)
+            XCTAssertEqual(timeline.reps.map(\.number), [1, 2])
+            XCTAssertEqual(timeline.reps.map(\.start), [0.5, 4.5])
+        }
+        let relative = AnalysisResult(score: 80, feedback: [],
+            reps: [reviewRep(1, from: 1, to: 3), reviewRep(2, from: 5, to: 7)])
+        let timeline = ReviewTimeline(result: relative, firstPose: Date(timeIntervalSince1970: 0), offset: 0.5)
+        XCTAssertEqual(timeline.reps.map(\.start), [1.5, 5.5])
+        XCTAssertEqual(timeline.reps.map(\.end), [3.5, 7.5])
+    }
+
     func testFailedReassessmentRetainsPriorSelectionAndScoreUntilSuccess() async throws {
         let (store, clip, url) = try restoredClip(corrupt: true)
         defer { try? FileManager.default.removeItem(at: url) }

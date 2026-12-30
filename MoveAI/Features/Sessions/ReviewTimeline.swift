@@ -14,15 +14,26 @@ struct ReviewTimeline {
 
     init(result: AnalysisResult?, firstPose: Date?, offset: Double) {
         self.offset = offset
-        let reps = result?.reps ?? []
-        // Rep times are clock times of the poses. Without poses, the first rep has to do as the start.
-        let isClockTime = (reps.first?.startTime ?? 0) > 1_000_000
-        let origin = isClockTime
-            ? firstPose?.timeIntervalSince1970 ?? reps.map(\.startTime).min() ?? 0
-            : 0
+        let reps = (result?.reps ?? []).filter {
+            $0.startTime.isFinite && $0.endTime.isFinite && $0.endTime > $0.startTime
+        }
+        let firstRep = reps.map(\.startTime).min() ?? 0
+        let clockThreshold = 1_000_000.0
+        let origin: Double
+        if firstRep > clockThreshold {
+            // Old live recordings used wall-clock dates. Recovery replaces poses with video
+            // seconds and loses that clock origin. Anchor the first rep to the supplied offset
+            // in that case: the original lead-in is unknown, but rep durations and gaps survive.
+            if let pose = firstPose?.timeIntervalSince1970, pose.isFinite, pose > clockThreshold {
+                origin = pose
+            } else {
+                origin = firstRep
+            }
+        } else {
+            origin = 0
+        }
         self.reps = reps
             .map { Rep(number: $0.repNumber, start: $0.startTime - origin + offset, end: $0.endTime - origin + offset) }
-            .filter { $0.end > $0.start }
             .sorted { $0.start < $1.start }
     }
 
