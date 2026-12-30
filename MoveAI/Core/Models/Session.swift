@@ -206,7 +206,7 @@ class SessionManager: ObservableObject {
         if lastStorageError == message { lastStorageError = nil }
     }
 
-    private let userDefaults = UserDefaults.standard
+    private let userDefaults: UserDefaults
     private let sessionsKey = "saved_sessions"
     private let migrationKey = "sessions_migrated_to_files"
 
@@ -237,7 +237,8 @@ class SessionManager: ObservableObject {
         return posesDirectory.appendingPathComponent("\(sessionId.uuidString).json")
     }
     
-    init() {
+    init(userDefaults: UserDefaults = .standard) {
+        self.userDefaults = userDefaults
         setupSessionsDirectory()
         migrateFromUserDefaultsIfNeeded()
         loadSessions()
@@ -259,6 +260,14 @@ class SessionManager: ObservableObject {
     
     func deleteSession(_ session: Session) {
         sessions.removeAll { $0.id == session.id }
+        // A legacy record waiting on a failed migration must not reappear after deletion.
+        if !userDefaults.bool(forKey: migrationKey),
+           let data = userDefaults.data(forKey: sessionsKey),
+           let pending = try? decodeLegacySessions(data),
+           pending.contains(where: { $0.id == session.id }) {
+            do { try storePendingMigration(pending.filter { $0.id != session.id }) }
+            catch { reportSaveFailure(session, error: error) }
+        }
         deleteSessionFile(session.id)
         deletePoseFile(session.id)
         // Reclaim the video unless another session still references the same file.
@@ -332,6 +341,9 @@ class SessionManager: ObservableObject {
     
     /// Remove every session, its owned video, and the index (account deletion).
     func deleteAllData() {
+        // Pending legacy records are user data too. Don't restore them on a later launch.
+        userDefaults.removeObject(forKey: sessionsKey)
+        userDefaults.set(true, forKey: migrationKey)
         HighlightExportFiles.shared.removeLeftovers()
         for session in sessions {
             deleteSessionFile(session.id)
@@ -406,23 +418,36 @@ class SessionManager: ObservableObject {
         return decoder
     }
 
-    private func saveSession(_ session: Session) {
+    @discardableResult
+    private func saveSession(_ session: Session, posesFirst: Bool = false) -> Bool {
         do {
-            let encoder = JSONEncoder()
-            encoder.dateEncodingStrategy = .iso8601
-            // Pose data goes to a sidecar so the session file stays small enough
-            // to load eagerly at launch; sidecars are hydrated on demand.
-            let data = try encoder.encode(sessionByReplacingPoseData(session, poseData: nil))
-            try data.write(to: sessionFileURL(for: session.id), options: [.atomic])
-            if let poseData = session.poseData {
-                let poseBytes = try Self.makePoseEncoder().encode(poseData)
-                try poseBytes.write(to: poseFileURL(for: session.id), options: [.atomic])
-                poseDataCache[session.id] = poseData
-            }
+            try writeSession(session, posesFirst: posesFirst)
+            return true
         } catch {
-            Log.storage.error("SessionManager: Failed to save session \(session.id): \(error.localizedDescription)")
-            lastStorageError = "Your session couldn't be saved (\(error.localizedDescription)). Free up storage and try again."
+            reportSaveFailure(session, error: error)
+            return false
         }
+    }
+
+    private func writeSession(_ session: Session, posesFirst: Bool = false) throws {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let data = try encoder.encode(sessionByReplacingPoseData(session, poseData: nil))
+        // A migration must copy the poses before replacing/removing their original source.
+        if posesFirst, let poses = session.poseData { try writePoses(poses, for: session.id) }
+        try data.write(to: sessionFileURL(for: session.id), options: [.atomic])
+        if !posesFirst, let poses = session.poseData { try writePoses(poses, for: session.id) }
+    }
+
+    private func writePoses(_ poses: [PoseDetectionResult], for id: UUID) throws {
+        let bytes = try Self.makePoseEncoder().encode(poses)
+        try bytes.write(to: poseFileURL(for: id), options: [.atomic])
+        poseDataCache[id] = poses
+    }
+
+    private func reportSaveFailure(_ session: Session, error: Error) {
+        Log.storage.error("SessionManager: Failed to save session \(session.id): \(error.localizedDescription)")
+        lastStorageError = "Your session couldn't be saved (\(error.localizedDescription)). Free up storage and try again."
     }
 
     private func loadSession(from fileURL: URL) -> Session? {
@@ -431,11 +456,11 @@ class SessionManager: ObservableObject {
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
             let session = try decoder.decode(Session.self, from: data)
-            if let poseData = session.poseData, !poseData.isEmpty {
-                // Legacy file with inline pose data: split it so future launches
-                // don't pay the multi-MB decode, and keep memory lean now.
-                saveSession(session)
-                return sessionByReplacingPoseData(session, poseData: nil)
+            if session.poseData != nil {
+                // Keep the inline source if the new sidecar cannot be written.
+                if saveSession(session, posesFirst: true) {
+                    return sessionByReplacingPoseData(session, poseData: nil)
+                }
             }
             return session
         } catch {
@@ -529,54 +554,79 @@ class SessionManager: ObservableObject {
     
     // MARK: - Migration
     
-    private func migrateFromUserDefaultsIfNeeded() {
-        // Check if migration has already been performed
-        if userDefaults.bool(forKey: migrationKey) {
-            return
-        }
-        
-        // Check if there's data in UserDefaults to migrate
-        guard let data = userDefaults.data(forKey: sessionsKey) else {
-            // No data to migrate, mark as migrated
-            userDefaults.set(true, forKey: migrationKey)
-            return
-        }
-        
+    private func decodeLegacySessions(_ data: Data) throws -> [Session] {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
         do {
-            let decoder = JSONDecoder()
-            // Try to decode with iso8601 first, fallback to default if needed
-            decoder.dateDecodingStrategy = .iso8601
-            var oldSessions: [Session]
-            do {
-                oldSessions = try decoder.decode([Session].self, from: data)
-            } catch {
-                // Fallback: try with default date decoding strategy (for old data format)
-                decoder.dateDecodingStrategy = .deferredToDate
-                oldSessions = try decoder.decode([Session].self, from: data)
-            }
-            
-            Log.storage.info("SessionManager: Migrating \(oldSessions.count) sessions from UserDefaults to file storage")
-            
-            // Save each session to file
-            for session in oldSessions {
-                saveSession(session)
-            }
-            
-            // Populate sessions array and update index
-            sessions = oldSessions
-            updateSessionsIndex()
-            
-            // Remove from UserDefaults
-            userDefaults.removeObject(forKey: sessionsKey)
-            
-            // Mark migration as complete
-            userDefaults.set(true, forKey: migrationKey)
-            
-            Log.storage.info("SessionManager: Migration completed successfully")
+            return try decoder.decode([Session].self, from: data)
         } catch {
-            Log.storage.error("SessionManager: Failed to migrate sessions from UserDefaults: \(error.localizedDescription)")
-            // Mark as migrated anyway to avoid retrying on every launch
-            userDefaults.set(true, forKey: migrationKey)
+            decoder.dateDecodingStrategy = .deferredToDate
+            return try decoder.decode([Session].self, from: data)
         }
+    }
+
+    private func storePendingMigration(_ pending: [Session]) throws {
+        if pending.isEmpty {
+            userDefaults.removeObject(forKey: sessionsKey)
+            userDefaults.set(true, forKey: migrationKey)
+        } else {
+            // Keep only entries that still need a durable copy. Default date coding
+            // preserves fractional pose timestamps; the legacy decoder supports it.
+            userDefaults.set(try JSONEncoder().encode(pending), forKey: sessionsKey)
+        }
+    }
+
+    private func migrateFromUserDefaultsIfNeeded() {
+        guard !userDefaults.bool(forKey: migrationKey) else { return }
+        guard let data = userDefaults.data(forKey: sessionsKey) else {
+            userDefaults.set(true, forKey: migrationKey)
+            return
+        }
+
+        do {
+            let oldSessions = try decodeLegacySessions(data)
+            var pending: [Session] = []
+            for old in oldSessions {
+                do {
+                    try migrateSession(old)
+                } catch {
+                    reportSaveFailure(old, error: error)
+                    pending.append(old)
+                }
+            }
+            try storePendingMigration(pending)
+        } catch {
+            // Leave the original source intact on a decode/encode failure.
+            Log.storage.error("SessionManager: Failed to migrate sessions from UserDefaults: \(error.localizedDescription)")
+            lastStorageError = "Your older sessions couldn't be restored. The original data is still saved."
+        }
+        // loadSessions() reconciles the index with the session files, including
+        // files written here. Never replace the index with the legacy list.
+    }
+
+    private func migrateSession(_ old: Session) throws {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let url = sessionFileURL(for: old.id)
+        if FileManager.default.fileExists(atPath: url.path) {
+            // If an existing copy is temporarily unreadable, don't replace it
+            // with stale data. Keep the legacy source and retry on a later launch.
+            let existing = try decoder.decode(Session.self, from: Data(contentsOf: url))
+            guard existing.id == old.id else { throw CocoaError(.fileReadCorruptFile) }
+            // A previous attempt or a newer edit may already have saved this id.
+            // The disk record wins. Only fill in a missing sidecar from the old
+            // source when its orientation matches; a newer readable sidecar wins too.
+            if existing.poseData == nil, existing.isRecordedLive == old.isRecordedLive,
+               let oldPoses = old.poseData {
+                let data = try? Data(contentsOf: poseFileURL(for: old.id))
+                let existingPoses = data.flatMap { try? Self.makePoseDecoder().decode([PoseDetectionResult].self, from: $0) }
+                if existingPoses == nil { try writePoses(oldPoses, for: old.id) }
+            }
+            return
+        }
+
+        // Copy poses first so a failed write cannot leave a new metadata record
+        // without the poses that were part of the legacy record.
+        try writeSession(old, posesFirst: true)
     }
 }

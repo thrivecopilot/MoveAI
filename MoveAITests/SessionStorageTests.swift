@@ -81,6 +81,170 @@ final class SessionStorageTests: XCTestCase {
         XCTAssertNotNil(manager.lastStorageError)
     }
 
+
+    // MARK: - Legacy defaults migration
+
+    private func migrationDefaults() throws -> (UserDefaults, String) {
+        let suite = "SessionMigrationTests.\(UUID().uuidString)"
+        return (try XCTUnwrap(UserDefaults(suiteName: suite)), suite)
+    }
+
+    func testMigrationRetriesOnlyFailedRecordsAndPreservesNewerEdits() throws {
+        let (defaults, suite) = try migrationDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let first = Session(movementType: .squat, videoURL: try makeVideoFile(named: "migration_first.mov"),
+                            notes: "original note")
+        let poses = (0..<3).map {
+            PoseDetectionResult(keypoints: [], frameIndex: $0, timestamp: Date(timeIntervalSince1970: Double($0) / 30))
+        }
+        let second = Session(movementType: .squat, videoURL: try makeVideoFile(named: "migration_second.mov"),
+                             analysisResult: AnalysisResult(score: 82, feedback: []), poseData: poses, notes: "second note")
+        defaults.set(try JSONEncoder().encode([first, second]), forKey: "saved_sessions")
+        let blocked = sessionsDirectory.appendingPathComponent("\(second.id.uuidString).json")
+        try FileManager.default.createDirectory(at: blocked, withIntermediateDirectories: true)
+
+        let partial = SessionManager(userDefaults: defaults)
+        XCTAssertFalse(defaults.bool(forKey: "sessions_migrated_to_files"))
+        XCTAssertNotNil(defaults.data(forKey: "saved_sessions"))
+        XCTAssertNotNil(partial.lastStorageError)
+        XCTAssertEqual(partial.sessions.map(\.id), [first.id])
+        partial.updateSession(Session(id: first.id, movementType: .squat, videoURL: first.videoURL,
+                                      timestamp: first.timestamp, notes: "newer note"))
+
+        try FileManager.default.removeItem(at: blocked)
+        let reloaded = SessionManager(userDefaults: defaults)
+        XCTAssertTrue(defaults.bool(forKey: "sessions_migrated_to_files"))
+        XCTAssertNil(defaults.data(forKey: "saved_sessions"))
+        XCTAssertEqual(Set(reloaded.sessions.map(\.id)), Set([first.id, second.id]))
+        XCTAssertEqual(reloaded.sessions.count, 2)
+        XCTAssertEqual(reloaded.sessions.first { $0.id == first.id }?.notes, "newer note")
+        let recovered = try XCTUnwrap(reloaded.sessions.first { $0.id == second.id })
+        XCTAssertEqual(recovered.notes, "second note")
+        XCTAssertEqual(recovered.score, 82)
+        let recoveredPoses = try XCTUnwrap(reloaded.hydratedSession(recovered).poseData)
+        XCTAssertEqual(recoveredPoses.count, 3)
+        XCTAssertEqual(recoveredPoses[2].timestamp.timeIntervalSince1970, 2.0 / 30, accuracy: 0.0001)
+        XCTAssertEqual(SessionManager(userDefaults: defaults).sessions.count, 2)
+    }
+
+    func testMigrationRetainsSourceWhenPoseSidecarWriteFails() throws {
+        let (defaults, suite) = try migrationDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let old = Session(movementType: .squat, videoURL: try makeVideoFile(named: "migration_poses.mov"),
+                          poseData: makePoseData(), notes: "old note")
+        defaults.set(try JSONEncoder().encode([old]), forKey: "saved_sessions")
+        let blocked = sessionsDirectory.appendingPathComponent("Poses/\(old.id.uuidString).json")
+        try FileManager.default.createDirectory(at: blocked, withIntermediateDirectories: true)
+        let partial = SessionManager(userDefaults: defaults)
+        XCTAssertFalse(defaults.bool(forKey: "sessions_migrated_to_files"))
+        XCTAssertNotNil(defaults.data(forKey: "saved_sessions"))
+        XCTAssertNotNil(partial.lastStorageError)
+        try FileManager.default.removeItem(at: blocked)
+
+        // Simulate a previously migrated record or an intervening edit with a newer sidecar.
+        partial.addSession(Session(id: old.id, movementType: .squat, videoURL: old.videoURL,
+                                   timestamp: old.timestamp, poseData: makePoseData(frames: 5), notes: "newer note"))
+        let reloaded = SessionManager(userDefaults: defaults)
+        let loaded = try XCTUnwrap(reloaded.sessions.first { $0.id == old.id })
+        XCTAssertEqual(reloaded.sessions.count, 1)
+        XCTAssertEqual(loaded.notes, "newer note")
+        XCTAssertEqual(reloaded.hydratedSession(loaded).poseData?.count, 5)
+        XCTAssertTrue(defaults.bool(forKey: "sessions_migrated_to_files"))
+        XCTAssertNil(defaults.data(forKey: "saved_sessions"))
+    }
+
+    func testDeleteAllClearsPendingLegacyMigration() throws {
+        let (defaults, suite) = try migrationDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let old = Session(movementType: .squat, videoURL: try makeVideoFile(named: "migration_pending.mov"))
+        defaults.set(try JSONEncoder().encode([old]), forKey: "saved_sessions")
+        let blocked = sessionsDirectory.appendingPathComponent("\(old.id.uuidString).json")
+        try FileManager.default.createDirectory(at: blocked, withIntermediateDirectories: true)
+        let manager = SessionManager(userDefaults: defaults)
+        XCTAssertNotNil(defaults.data(forKey: "saved_sessions"))
+        manager.deleteAllData()
+        XCTAssertNil(defaults.data(forKey: "saved_sessions"))
+        XCTAssertTrue(defaults.bool(forKey: "sessions_migrated_to_files"))
+        XCTAssertTrue(SessionManager(userDefaults: defaults).sessions.isEmpty)
+    }
+
+
+    func testMigrationRetriesFailedPoseWriteWithoutDiscardingLegacySource() throws {
+        let (defaults, suite) = try migrationDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let old = Session(movementType: .squat, videoURL: try makeVideoFile(named: "migration_retry.mov"),
+                          poseData: makePoseData(), notes: "retry note")
+        defaults.set(try JSONEncoder().encode([old]), forKey: "saved_sessions")
+        let blocked = sessionsDirectory.appendingPathComponent("Poses/\(old.id.uuidString).json")
+        try FileManager.default.createDirectory(at: blocked, withIntermediateDirectories: true)
+        let manager = SessionManager(userDefaults: defaults)
+        XCTAssertTrue(manager.sessions.isEmpty)
+        XCTAssertNotNil(defaults.data(forKey: "saved_sessions"))
+        try FileManager.default.removeItem(at: blocked)
+        let reloaded = SessionManager(userDefaults: defaults)
+        let loaded = try XCTUnwrap(reloaded.sessions.first { $0.id == old.id })
+        XCTAssertEqual(loaded.notes, "retry note")
+        XCTAssertEqual(reloaded.hydratedSession(loaded).poseData?.count, 3)
+        XCTAssertTrue(defaults.bool(forKey: "sessions_migrated_to_files"))
+    }
+
+    func testSuccessfulLegacyTransferDoesNotResurrectDeletedSessionOnRetry() throws {
+        let (defaults, suite) = try migrationDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let first = Session(movementType: .squat, videoURL: try makeVideoFile(named: "migration_delete.mov"))
+        let second = Session(movementType: .squat, videoURL: try makeVideoFile(named: "migration_later.mov"))
+        defaults.set(try JSONEncoder().encode([first, second]), forKey: "saved_sessions")
+        let blocked = sessionsDirectory.appendingPathComponent("\(second.id.uuidString).json")
+        try FileManager.default.createDirectory(at: blocked, withIntermediateDirectories: true)
+        let partial = SessionManager(userDefaults: defaults)
+        partial.deleteSession(first)
+        try FileManager.default.removeItem(at: blocked)
+        let reloaded = SessionManager(userDefaults: defaults)
+        XCTAssertEqual(reloaded.sessions.map(\.id), [second.id])
+        XCTAssertTrue(defaults.bool(forKey: "sessions_migrated_to_files"))
+    }
+
+    func testUnreadableLegacyPayloadIsNotMarkedMigrated() throws {
+        let (defaults, suite) = try migrationDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let original = Data("unreadable legacy data".utf8)
+        defaults.set(original, forKey: "saved_sessions")
+        let manager = SessionManager(userDefaults: defaults)
+        XCTAssertEqual(defaults.data(forKey: "saved_sessions"), original)
+        XCTAssertFalse(defaults.bool(forKey: "sessions_migrated_to_files"))
+        XCTAssertNotNil(manager.lastStorageError)
+    }
+
+
+    func testMigrationKeepsUnreadableExistingRecordAndRetriesAfterRepair() throws {
+        let (defaults, suite) = try migrationDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let old = Session(movementType: .squat, videoURL: try makeVideoFile(named: "migration_unreadable.mov"),
+                          poseData: makePoseData(), notes: "old note")
+        defaults.set(try JSONEncoder().encode([old]), forKey: "saved_sessions")
+        try FileManager.default.createDirectory(at: sessionsDirectory, withIntermediateDirectories: true)
+        let file = sessionsDirectory.appendingPathComponent("\(old.id.uuidString).json")
+        let unreadable = Data("temporarily unreadable".utf8)
+        try unreadable.write(to: file)
+
+        let partial = SessionManager(userDefaults: defaults)
+        XCTAssertNotNil(partial.lastStorageError)
+        XCTAssertEqual(try Data(contentsOf: file), unreadable)
+        XCTAssertNotNil(defaults.data(forKey: "saved_sessions"))
+        // Once the current file is readable again, preserve its updated notes and
+        // copy in the old pose data if no sidecar has been written.
+        let newer = Session(id: old.id, movementType: .squat, videoURL: old.videoURL,
+                            timestamp: old.timestamp, notes: "newer note")
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        try encoder.encode(newer).write(to: file)
+        let reloaded = SessionManager(userDefaults: defaults)
+        let recovered = try XCTUnwrap(reloaded.sessions.first { $0.id == old.id })
+        XCTAssertEqual(recovered.notes, "newer note")
+        XCTAssertEqual(reloaded.hydratedSession(recovered).poseData?.count, 3)
+        XCTAssertTrue(defaults.bool(forKey: "sessions_migrated_to_files"))
+    }
+
     // MARK: - Codable portability
 
     func testOwnedVideoEncodesFileNameNotAbsolutePath() throws {
