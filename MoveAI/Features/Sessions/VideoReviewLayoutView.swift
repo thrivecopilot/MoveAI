@@ -51,6 +51,7 @@ struct VideoReviewLayoutView: View {
     @State private var isAnalyzing = false
     @State private var failedChange: ClipReader.Selection?
     @State private var failedToReadPoses = false
+    @State private var hasConfirmedEmptyPoses = false
     @State private var analysisErrorMessage: String?
     @State private var showingTechniquePicker = false
 
@@ -424,6 +425,17 @@ struct VideoReviewLayoutView: View {
     }
 
     private var coachingContent: Coaching {
+        if isAnalyzing, failedChange != nil {
+            let retained = current.hasAnalysis ? " Your previous result is still saved." : ""
+            if let percent = clipReader.percent[session.id] {
+                return Coaching(headline: "Reassessing your form", detail: "\(percent)% done." + retained, isBusy: true)
+            }
+            return Coaching(headline: "Reassessing your form", detail: "This takes a few seconds." + retained, isBusy: true)
+        }
+        if hasConfirmedEmptyPoses {
+            let retained = current.hasAnalysis ? " Your previous result is still saved." : ""
+            return Coaching(headline: "No body in this clip", detail: "Film again with your whole body in frame." + retained)
+        }
         if let message = analysisErrorMessage {
             let action = !failedToReadPoses && session.movementType == .muayThai
                 ? CoachingAction(title: "Choose the strike", identifier: AccessibilityID.VideoReview.chooseTechnique) {
@@ -546,7 +558,7 @@ struct VideoReviewLayoutView: View {
             openFault: fault?.id,
             onWatch: watch,
             onSaveNotes: saveNotes,
-            onChangeTechnique: session.movementType == .muayThai && !isAnalyzing
+            onChangeTechnique: session.movementType == .muayThai && !isAnalyzing && !hasConfirmedEmptyPoses
                 ? { technique, stance in
                     showingDetails = false
                     applyTechniqueChange(technique: technique, stance: stance)
@@ -719,10 +731,18 @@ struct VideoReviewLayoutView: View {
         defer { isAnalyzing = false }
         analysisErrorMessage = nil
         failedToReadPoses = true
+        hasConfirmedEmptyPoses = false
         failedChange = change
         do {
             poses = try await clipReader.posesForReview(current, in: sessionManager)
             failedToReadPoses = false
+            hasConfirmedEmptyPoses = poses.isEmpty
+            // An empty completed read is saved by the reader. Retrying it or changing
+            // the strike cannot help; keep any existing score and advise filming again.
+            guard !hasConfirmedEmptyPoses else {
+                failedChange = nil
+                return
+            }
             try await clipReader.scoreForReview(current, poses: poses, changingTo: change,
                                                 in: sessionManager, using: analysisService)
             if change != nil { selectedFaultId = nil }
