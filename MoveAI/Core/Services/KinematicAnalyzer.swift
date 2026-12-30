@@ -58,9 +58,6 @@ struct KinematicAnalyzer {
         var frameIndices: [Int] = []
         
         for (localIndex, pose) in repPoses.enumerated() {
-            let globalIndex = rep.startFrame + localIndex
-            frameIndices.append(globalIndex)
-            
             // Extract keypoints
             let (leftHip, rightHip) = PoseAnalysisHelpers.extractBilateralKeypoints(
                 leftName: "leftHip",
@@ -116,6 +113,10 @@ struct KinematicAnalyzer {
                 continue  // Skip frame if essential keypoints missing
             }
             
+            // Record source indices only for retained observations, so every
+            // measurement and any resulting warning refers to the same frame.
+            frameIndices.append(rep.startFrame + localIndex)
+
             // Calculate torso angle (shoulder-hip line relative to vertical)
             let torsoAngle = PoseAnalysisHelpers.calculateVerticalAngle(
                 from: shoulder,
@@ -194,14 +195,18 @@ struct KinematicAnalyzer {
         let smoothedHipPositions = smoothPositions(hipPositions)
         let smoothedShoulderPositions = smoothPositions(shoulderPositions)
         
+        // Keep actual time gaps across dropped frames. Derive timestamps from
+        // the same source indices used for warning placement.
+        let timestamps = frameIndices.map { poses[$0].timestamp }
+
         // Compute velocities using central difference
         let hipVelocities = computeVelocities(
             positions: smoothedHipPositions,
-            timestamps: repPoses.map { $0.timestamp }
+            timestamps: timestamps
         )
         let shoulderVelocities = computeVelocities(
             positions: smoothedShoulderPositions,
-            timestamps: repPoses.map { $0.timestamp }
+            timestamps: timestamps
         )
         
         print("    ✓ Computed velocities: \(hipVelocities.count) hip, \(shoulderVelocities.count) shoulder")
