@@ -262,7 +262,8 @@ struct SquatAnalyzer {
                     repStartHeight: repStartHeight,
                     repBottomHeight: repBottomHeight
                 ) {
-                    leanReps.insert(rep.repNumber)
+                    let judgeLean = canSeeTorso(in: rep, poses: poseHistory)
+                    if judgeLean { leanReps.insert(rep.repNumber) }
                     print("  ✅ Observed kinematics computed: \(observedKinematics.torsoAngles.count) frames")
                     if let avgTorso = observedKinematics.torsoAngles.isEmpty ? nil : observedKinematics.torsoAngles.reduce(0, +) / Double(observedKinematics.torsoAngles.count),
                        let maxTorso = observedKinematics.torsoAngles.max(),
@@ -280,7 +281,9 @@ struct SquatAnalyzer {
                         confidence: Double(averageConfidence),
                         isSideView: cameraAngle == .side
                     )
-                    formDeviations.append(contentsOf: repDeviations)
+                    // A low-confidence shoulder can still produce an angle. Do not use
+                    // that angle to warn or penalize the rep for forward lean.
+                    formDeviations.append(contentsOf: repDeviations.filter { judgeLean || $0.type != .torsoBias })
                     
                     // Debug: Log deviations for this rep
                     if !repDeviations.isEmpty {
@@ -461,7 +464,7 @@ struct SquatAnalyzer {
             cameraAngle: cameraAngle,
             depthJudged: depthJudged,
             checks: formChecks(
-                feedback: feedback, reps: reps, poses: validPoses, cameraAngle: cameraAngle,
+                feedback: feedback, reps: reps, cameraAngle: cameraAngle,
                 depthReps: Set((depthMetricsWithReps.isEmpty ? depthMetrics : depthMetricsWithReps).compactMap(\.repNumber)),
                 depthJudged: depthJudged, kneesJudged: kneesJudged, leanReps: leanReps
             )
@@ -472,10 +475,22 @@ struct SquatAnalyzer {
     
     // MARK: - Checks
 
+    /// Use all sampled frames in the rep (not just those retained for analysis).
+    private static func canSeeTorso(in rep: SquatRep, poses: [PoseDetectionResult]) -> Bool {
+        let times = rep.startTime...max(rep.startTime, rep.endTime)
+        let frames = poses.filter { times.contains($0.timestamp.timeIntervalSince1970) }
+        let seen = frames.filter { pose in
+            ["left", "right"].contains { side in
+                ["Shoulder", "Hip"].allSatisfy { (PoseAnalysisHelpers.extractKeypoint(side + $0, from: pose)?.confidence ?? 0) >= 0.3 }
+            }
+        }
+        return !frames.isEmpty && Double(seen.count) >= 0.6 * Double(frames.count)
+    }
+
     /// Which checks this set passed, and which it could not show. A check passes when most
-    /// reps could be judged and none had the fault.
+    /// reps could be judged and none had the fault. A whole-set lean pass requires every rep.
     static func formChecks(
-        feedback: [FormFeedback], reps: [SquatRep], poses: [PoseDetectionResult], cameraAngle: CameraAngle,
+        feedback: [FormFeedback], reps: [SquatRep], cameraAngle: CameraAngle,
         depthReps: Set<Int>, depthJudged: Bool, kneesJudged: Set<Int>, leanReps: Set<Int>
     ) -> FormChecks {
         guard !reps.isEmpty else { return FormChecks() }
@@ -484,26 +499,18 @@ struct SquatAnalyzer {
         func most(_ judged: Int) -> Bool { Double(judged) >= 0.6 * Double(reps.count) }
 
         let seesDepth = !angleLimited && depthJudged && cameraAngle != .front
-        // The lean measurement also accepts joints that were barely seen, and a weight plate
-        // can hide the shoulder.
-        let clearLeanReps = reps.filter { rep in
-            guard leanReps.contains(rep.repNumber) else { return false }
-            let frames = poses.filter { (rep.startTime...max(rep.startTime, rep.endTime)).contains($0.timestamp.timeIntervalSince1970) }
-            let seen = frames.filter { pose in
-                ["left", "right"].contains { side in
-                    ["Shoulder", "Hip"].allSatisfy { (PoseAnalysisHelpers.extractKeypoint(side + $0, from: pose)?.confidence ?? 0) >= 0.3 }
-                }
-            }
-            return !frames.isEmpty && Double(seen.count) >= 0.6 * Double(frames.count)
-        }
+        let judgedLean = reps.filter { leanReps.contains($0.repNumber) }.count
 
         let judged: [(kind: MovementIssueKind, isJudged: Bool)] = [
             (.squatDepthTooShallow, seesDepth && most(depthReps.intersection(reps.map(\.repNumber)).count)),
             (.squatIncompleteROM, seesDepth),
             (.squatKneeValgus, most(kneesJudged.count)),
-            (.squatForwardLean, cameraAngle == .side && most(clearLeanReps.count)),
+            (.squatForwardLean, cameraAngle == .side && judgedLean == reps.count),
         ]
         var checks = FormChecks()
+        if cameraAngle == .side {
+            checks.leanCoverage = .init(judged: judgedLean, total: reps.count)
+        }
         for (kind, isJudged) in judged where !faults.contains(kind) {
             if isJudged { checks.passed.append(kind) } else { checks.notJudged.append(kind) }
         }

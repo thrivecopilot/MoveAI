@@ -75,6 +75,54 @@ final class SquatCameraNormalizationTests: XCTestCase {
         try assertSquats("front_squat_side", reps: 3, view: .side)
     }
 
+    func testOneHiddenShoulderRepDoesNotPassLeanForTheSet() throws {
+        let fixture = try load("front_squat_side")
+        let baseline = try SquatAnalyzer.analyzeFullSequence(fixture.poses, videoAspect: fixture.aspect).get()
+        XCTAssertEqual(baseline.checks?.leanCoverage, .init(judged: 3, total: 3))
+        let first = try XCTUnwrap(baseline.reps.first)
+        let masked = fixture.poses.map { pose in
+            guard (first.startTime...first.endTime).contains(pose.timestamp.timeIntervalSince1970) else { return pose }
+            return PoseDetectionResult(keypoints: pose.keypoints.filter { !$0.name.hasSuffix("Shoulder") },
+                                       frameIndex: pose.frameIndex, timestamp: pose.timestamp)
+        }
+        let result = try SquatAnalyzer.analyzeFullSequence(masked, videoAspect: fixture.aspect).get()
+        XCTAssertEqual(result.reps.count, 3)
+        XCTAssertEqual(result.cameraAngle, .side)
+        XCTAssertFalse(AnalysisResult.hasCriticalCaptureFailure(in: result.feedback))
+        let checks = try XCTUnwrap(result.checks)
+        XCTAssertFalse(checks.passed.contains(.squatForwardLean))
+        XCTAssertTrue(checks.notJudged.contains(.squatForwardLean))
+        XCTAssertEqual(checks.leanCoverage, .init(judged: 2, total: 3))
+        XCTAssertEqual(FormFault.leanCoverageNote(checks), "Lean couldn't be judged in 1 of 3 reps.")
+
+        // The tracker can return a position even when it barely sees the shoulder.
+        // Supply a misleading horizontal torso for the first rep, below the confidence gate.
+        let uncertain = fixture.poses.map { pose in
+            guard (first.startTime...first.endTime).contains(pose.timestamp.timeIntervalSince1970) else { return pose }
+            let joints = pose.keypoints.map { joint -> PoseKeypoint in
+                guard joint.name.hasSuffix("Shoulder"),
+                      let hip = pose.keypoints.first(where: { $0.name == joint.name.replacingOccurrences(of: "Shoulder", with: "Hip") }) else { return joint }
+                return PoseKeypoint(name: joint.name, position: CGPoint(x: hip.position.x + 0.4, y: hip.position.y),
+                                    confidence: 0.2, timestamp: pose.timestamp)
+            }
+            return PoseDetectionResult(keypoints: joints, frameIndex: pose.frameIndex, timestamp: pose.timestamp)
+        }
+        let noisy = try SquatAnalyzer.analyzeFullSequence(uncertain, videoAspect: fixture.aspect).get()
+        XCTAssertEqual(noisy.checks?.leanCoverage, .init(judged: 2, total: 3))
+        XCTAssertFalse(noisy.feedback.contains { $0.issueKind == .squatForwardLean && $0.repNumber == first.repNumber })
+
+        // A fault in another rep stays a fault; the count still describes the hidden rep.
+        let fault = FormFeedback(category: .posture, message: "", severity: .warning,
+                                timestamp: 0, repNumber: result.reps[1].repNumber, issueKind: .squatForwardLean)
+        let withFault = SquatAnalyzer.formChecks(
+            feedback: [fault], reps: result.reps, cameraAngle: .side, depthReps: [], depthJudged: true,
+            kneesJudged: [], leanReps: Set(result.reps.dropFirst().map(\.repNumber))
+        )
+        XCTAssertFalse(withFault.passed.contains(.squatForwardLean))
+        XCTAssertFalse(withFault.notJudged.contains(.squatForwardLean))
+        XCTAssertEqual(withFault.leanCoverage, checks.leanCoverage)
+    }
+
     func testFrontViewFindsThreeRepsAndIgnoresTheReRack() throws {
         try assertSquats("front_squat_front", reps: 3, view: .front)
     }
