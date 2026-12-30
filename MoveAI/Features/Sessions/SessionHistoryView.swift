@@ -211,22 +211,22 @@ struct SessionCard: View {
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    private var headline: String {
-        guard let result = session.analysisResult else { return "Not reviewed yet" }
-        if let fault = FormFault.all(in: result).first { return fault.lines.fault }
-        return FormFault.clipProblem(in: result)?.fault ?? "Looked good"
-    }
-
     var body: some View {
+        let message = FormFault.historyCardMessage(in: session.analysisResult)
         HStack(alignment: .center, spacing: 14) {
             ClipStillView(session: session, sessionManager: sessionManager, bodyHeight: 0.8, lineWidth: 1.8)
                 .frame(width: 78, height: 104)
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
 
             VStack(alignment: .leading, spacing: 4) {
-                Text(headline)
+                Text(message.headline)
                     .coachDisplay(24, relativeTo: .title2)
                     .foregroundColor(CoachTheme.Palette.ink)
+                if let skipped = message.skipped {
+                    Text(skipped)
+                        .font(.subheadline)
+                        .foregroundColor(CoachTheme.Palette.muted)
+                }
                 Text("\(session.displayName.replacingOccurrences(of: " - ", with: ", ")), \(date)")
                     .font(.subheadline)
                     .foregroundColor(CoachTheme.Palette.muted)

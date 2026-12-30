@@ -63,6 +63,15 @@ struct FormFault: Identifiable {
         return ("\(passed.count) \(passed.count == 1 ? "check" : "checks") passed", detail, skippedText)
     }
 
+    /// Compact words for History: keep the fault or filming advice, but never call an
+    /// unjudged check a pass. Train uses the same checksSummary for its last clip card.
+    static func historyCardMessage(in result: AnalysisResult?) -> (headline: String, skipped: String?) {
+        guard let result else { return ("Not reviewed yet", nil) }
+        if let fault = all(in: result).first { return (fault.lines.fault, nil) }
+        if let checks = checksSummary(in: result) { return (checks.headline, checks.skipped) }
+        return (clipProblem(in: result)?.fault ?? "Looked good", nil)
+    }
+
     static func wasTooFarAway(_ result: AnalysisResult) -> Bool {
         result.feedback.contains {
             $0.issueKind == .muayThaiCaptureQualityLimited && $0.severity == .critical
