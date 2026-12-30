@@ -4,10 +4,11 @@ import Foundation
 /// `SquatAnalyzer.generateFeedback` and the checks skipped in `MuayThaiIssueDetectors`: an issue missing from a clip that could not show it
 /// is unknown, not fixed.
 enum IssueCoverage {
-    /// Whether the score includes squat depth. Always true for other movements.
+    /// Whether the score includes squat depth. Readable non-squat clips have no depth requirement.
     /// Sessions saved before `cameraAngle` existed are assumed to be judged.
     static func judgesDepth(_ result: AnalysisResult, movement: MovementType) -> Bool {
-        canObserve(.squatDepthTooShallow, in: result, movement: movement)
+        guard movement == .squat else { return result.reliableScore != nil }
+        return canObserve(.squatDepthTooShallow, in: result, movement: movement)
     }
 
     static func canObserve(
@@ -16,11 +17,24 @@ enum IssueCoverage {
         movement: MovementType
     ) -> Bool {
         guard result.reliableScore != nil else { return false }
+        if movement == .muayThai, result.feedback.contains(where: {
+            MovementIssueResolver.resolve(for: $0) == kind
+                && ($0.severity == .warning || $0.severity == .critical)
+        }) {
+            // A fault actually seen counts, even if another strike could not be judged.
+            return true
+        }
         if result.checks?.notJudged.contains(kind) == true { return false }
         if [.muayThaiJabRearHandDropping, .muayThaiJabPoorRetraction].contains(kind),
            (result.analysisSummary?.uncheckedUnits ?? 0) > 0 {
             // These two are skipped on a jab that runs straight into a cross.
             return false
+        }
+        if movement == .muayThai {
+            // Only checks applicable to strikes in this clip appear in the detector's
+            // pass list. A missing kind (including legacy results without checks) is
+            // unknown, not a pass; neither a selected strike nor a mixed clip proves it.
+            return result.checks?.passed.contains(kind) == true
         }
         guard movement == .squat else { return true }
         if result.feedback.contains(where: { $0.issueKind == .squatCameraAngleLimited }) {

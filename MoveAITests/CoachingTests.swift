@@ -131,7 +131,8 @@ final class CoachingTests: XCTestCase {
                 movementType: .muayThai,
                 videoURL: URL(fileURLWithPath: "/dev/null"),
                 timestamp: Date(timeIntervalSince1970: 1_760_000_000 - daysAgo * 86_400),
-                analysisResult: AnalysisResult(score: 90, feedback: feedback, analysisSummary: summary))
+                analysisResult: AnalysisResult(score: 90, feedback: feedback, analysisSummary: summary,
+                                               checks: feedback.isEmpty ? FormChecks(passed: [.muayThaiJabPoorRetraction]) : nil))
         }
         let quick = jabs([], unchecked: 9, daysAgo: 0)
         let clean = jabs([], unchecked: 0, daysAgo: 1)
@@ -146,6 +147,87 @@ final class CoachingTests: XCTestCase {
         let slowAndQuick = jabs([item(kind, at: 1)], unchecked: 4, daysAgo: 0)
         XCTAssertEqual(
             IssueCoverage.observableSessions(for: kind, in: [slowAndQuick]).count, 1, "A fault that was seen always counts")
+    }
+
+    func testMuayThaiCoverageRequiresEvidenceForTheSameFault() {
+        let kind = MovementIssueKind.muayThaiJabRearHandDropping
+        func clip(_ technique: MuayThaiTechnique?, daysAgo: Double, checks: FormChecks?,
+                  feedback: [FormFeedback] = [], unchecked: Int = 0) -> Session {
+            Session(
+                movementType: .muayThai, technique: technique,
+                videoURL: URL(fileURLWithPath: "/dev/null"),
+                timestamp: Date(timeIntervalSince1970: 1_760_000_000 - daysAgo * 86_400),
+                analysisResult: AnalysisResult(score: 90, feedback: feedback,
+                    analysisSummary: AnalysisSummary(unitKind: .strike, totalUnits: 10, goodUnits: 10 - unchecked,
+                        unitsNeedingAttention: 0, warningEvents: feedback.count, uncheckedUnits: unchecked),
+                    detectedCombination: technique == nil ? [.jab, .cross] : nil,
+                    checks: checks))
+        }
+
+        let fault = clip(.jab, daysAgo: 6, checks: nil, feedback: [item(kind)])
+        let kick = clip(.roundhouseKick, daysAgo: 5, checks: FormChecks(notJudged: [.muayThaiRoundhouseNoSupportFootPivot]))
+        let legacyJab = clip(.jab, daysAgo: 4, checks: nil)
+        let mixed = clip(nil, daysAgo: 3, checks: FormChecks(passed: [.muayThaiCrossNoHipRotation]))
+        let empty = clip(nil, daysAgo: 2, checks: FormChecks())
+        let skipped = clip(nil, daysAgo: 1, checks: FormChecks(passed: [kind], notJudged: [kind]))
+        let unknown = [skipped, empty, mixed, legacyJab, kick]
+
+        for session in unknown {
+            XCTAssertFalse(IssueCoverage.canObserve(kind, in: session.analysisResult!, movement: .muayThai),
+                           "No applicable clean evidence in \(session.displayName)")
+        }
+        let history = unknown + [fault]
+        XCTAssertEqual(IssueCoverage.observableSessions(for: kind, in: history).map(\.id), [fault.id])
+        let rowBefore = ProgressStory.build(sessions: history, movement: .muayThai).faults.first { $0.kind == kind }
+        XCTAssertEqual(rowBefore?.status, .active)
+
+        // Actual warning/critical evidence counts even when other attempts were skipped.
+        let mixedFault = clip(nil, daysAgo: 0, checks: FormChecks(notJudged: [kind]),
+                              feedback: [item(kind, .critical)], unchecked: 4)
+        XCTAssertTrue(IssueCoverage.canObserve(kind, in: mixedFault.analysisResult!, movement: .muayThai))
+        XCTAssertEqual(IssueCoverage.observableSessions(for: kind, in: [mixedFault]).map(\.id), [mixedFault.id])
+        let unreadable = clip(nil, daysAgo: 0, checks: FormChecks(passed: [kind]),
+                              feedback: [item(kind), item(.muayThaiCaptureQualityLimited, .critical)])
+        XCTAssertFalse(IssueCoverage.canObserve(kind, in: unreadable.analysisResult!, movement: .muayThai))
+        XCTAssertTrue(IssueCoverage.observableSessions(for: kind, in: [unreadable]).isEmpty)
+
+        let clean = clip(.jab, daysAgo: 0, checks: FormChecks(passed: [kind]))
+        let assessedMixed = clip(nil, daysAgo: -1,
+                                checks: FormChecks(passed: [kind], notJudged: [.muayThaiCrossRearHeelNotPivoting]))
+        XCTAssertTrue(IssueCoverage.canObserve(kind, in: assessedMixed.analysisResult!, movement: .muayThai))
+        let rowAfter = ProgressStory.build(sessions: [clean] + history, movement: .muayThai).faults.first { $0.kind == kind }
+        XCTAssertEqual(rowAfter?.status, .fixed(cleanSessions: 1))
+        let rowAfterMixed = ProgressStory.build(sessions: [assessedMixed, clean] + history, movement: .muayThai).faults.first { $0.kind == kind }
+        XCTAssertEqual(rowAfterMixed?.status, .fixed(cleanSessions: 2))
+    }
+
+    func testMuayThaiCoverageStillAllowsPersonalBestButNotFalseResolution() throws {
+        let kind = MovementIssueKind.muayThaiJabRearHandDropping
+        func clip(_ technique: MuayThaiTechnique, daysAgo: Double, score: Double,
+                  feedback: [FormFeedback] = [], checks: FormChecks? = nil) -> Session {
+            Session(movementType: .muayThai, technique: technique, videoURL: URL(fileURLWithPath: "/dev/null"),
+                    timestamp: Date(timeIntervalSince1970: 1_760_000_000 - daysAgo * 86_400),
+                    analysisResult: AnalysisResult(score: score, feedback: feedback, checks: checks))
+        }
+
+        let prior = clip(.jab, daysAgo: 4, score: 70, feedback: [item(kind)])
+        let second = clip(.jab, daysAgo: 3, score: 75, feedback: [item(kind)])
+        let kick = clip(.roundhouseKick, daysAgo: 2, score: 99, checks: FormChecks(notJudged: [.muayThaiRoundhouseNoHipTurnover]))
+        let legacy = clip(.jab, daysAgo: 1, score: 91)
+        let history = [legacy, kick, second, prior]
+        let comparison = try XCTUnwrap(AthleteMemoryEngine.compareSession(kick, against: [kick, second, prior]))
+        XCTAssertTrue(comparison.isNewPersonalBest, "Muay Thai scoring remains separate from squat depth coverage")
+        XCTAssertFalse(comparison.resolvedIssues.contains(kind))
+        let legacyComparison = try XCTUnwrap(AthleteMemoryEngine.compareSession(legacy, against: history))
+        XCTAssertFalse(legacyComparison.resolvedIssues.contains(kind))
+        let cue = AthleteMemoryEngine.evaluateCueEffectiveness(from: history, movement: .muayThai)
+        XCTAssertNotEqual(cue.status, .working, "Unassessed clips must not count as proof a cue works")
+        let trend = TrendsInsightsEngine.buildSnapshot(sessions: history, movement: .muayThai)
+        XCTAssertNotEqual(trend.troubleAreas.first(where: { $0.issueKind == kind })?.direction, .improving)
+
+        let clean = clip(.jab, daysAgo: 0, score: 100, checks: FormChecks(passed: [kind]))
+        let assessed = try XCTUnwrap(AthleteMemoryEngine.compareSession(clean, against: [clean] + history))
+        XCTAssertEqual(assessed.resolvedIssues, [kind])
     }
 
     // MARK: - Timeline
