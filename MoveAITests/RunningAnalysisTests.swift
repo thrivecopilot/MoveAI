@@ -81,14 +81,42 @@ final class RunningAnalysisTests: XCTestCase {
         }
     }
 
+    func testCadenceIgnoresUntrackedFeetRatherThanCallingTheRunnerSlow() throws {
+        for hidden in [0..<45, 105..<150, 45..<90] {
+            let result = try analyzeRunner(aspect: 1, lean: 5, hideAnkles: { hidden.contains($0) })
+            XCTAssertFalse(result.feedback.contains { $0.issueKind == .runningLowCadence })
+            XCTAssertTrue(result.checks?.passed.contains(.runningLowCadence) == true)
+        }
+        // The fallback reader may omit failed frames entirely instead of returning empty points.
+        let missing = try analyzeRunner(aspect: 1, lean: 5, omitFrame: { (45..<90).contains($0) })
+        XCTAssertTrue(missing.checks?.passed.contains(.runningLowCadence) == true)
+    }
+
+    func testCadenceDoesNotInferStepsBetweenSeparatedObservations() throws {
+        // Each visible burst is too short to contain two crossings; opposite ankle
+        // positions on either side of a gap are not evidence of a measured step.
+        let result = try analyzeRunner(aspect: 1, lean: 5, hideAnkles: { $0 % 15 >= 8 })
+        XCTAssertTrue(result.checks?.notJudged.contains(.runningLowCadence) == true)
+        XCTAssertFalse(result.feedback.contains { $0.issueKind == .runningLowCadence })
+    }
+
+    func testSlowCadenceStillWarnsWithAndWithoutMissingFeet() throws {
+        for hidden in [0..<0, 0..<45, 50..<80] {
+            let result = try analyzeRunner(aspect: 1, lean: 5, cadence: 120, hideAnkles: { hidden.contains($0) })
+            let cadence = try XCTUnwrap(result.feedback.first { $0.issueKind == .runningLowCadence }?.metrics?.first?.value)
+            XCTAssertEqual(cadence, hidden.isEmpty ? 9 * 60 / (149.0 / 30) : 120, accuracy: 4)
+        }
+    }
+
     /// Five seconds of one made-up runner, side on, placed in a picture of the given width / height.
     private func analyzeRunner(
-        aspect: Double, lean: Double, rightSwing: Double = 0.12, travel: Double = 0
+        aspect: Double, lean: Double, rightSwing: Double = 0.12, travel: Double = 0,
+        cadence: Double = 176, hideAnkles: (Int) -> Bool = { _ in false }, omitFrame: (Int) -> Bool = { _ in false }
     ) throws -> AnalysisResult {
-        let poses = (0..<150).map { frame -> PoseDetectionResult in
+        let poses = (0..<150).filter { !omitFrame($0) }.map { frame -> PoseDetectionResult in
             let t = Double(frame) / 30
             let timestamp = Date(timeIntervalSince1970: t)
-            let phase = 2 * Double.pi * (176.0 / 120) * t
+            let phase = 2 * Double.pi * (cadence / 120) * t
             let hipX = aspect / 2 + travel * (t / 5 - 0.5)
             let bounce = 0.004 * sin(2 * phase)
             let shoulderX = 0.2 * sin(lean * .pi / 180)
@@ -104,7 +132,7 @@ final class RunningAnalysisTests: XCTestCase {
                     at(.leftHip, -0.01, 0.5 + bounce), at(.rightHip, 0.01, 0.5 + bounce),
                     at(.leftKnee, 0.4 * left, 0.36 + bounce), at(.rightKnee, 0.4 * right, 0.36 + bounce),
                     at(.leftAnkle, left, 0.22), at(.rightAnkle, right, 0.22),
-                ],
+                ].filter { !hideAnkles(frame) || ($0.name != BodyJoint.leftAnkle.rawValue && $0.name != BodyJoint.rightAnkle.rawValue) },
                 frameIndex: frame,
                 timestamp: timestamp
             )

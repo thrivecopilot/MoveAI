@@ -174,7 +174,7 @@ class PoseBasedAnalysisService: AnalysisServiceProtocol {
             return AnalysisResult(score: score, feedback: feedback, analysisSummary: summary)
         }
 
-        let cadence = estimateCadenceSpm(validFrames)
+        let cadence = estimateCadenceSpm(poseData)
         if let cadence, cadence < 158 {
             feedback.append(
                 FormFeedback(
@@ -304,37 +304,65 @@ class PoseBasedAnalysisService: AnalysisServiceProtocol {
     }
 
     private func estimateCadenceSpm(_ poses: [PoseDetectionResult]) -> Double? {
-        var deltas: [Double] = []
+        // Keep the existing estimator for uninterrupted footage. At a tracking gap,
+        // steps in the hidden interval are unknown: never count a sign change across it.
+        var spans: [[(sign: Int, time: TimeInterval)]] = []
+        var span: [(sign: Int, time: TimeInterval)] = []
+        var previousIndex: Int?
         for pose in poses {
-            guard
-                let left = keypoint(.leftAnkle, in: pose),
-                let right = keypoint(.rightAnkle, in: pose)
-            else { continue }
-            deltas.append(Double(left.position.x - right.position.x))
+            let time = pose.timestamp.timeIntervalSince1970
+            guard let left = keypoint(.leftAnkle, in: pose),
+                  let right = keypoint(.rightAnkle, in: pose),
+                  time.isFinite, left.position.x.isFinite, right.position.x.isFinite else {
+                if !span.isEmpty { spans.append(span); span = [] }
+                previousIndex = nil
+                continue
+            }
+            if let previousIndex, let last = span.last,
+               pose.frameIndex <= 0 || pose.frameIndex - 1 != previousIndex || time <= last.time {
+                spans.append(span)
+                span = []
+            }
+            span.append((left.position.x >= right.position.x ? 1 : -1, time))
+            previousIndex = pose.frameIndex
         }
+        if !span.isEmpty { spans.append(span) }
 
-        guard deltas.count >= 8 else { return nil }
-
-        var signChanges = 0
-        var lastSign = deltas.first.map { $0 >= 0 ? 1 : -1 } ?? 1
-        var framesSinceChange = 0
-
-        for delta in deltas.dropFirst() {
-            let sign = delta >= 0 ? 1 : -1
-            framesSinceChange += 1
-            if sign != lastSign && framesSinceChange >= 4 {
-                signChanges += 1
-                lastSign = sign
-                framesSinceChange = 0
+        var steps = 0
+        var observedTime: TimeInterval = 0
+        for samples in spans where samples.count >= 8 {
+            var lastSign = samples[0].sign
+            var framesSinceChange = 0
+            var changes: [TimeInterval] = []
+            var crossingTime: TimeInterval?
+            for sample in samples.dropFirst() {
+                framesSinceChange += 1
+                if sample.sign == lastSign {
+                    crossingTime = nil
+                } else if crossingTime == nil {
+                    crossingTime = sample.time
+                }
+                if let crossing = crossingTime, framesSinceChange >= 4 {
+                    // The first crossing in a truncated span may need a few more
+                    // samples for confirmation. Time the crossing, not its confirmation.
+                    changes.append(crossing)
+                    crossingTime = nil
+                    lastSign = sample.sign
+                    framesSinceChange = 0
+                }
+            }
+            if samples.count == poses.count {
+                let duration = max(0.5, samples[samples.count - 1].time - samples[0].time)
+                return changes.isEmpty ? nil : Double(changes.count) * 60 / duration
+            }
+            // Count only complete step intervals inside each observed span. Fragment
+            // edges need not coincide with a footfall; a single crossing has no period.
+            if changes.count >= 2, let first = changes.first, let last = changes.last {
+                steps += changes.count - 1
+                observedTime += last - first
             }
         }
-
-        guard signChanges > 0 else { return nil }
-
-        let start = poses.first?.timestamp.timeIntervalSince1970 ?? 0
-        let end = poses.last?.timestamp.timeIntervalSince1970 ?? start
-        let duration = max(0.5, end - start)
-        return (Double(signChanges) * 60.0) / duration
+        return observedTime > 0 ? Double(steps) * 60 / observedTime : nil
     }
 
     private func averageTorsoLeanDegrees(_ poses: [PoseDetectionResult]) -> Double? {
