@@ -2,9 +2,11 @@
 AnalysisSummaryBuilderTests.swift
 AppleAccountStoreTests.swift
 AthleteMemoryEngineTests.swift
+ClipReaderTests.swift
 CoachingTests.swift
 FormFeedbackCodableTests.swift
 HighlightExportFilesTests.swift
+KinematicAnalyzerTests.swift
 MuayThaiAnalyzerTests.swift
 MuayThaiLabeledVideoRegressionTests.swift
 MuayThaiModelCompatibilityTests.swift
