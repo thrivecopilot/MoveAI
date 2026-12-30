@@ -360,6 +360,22 @@ final class SessionStorageTests: XCTestCase {
         XCTAssertFalse(SessionManager(userDefaults: defaults).sessions.contains { $0.id == session.id })
     }
 
+    /// Old session data that can't be read stays on the phone for good, so it must not block deleting.
+    func testUnreadableOldSessionDataDoesNotBlockDeleting() throws {
+        let (defaults, suite) = try migrationDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let unreadable = Data("not a session list".utf8)
+        defaults.set(unreadable, forKey: "saved_sessions")
+        let manager = SessionManager(userDefaults: defaults)
+        let video = try makeVideoFile(named: "imported_\(UUID().uuidString).mov")
+        let session = makeSession(videoURL: video)
+        manager.addSession(session)
+        XCTAssertTrue(manager.deleteSession(session))
+        XCTAssertFalse(manager.sessions.contains { $0.id == session.id })
+        XCTAssertFalse(FileManager.default.fileExists(atPath: video.path))
+        XCTAssertEqual(defaults.data(forKey: "saved_sessions"), unreadable, "Keep the old data as it is")
+    }
+
     func testDeletingClipWithNoRecordStillReclaimsItsVideo() throws {
         let manager = SessionManager()
         let video = try makeVideoFile(named: "imported_\(UUID().uuidString).mov")

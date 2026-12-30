@@ -569,8 +569,9 @@ class SessionManager: ObservableObject {
 
     private func pendingLegacyRemoval(of id: UUID) throws -> (() -> Void)? {
         guard !userDefaults.bool(forKey: migrationKey),
-              let source = userDefaults.data(forKey: sessionsKey) else { return nil }
-        let pending = try decodeLegacySessions(source)
+              let source = userDefaults.data(forKey: sessionsKey),
+              // Data that can't be read can't bring this clip back, so it must not block deleting.
+              let pending = try? decodeLegacySessions(source) else { return nil }
         let remaining = pending.filter { $0.id != id }
         guard remaining.count != pending.count else { return nil }
         let data = try encodePendingMigration(remaining)
