@@ -112,6 +112,7 @@ struct VideoReviewLayoutView: View {
         .animation(CoachTheme.Motion.quick, value: isExportingHighlight)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AccessibilityID.VideoReview.root)
+        .storageErrorNotice(sessionManager, isVisible: !showingDetails && !showingTechniquePicker && sharePayload == nil)
         .sheet(isPresented: $showingDetails, onDismiss: detailsDismissed) { details }
         .background { otherSheets }
         .onAppear {
@@ -152,6 +153,7 @@ struct VideoReviewLayoutView: View {
                     showingTechniquePicker = false
                     applyTechniqueChange(technique: technique, stance: stance)
                 }
+                .storageErrorNotice(sessionManager)
             }
             .sheet(item: $sharePayload) { payload in
                 ActivityShareSheet(payload: payload)
@@ -545,6 +547,7 @@ struct VideoReviewLayoutView: View {
     private var details: some View {
         ReviewDetailsView(
             session: current,
+            sessionManager: sessionManager,
             faults: faults,
             comparison: AthleteMemoryEngine.compareSession(current, against: sessionManager.sessions),
             opensNotes: opensNotes,

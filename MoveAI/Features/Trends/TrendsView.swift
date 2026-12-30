@@ -43,9 +43,11 @@ struct TrendsView: View {
             .coachScreenContainer()
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier(AccessibilityID.Trends.root)
+            .storageErrorNotice(sessionManager, isVisible: openedFault == nil)
         }
         .sheet(item: $openedFault) { row in
             FaultDetailSheet(kind: row.kind, lines: row.lines, movement: movement)
+                .storageErrorNotice(sessionManager)
         }
         .onAppear(perform: pickMovement)
     }

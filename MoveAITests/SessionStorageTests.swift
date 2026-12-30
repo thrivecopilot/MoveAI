@@ -58,6 +58,29 @@ final class SessionStorageTests: XCTestCase {
         return try decoder.decode(Session.self, from: Data(json.utf8))
     }
 
+    func testFailedSaveRemainsVisibleUntilAcknowledged() throws {
+        let manager = SessionManager()
+        let session = makeSession(videoURL: try makeVideoFile(named: "storage_error.mov"))
+        let blocked = sessionsDirectory.appendingPathComponent("\(session.id.uuidString).json", isDirectory: true)
+        // The target is a directory rather than a file. Atomic session writes must fail.
+        try FileManager.default.createDirectory(at: blocked, withIntermediateDirectories: false)
+        manager.addSession(session)
+        let message = try XCTUnwrap(manager.lastStorageError)
+        XCTAssertTrue(message.contains("couldn't be saved"))
+
+        // Success elsewhere must not conceal the previously unreported failure.
+        manager.addSession(makeSession(videoURL: try makeVideoFile(named: "storage_success.mov")))
+        XCTAssertEqual(manager.lastStorageError, message)
+        manager.acknowledgeStorageError("old failure")
+        XCTAssertEqual(manager.lastStorageError, message)
+        manager.acknowledgeStorageError(message)
+        XCTAssertNil(manager.lastStorageError)
+
+        // A subsequent failed write creates a fresh notice.
+        manager.updateSession(session)
+        XCTAssertNotNil(manager.lastStorageError)
+    }
+
     // MARK: - Codable portability
 
     func testOwnedVideoEncodesFileNameNotAbsolutePath() throws {

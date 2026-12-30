@@ -89,40 +89,44 @@ struct MovementMasteryHomeView: View {
             .coachScreenContainer()
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier(AccessibilityID.Home.root)
+            .storageErrorNotice(sessionManager, isVisible: activeSheet == nil && !showingSessionDetail)
         }
         .sheet(item: $activeSheet, onDismiss: handleSheetDismiss) { sheet in
-            switch sheet {
-            case .camera(let movement):
-                CameraCaptureView(
-                    movementType: movement,
-                    technique: movement == .muayThai ? activeMuayThaiTechnique : nil,
-                    fightStance: movement == .muayThai ? activeMuayThaiStance : nil,
-                    cameraService: cameraService,
-                    sessionManager: sessionManager,
-                    onRecordingComplete: { _ in },
-                    onSessionCreated: { session in
-                        pendingSession = session
+            Group {
+                switch sheet {
+                case .camera(let movement):
+                    CameraCaptureView(
+                        movementType: movement,
+                        technique: movement == .muayThai ? activeMuayThaiTechnique : nil,
+                        fightStance: movement == .muayThai ? activeMuayThaiStance : nil,
+                        cameraService: cameraService,
+                        sessionManager: sessionManager,
+                        onRecordingComplete: { _ in },
+                        onSessionCreated: { session in
+                            pendingSession = session
+                            activeSheet = nil
+                        }
+                    )
+                case .videoImport(let movement):
+                    VideoImportView(
+                        movementType: movement,
+                        technique: movement == .muayThai ? activeMuayThaiTechnique : nil,
+                        fightStance: movement == .muayThai ? activeMuayThaiStance : nil,
+                        sessionManager: sessionManager,
+                        onVideoProcessed: { _ in },
+                        onSessionCreated: { session in
+                            pendingSession = session
+                            activeSheet = nil
+                        }
+                    )
+                case .muayThaiTechnique:
+                    MuayThaiTechniqueSelectionView { _, _ in
+                        muayThaiMemory = MuayThaiSelectionMemory.load()
                         activeSheet = nil
                     }
-                )
-            case .videoImport(let movement):
-                VideoImportView(
-                    movementType: movement,
-                    technique: movement == .muayThai ? activeMuayThaiTechnique : nil,
-                    fightStance: movement == .muayThai ? activeMuayThaiStance : nil,
-                    sessionManager: sessionManager,
-                    onVideoProcessed: { _ in },
-                    onSessionCreated: { session in
-                        pendingSession = session
-                        activeSheet = nil
-                    }
-                )
-            case .muayThaiTechnique:
-                MuayThaiTechniqueSelectionView { _, _ in
-                    muayThaiMemory = MuayThaiSelectionMemory.load()
-                    activeSheet = nil
                 }
             }
+            .storageErrorNotice(sessionManager)
         }
         .onAppear {
             muayThaiMemory = MuayThaiSelectionMemory.load()

@@ -198,8 +198,13 @@ struct SessionMetadata: Codable {
 class SessionManager: ObservableObject {
     @Published var sessions: [Session] = []
     /// User-visible description of the most recent storage failure. Saves and
-    /// deletes previously failed silently; the sessions UI presents this.
+    /// deletes previously failed silently; the active screen presents this until acknowledged.
     @Published var lastStorageError: String?
+
+    func acknowledgeStorageError(_ message: String) {
+        // A stale dismiss action must not clear a newer failure.
+        if lastStorageError == message { lastStorageError = nil }
+    }
 
     private let userDefaults = UserDefaults.standard
     private let sessionsKey = "saved_sessions"

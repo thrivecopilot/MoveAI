@@ -57,6 +57,7 @@ struct ProfileView: View {
             .coachScreenContainer()
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier(AccessibilityID.Profile.root)
+            .storageErrorNotice(sessionManager, isVisible: !showingEditProfile)
         }
         .sheet(isPresented: $showingEditProfile) {
             PersonalInfoStepView(
@@ -68,6 +69,7 @@ struct ProfileView: View {
                 }
             )
             .coachScreenContainer()
+            .storageErrorNotice(sessionManager)
         }
     }
 

@@ -4,6 +4,7 @@ import SwiftUI
 /// One section is open at a time.
 struct ReviewDetailsView: View {
     let session: Session
+    let sessionManager: SessionManager
     let faults: [FormFault]
     let comparison: SessionComparisonInsight?
     /// Plays the moment in slow motion.
@@ -28,6 +29,7 @@ struct ReviewDetailsView: View {
 
     init(
         session: Session,
+        sessionManager: SessionManager,
         faults: [FormFault],
         comparison: SessionComparisonInsight?,
         opensNotes: Bool = false,
@@ -37,6 +39,7 @@ struct ReviewDetailsView: View {
         onChangeTechnique: ((MuayThaiTechnique?, FightStance?) -> Void)?
     ) {
         self.session = session
+        self.sessionManager = sessionManager
         self.faults = faults
         self.comparison = comparison
         self.onWatch = onWatch
@@ -85,6 +88,7 @@ struct ReviewDetailsView: View {
         .sheet(item: $explainedFault) { fault in
             if let kind = fault.kind {
                 FaultDetailSheet(kind: kind, lines: fault.lines, movement: session.movementType)
+                    .storageErrorNotice(sessionManager)
             }
         }
         .sheet(isPresented: $showingTechniquePicker) {
@@ -92,9 +96,11 @@ struct ReviewDetailsView: View {
                 showingTechniquePicker = false
                 onChangeTechnique?(technique, stance)
             }
+            .storageErrorNotice(sessionManager)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AccessibilityID.ReviewDetails.root)
+        .storageErrorNotice(sessionManager, isVisible: explainedFault == nil && !showingTechniquePicker)
     }
 
     // MARK: - Summary
@@ -388,6 +394,7 @@ struct ReviewDetailsView: View {
     let session = PreviewData.sessionWithAnalysis()
     ReviewDetailsView(
         session: session,
+        sessionManager: SessionManager(),
         faults: FormFault.all(in: session.analysisResult!),
         comparison: nil,
         onWatch: { _, _ in },

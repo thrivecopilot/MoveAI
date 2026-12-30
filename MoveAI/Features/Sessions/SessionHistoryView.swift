@@ -64,17 +64,7 @@ struct SessionHistoryView: View {
         .coachScreenContainer()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AccessibilityID.SessionHistory.root)
-        .alert(
-            "Storage problem",
-            isPresented: Binding(
-                get: { sessionManager.lastStorageError != nil },
-                set: { if !$0 { sessionManager.lastStorageError = nil } }
-            )
-        ) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(sessionManager.lastStorageError ?? "")
-        }
+        .storageErrorNotice(sessionManager)
         .confirmationDialog(
             "Delete this clip?",
             isPresented: Binding(
