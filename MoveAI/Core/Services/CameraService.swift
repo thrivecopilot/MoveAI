@@ -15,7 +15,8 @@ class CameraService: NSObject, ObservableObject {
     @Published private var recordingState: CameraRecordingState = .idle
     var isRecording: Bool { recordingState.isRecording }
     var isFinishingRecording: Bool { recordingState.isFinishing }
-    var canStartRecording: Bool { recordingState.canStart }
+    var canSwitchCamera: Bool { recordingState.canStart }
+    var canStartRecording: Bool { recordingState.canStart && videoInput != nil && videoOutput != nil }
     var completedRecording: CameraRecordingState.Completion? { recordingState.completion }
     @Published var recordingDuration: TimeInterval = 0
     @Published var hasPermission = false {
@@ -30,12 +31,12 @@ class CameraService: NSObject, ObservableObject {
     @Published var errorMessage: String?
     
     private let captureSession = AVCaptureSession()
-    private var videoOutput: AVCaptureMovieFileOutput?
+    @Published private var videoOutput: AVCaptureMovieFileOutput?
     private var videoDataOutput: AVCaptureVideoDataOutput?
     private var recordingTimer: Timer?
     private var recordingStartTime: Date?
     @Published var currentCameraPosition: AVCaptureDevice.Position = .back
-    private var videoInput: AVCaptureDeviceInput?
+    @Published private var videoInput: AVCaptureDeviceInput?
     
     override init() {
         super.init()
@@ -150,7 +151,7 @@ class CameraService: NSObject, ObservableObject {
     // MARK: - Recording Control
     
     func startRecording(for movementType: MovementType) {
-        guard recordingState.canStart, hasPermission, let videoOutput = videoOutput else {
+        guard canStartRecording, hasPermission, let videoOutput = videoOutput else {
             errorMessage = "Camera not ready for recording"
             return
         }
@@ -335,27 +336,28 @@ extension CameraService: AVCaptureVideoDataOutputSampleBufferDelegate {
     
     // MARK: - Camera Flip
     
-    func flipCamera() {
-        guard hasPermission else { return }
-        
-        // Toggle camera position
-        currentCameraPosition = currentCameraPosition == .back ? .front : .back
-        
-        // Remove current video input
-        if let videoInput = videoInput {
-            captureSession.removeInput(videoInput)
+    /// Nil on success (or if recording); otherwise a message for the camera screen.
+    func flipCamera() -> String? {
+        guard hasPermission, canSwitchCamera else { return nil }
+        let target: AVCaptureDevice.Position = currentCameraPosition == .back ? .front : .back
+        let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: target)
+        let candidate = device.flatMap { try? AVCaptureDeviceInput(device: $0) }
+        let result = CameraInputSwitch.replace(
+            previous: videoInput, candidate: candidate,
+            begin: { captureSession.beginConfiguration() }, commit: { captureSession.commitConfiguration() },
+            remove: { captureSession.removeInput($0) }, canAdd: { captureSession.canAddInput($0) },
+            add: { captureSession.addInput($0) }
+        )
+        switch result {
+        case .switched:
+            videoInput = candidate
+            currentCameraPosition = target
+            return nil
+        case .keptPrevious:
+            return "The other camera is unavailable. You can keep filming with this camera."
+        case .noInput:
+            videoInput = nil
+            return "No camera is connected. Try switching again or reopen the camera."
         }
-        
-        // Add new video input with flipped camera
-        guard let videoDevice = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: currentCameraPosition),
-              let newVideoInput = try? AVCaptureDeviceInput(device: videoDevice),
-              captureSession.canAddInput(newVideoInput) else {
-            Log.video.error("CameraService: Failed to flip camera")
-            return
-        }
-        
-        self.videoInput = newVideoInput
-        captureSession.addInput(newVideoInput)
-        Log.video.debug("✅ CameraService: Camera flipped to \(self.currentCameraPosition == .back ? "back" : "front")")
     }
 }

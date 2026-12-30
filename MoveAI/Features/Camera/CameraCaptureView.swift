@@ -20,6 +20,7 @@ struct CameraCaptureView: View {
 
     @State private var previewLayer: AVCaptureVideoPreviewLayer?
     @State private var showingRecordingError = false
+    @State private var switchError: String?
     @Environment(\.dismiss) private var dismiss
 
     init(
@@ -99,6 +100,13 @@ struct CameraCaptureView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text("The video could not be saved. Check that your phone has free space, then film it again.")
+        }
+        .alert("Couldn't switch cameras", isPresented: Binding(
+            get: { switchError != nil }, set: { if !$0 { switchError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(switchError ?? "")
         }
         .onDisappear {
             cameraService.cancelRecording()
@@ -189,8 +197,8 @@ struct CameraCaptureView: View {
 
             Button(action: flipCamera) { roundIcon("arrow.triangle.2.circlepath.camera") }
                 .accessibilityLabel("Switch camera")
-                .opacity(cameraService.hasPermission && cameraService.canStartRecording ? 1 : 0)
-                .disabled(!cameraService.hasPermission || !cameraService.canStartRecording)
+                .opacity(cameraService.hasPermission && cameraService.canSwitchCamera ? 1 : 0)
+                .disabled(!cameraService.hasPermission || !cameraService.canSwitchCamera)
         }
         .buttonStyle(.plain)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
@@ -347,7 +355,7 @@ struct CameraCaptureView: View {
 
     private func flipCamera() {
         CoachHaptics.selection()
-        cameraService.flipCamera()
+        switchError = cameraService.flipCamera()
     }
 
     private func formatDuration(_ duration: TimeInterval) -> String {
