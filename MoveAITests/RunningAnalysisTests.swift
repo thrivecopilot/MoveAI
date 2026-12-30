@@ -155,18 +155,52 @@ final class RunningAnalysisTests: XCTestCase {
         }
     }
 
+    func testSwappedAnkleLabelsDoNotAddSteps() throws {
+        // Body tracking sometimes names the left foot right and the other way round, for a few frames.
+        for (cadence, isSlow) in [(176.0, false), (140.0, true)] {
+            for seed in 1...20 {
+                var random = SeededRandom(state: UInt64(seed))
+                var swapped = false
+                let swaps = (0..<150).map { _ -> Bool in
+                    if Double.random(in: 0..<1, using: &random) < 0.15 { swapped.toggle() }
+                    return swapped
+                }
+                let noise = (0..<600).map { _ in Double.random(in: -0.006...0.006, using: &random) }
+                let result = try analyzeRunner(aspect: 1, lean: 5, cadence: cadence, swapAnkles: { swaps[$0] },
+                                               footLift: 0.06, noise: { noise[$0] })
+                let label = "\(cadence) steps, seed \(seed)"
+                XCTAssertFalse(result.checks?.notJudged.contains(.runningLowCadence) == true, label)
+                let warning = result.feedback.first { $0.issueKind == .runningLowCadence }
+                XCTAssertEqual(warning != nil, isSlow, label)
+                if let value = warning?.metrics?.first?.value { XCTAssertEqual(value, cadence, accuracy: 4, label) }
+            }
+        }
+    }
+
+    func testCadenceIsNotJudgedFromBehind() throws {
+        // The feet stay side by side and only go up and down.
+        for seed in 1...10 {
+            var random = SeededRandom(state: UInt64(seed))
+            let noise = (0..<600).map { _ in Double.random(in: -0.01...0.01, using: &random) }
+            let result = try analyzeRunner(aspect: 1, lean: 5, footLift: 0.06, fromBehind: true, noise: { noise[$0] })
+            XCTAssertTrue(result.checks?.notJudged.contains(.runningLowCadence) == true)
+        }
+    }
+
     func testSlowCadenceStillWarnsWithAndWithoutMissingFeet() throws {
         for hidden in [0..<0, 0..<45, 50..<80] {
             let result = try analyzeRunner(aspect: 1, lean: 5, cadence: 120, hideAnkles: { hidden.contains($0) })
             let cadence = try XCTUnwrap(result.feedback.first { $0.issueKind == .runningLowCadence }?.metrics?.first?.value)
-            XCTAssertEqual(cadence, hidden.isEmpty ? 9 * 60 / (149.0 / 30) : 120, accuracy: 4)
+            XCTAssertEqual(cadence, 120, accuracy: 2)
         }
     }
 
     /// Five seconds of one made-up runner, side on, placed in a picture of the given width / height.
     private func analyzeRunner(
         aspect: Double, lean: Double, rightSwing: Double = 0.12, travel: Double = 0,
-        cadence: Double = 176, hideAnkles: (Int) -> Bool = { _ in false }, omitFrame: (Int) -> Bool = { _ in false }
+        cadence: Double = 176, hideAnkles: (Int) -> Bool = { _ in false }, omitFrame: (Int) -> Bool = { _ in false },
+        swapAnkles: (Int) -> Bool = { _ in false }, footLift: Double = 0, fromBehind: Bool = false,
+        noise: (Int) -> Double = { _ in 0 }
     ) throws -> AnalysisResult {
         let poses = (0..<150).filter { !omitFrame($0) }.map { frame -> PoseDetectionResult in
             let t = Double(frame) / 30
@@ -178,6 +212,13 @@ final class RunningAnalysisTests: XCTestCase {
             let shoulderY = 0.5 + 0.2 * cos(lean * .pi / 180) + bounce
             let left = 0.12 * sin(phase)
             let right = -rightSwing * sin(phase)
+            // The foot swinging forward is off the ground, the other one is on it.
+            let lift = footLift * cos(phase)
+            var feet = [
+                (x: (fromBehind ? -0.02 : left) + noise(4 * frame), y: 0.22 + max(0, lift) + noise(4 * frame + 1)),
+                (x: (fromBehind ? 0.02 : right) + noise(4 * frame + 2), y: 0.22 + max(0, -lift) + noise(4 * frame + 3)),
+            ]
+            if swapAnkles(frame) { feet.swapAt(0, 1) }
             func at(_ joint: BodyJoint, _ x: Double, _ y: Double) -> PoseKeypoint {
                 kp(joint, x: (hipX + x) / aspect, y: y, timestamp: timestamp)
             }
@@ -186,7 +227,7 @@ final class RunningAnalysisTests: XCTestCase {
                     at(.leftShoulder, shoulderX - 0.01, shoulderY), at(.rightShoulder, shoulderX + 0.01, shoulderY),
                     at(.leftHip, -0.01, 0.5 + bounce), at(.rightHip, 0.01, 0.5 + bounce),
                     at(.leftKnee, 0.4 * left, 0.36 + bounce), at(.rightKnee, 0.4 * right, 0.36 + bounce),
-                    at(.leftAnkle, left, 0.22), at(.rightAnkle, right, 0.22),
+                    at(.leftAnkle, feet[0].x, feet[0].y), at(.rightAnkle, feet[1].x, feet[1].y),
                 ].filter { !hideAnkles(frame) || ($0.name != BodyJoint.leftAnkle.rawValue && $0.name != BodyJoint.rightAnkle.rawValue) },
                 frameIndex: frame,
                 timestamp: timestamp
@@ -196,6 +237,17 @@ final class RunningAnalysisTests: XCTestCase {
             movementType: .running, videoURL: URL(fileURLWithPath: "/tmp/runner.mov"), duration: 5, poseData: poses
         )
         return try PoseBasedAnalysisService().analyzeRunning(recording: recording, poseData: poses, videoAspect: aspect)
+    }
+
+    private struct SeededRandom: RandomNumberGenerator {
+        var state: UInt64
+        mutating func next() -> UInt64 {
+            state &+= 0x9E37_79B9_7F4A_7C15
+            var z = state
+            z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+            return z ^ (z >> 31)
+        }
     }
 
     private func makeRunningPoses(frameCount: Int) -> [PoseDetectionResult] {
