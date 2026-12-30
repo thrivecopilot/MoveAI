@@ -139,6 +139,22 @@ final class RunningAnalysisTests: XCTestCase {
         XCTAssertFalse(result.feedback.contains { $0.issueKind == .runningLowCadence })
     }
 
+    func testCadenceIsMeasuredWhenAFootIsHiddenAsTheLegsCross() throws {
+        // Side on, one leg covers the other for a moment in every step.
+        for (cadence, isSlow) in [(176.0, false), (120.0, true)] {
+            for missing in 1...3 {
+                let result = try analyzeRunner(aspect: 1, lean: 5, cadence: cadence, hideAnkles: { frame in
+                    let steps = cadence / 60 * Double(frame) / 30
+                    let framesFromCrossing = abs(steps - steps.rounded()) * 30 * 60 / cadence
+                    return framesFromCrossing < Double(missing) / 2
+                })
+                let label = "\(cadence) steps, \(missing) frames hidden"
+                XCTAssertFalse(result.checks?.notJudged.contains(.runningLowCadence) == true, label)
+                XCTAssertEqual(result.feedback.contains { $0.issueKind == .runningLowCadence }, isSlow, label)
+            }
+        }
+    }
+
     func testSlowCadenceStillWarnsWithAndWithoutMissingFeet() throws {
         for hidden in [0..<0, 0..<45, 50..<80] {
             let result = try analyzeRunner(aspect: 1, lean: 5, cadence: 120, hideAnkles: { hidden.contains($0) })

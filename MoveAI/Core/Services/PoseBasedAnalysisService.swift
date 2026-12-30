@@ -305,8 +305,10 @@ class PoseBasedAnalysisService: AnalysisServiceProtocol {
     }
 
     private func estimateCadenceSpm(_ poses: [PoseDetectionResult]) -> Double? {
-        // Keep the existing estimator for uninterrupted footage. At a tracking gap,
-        // steps in the hidden interval are unknown: never count a sign change across it.
+        // Keep the existing estimator for uninterrupted footage. Steps in a long tracking gap
+        // are unknown: never count a sign change across it. One leg hides the other for a
+        // moment in every step, and a gap that short can't hide more than one crossing.
+        let longestBridgedGap: TimeInterval = 0.15
         var spans: [[(sign: Int, time: TimeInterval)]] = []
         var span: [(sign: Int, time: TimeInterval)] = []
         var previousIndex: Int?
@@ -315,14 +317,15 @@ class PoseBasedAnalysisService: AnalysisServiceProtocol {
             guard let left = keypoint(.leftAnkle, in: pose),
                   let right = keypoint(.rightAnkle, in: pose),
                   time.isFinite, left.position.x.isFinite, right.position.x.isFinite else {
-                if !span.isEmpty { spans.append(span); span = [] }
                 previousIndex = nil
                 continue
             }
-            if let previousIndex, let last = span.last,
-               pose.frameIndex <= 0 || pose.frameIndex - 1 != previousIndex || time <= last.time {
-                spans.append(span)
-                span = []
+            if let last = span.last {
+                let isNextFrame = previousIndex.map { pose.frameIndex > 0 && pose.frameIndex - 1 == $0 } ?? false
+                if time <= last.time || (!isNextFrame && time - last.time > longestBridgedGap) {
+                    spans.append(span)
+                    span = []
+                }
             }
             span.append((left.position.x >= right.position.x ? 1 : -1, time))
             previousIndex = pose.frameIndex
