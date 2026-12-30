@@ -18,22 +18,8 @@ struct SessionShareCardView: View {
     private let carbonSurface = Color(white: 0.11)
     private let elevatedSurface = Color(white: 0.11)
 
-    private var summary: AnalysisSummary? {
-        analysisResult.reliableScore == nil ? nil : AnalysisSummaryBuilder.buildLegacy(from: analysisResult)
-    }
-
-    private var unitPluralLabel: String {
-        guard let summary else { return "REPS" }
-        switch summary.unitKind {
-        case .rep: return summary.totalUnits == 1 ? "REP" : "REPS"
-        case .strike: return summary.totalUnits == 1 ? "STRIKE" : "STRIKES"
-        case .attempt: return summary.totalUnits == 1 ? "SEGMENT" : "SEGMENTS"
-        }
-    }
-
-    private var telemetryPillText: String? { ShareWording.count(summary) }
-
     var body: some View {
+        let count = ShareWording.count(in: analysisResult)
         ZStack {
             // Flat black, like the video screen
             obsidianCanvas
@@ -71,11 +57,11 @@ struct SessionShareCardView: View {
                             .tracking(1.6)
                             .foregroundColor(CoachTheme.Palette.accent)
 
-                        if let telemetryPillText {
+                        if let count {
                             Text("·")
                                 .font(.system(size: 11, weight: .bold))
                                 .foregroundColor(.white.opacity(0.35))
-                            Text(telemetryPillText)
+                            Text(count.text)
                                 .font(.system(size: 10.5, weight: .heavy))
                                 .tracking(1.1)
                                 .foregroundColor(CoachTheme.Palette.energy)
@@ -110,17 +96,19 @@ struct SessionShareCardView: View {
                                     .clipShape(Capsule())
                             }
 
-                            if let summary, summary.totalUnits > 0 {
+                            if let count {
                                 HStack(spacing: 16) {
-                                    statColumn(value: "\(summary.totalUnits)", label: unitPluralLabel)
-                                    Rectangle()
-                                        .fill(Color.white.opacity(0.10))
-                                        .frame(width: 1, height: 28)
-                                    statColumn(
-                                        value: "\(summary.goodUnits)",
-                                        label: "CLEAN",
-                                        accent: CoachTheme.Palette.success
-                                    )
+                                    statColumn(value: "\(count.total)", label: count.unitLabel)
+                                    if let clean = count.clean {
+                                        Rectangle()
+                                            .fill(Color.white.opacity(0.10))
+                                            .frame(width: 1, height: 28)
+                                        statColumn(
+                                            value: "\(clean)",
+                                            label: "CLEAN",
+                                            accent: CoachTheme.Palette.success
+                                        )
+                                    }
                                 }
                             } else {
                                 statColumn(

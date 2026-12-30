@@ -152,7 +152,8 @@ final class ShareVideoExporterTests: XCTestCase {
         let session = Session(
             movementType: .squat,
             videoURL: URL(fileURLWithPath: "/tmp/nonexistent.mp4"),
-            analysisResult: AnalysisResult(score: 88.2, feedback: [], analysisSummary: summary)
+            analysisResult: AnalysisResult(score: 88.2, feedback: [], analysisSummary: summary,
+                                           checks: FormChecks(passed: [.squatDepthTooShallow]))
         )
 
         let hud = ShareVideoExporter.hudBadgeMetadata(for: session)
@@ -187,13 +188,21 @@ final class ShareVideoExporterTests: XCTestCase {
         let session = Session(
             movementType: .running,
             videoURL: URL(fileURLWithPath: "/tmp/nonexistent.mp4"),
-            analysisResult: AnalysisResult(score: 86, feedback: [])
+            analysisResult: AnalysisResult(score: 86, feedback: [], checks: FormChecks(passed: [.runningLowCadence]))
         )
 
         let hud = ShareVideoExporter.hudBadgeMetadata(for: session)
         XCTAssertEqual(hud.movementTitle, "RUNNING")
         XCTAssertEqual(hud.scoreText, "86")
         XCTAssertEqual(hud.summaryText, "ELITE FORM")
+    }
+
+    func testHUDWithScoreButNoCountOrCheckListUsesNeutralFallback() {
+        let session = Session(movementType: .running, videoURL: URL(fileURLWithPath: "/tmp/test.mov"),
+                              analysisResult: AnalysisResult(score: 86, feedback: []))
+        let hud = ShareVideoExporter.hudBadgeMetadata(for: session)
+        XCTAssertEqual(hud.scoreText, "86")
+        XCTAssertEqual(hud.summaryText, "FORM CLIP")
     }
 
     func testHUDBadgeMetadataWithoutAnalysisResult() {

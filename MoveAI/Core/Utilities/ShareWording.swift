@@ -30,27 +30,54 @@ enum ShareWording {
 
     /// A score can be reliable for what was measured without supporting an overall grade.
     static func scoreCardGrade(in result: AnalysisResult) -> String? {
-        guard let score = result.reliableScore, let checks = result.checks else { return nil }
-        let judged = Set(checks.passed).union(FormFault.all(in: result).compactMap(\.kind))
-        let skipped = Set(checks.notJudged).subtracting(judged)
-        guard !judged.isEmpty, judged.count >= skipped.count else { return nil }
+        guard let score = result.reliableScore, hasJudgedCoverage(in: result) else { return nil }
         return grade(score)
     }
 
-    static func grade(_ score: Double) -> String {
+    private static func hasJudgedCoverage(in result: AnalysisResult) -> Bool {
+        guard let checks = result.checks else { return false }
+        let judged = Set(checks.passed).union(FormFault.all(in: result).compactMap(\.kind))
+        let skipped = Set(checks.notJudged).subtracting(judged)
+        return !judged.isEmpty && judged.count >= skipped.count
+    }
+
+    private static func grade(_ score: Double) -> String {
         if score >= 85 { return "ELITE FORM" }
         if score >= 75 { return "SOLID FORM" }
         if score >= 60 { return "BUILDING" }
         return "FOCUS AREA"
     }
 
-    /// "3/4 GOOD", or nil when nothing was counted.
-    static func count(_ summary: AnalysisSummary?) -> String? {
-        guard let summary, summary.totalUnits > 0 else { return nil }
+    struct UnitCount {
+        let total: Int
+        let unitLabel: String
+        let clean: Int?
+        let text: String
+    }
+
+    /// Share the measured total even when there is too little evidence to call any unit clean.
+    static func count(in result: AnalysisResult) -> UnitCount? {
+        guard result.reliableScore != nil, let summary = AnalysisSummaryBuilder.buildLegacy(from: result),
+              summary.totalUnits > 0 else { return nil }
+        let total = summary.totalUnits
+        let unitLabel: String
         switch summary.unitKind {
-        case .rep: return "\(summary.goodUnits)/\(summary.totalUnits) GOOD"
-        case .strike: return "\(summary.totalUnits) \(summary.totalUnits == 1 ? "STRIKE" : "STRIKES")"
-        case .attempt: return "\(summary.goodUnits)/\(summary.totalUnits) CLEAN"
+        case .rep: unitLabel = total == 1 ? "REP" : "REPS"
+        case .strike: unitLabel = total == 1 ? "STRIKE" : "STRIKES"
+        case .attempt: unitLabel = total == 1 ? "SEGMENT" : "SEGMENTS"
         }
+        let clean: Int? = hasJudgedCoverage(in: result) ? summary.goodUnits : nil
+        let text: String
+        if let clean, summary.unitKind != .strike {
+            text = "\(clean)/\(total) " + (summary.unitKind == .rep ? "GOOD" : "CLEAN")
+        } else {
+            text = "\(total) \(unitLabel)"
+        }
+        return UnitCount(total: total, unitLabel: unitLabel, clean: clean, text: text)
+    }
+
+    /// A scored highlight with neither a count nor a supported grade keeps a neutral label.
+    static func highlightSummary(in result: AnalysisResult) -> String {
+        count(in: result)?.text ?? scoreCardGrade(in: result) ?? "FORM CLIP"
     }
 }

@@ -124,8 +124,7 @@ enum ShareVideoExporter {
             )
         }
         let roundedScore = Int(score.rounded())
-        let summaryText = ShareWording.count(AnalysisSummaryBuilder.buildLegacy(from: result))
-            ?? ShareWording.grade(score)
+        let summaryText = ShareWording.highlightSummary(in: result)
 
         return ShareVideoHUDMetadata(
             eyebrow: "MOVEAI",
