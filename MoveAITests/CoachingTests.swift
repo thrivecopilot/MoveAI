@@ -104,6 +104,72 @@ final class CoachingTests: XCTestCase {
         XCTAssertEqual(FormFault.historyCardMessage(in: nil).headline, "Not reviewed yet")
     }
 
+    func testShareScoreCardReportsSkippedChecksInsteadOfClean() {
+        let cases: [(FormChecks, String, String)] = [
+            (FormChecks(passed: [.squatKneeValgus], notJudged: [.squatDepthTooShallow, .squatIncompleteROM, .squatForwardLean]),
+             "1 check passed", "3 checks couldn't be judged."),
+            (FormChecks(notJudged: [.squatKneeValgus]), "No faults seen", "1 check couldn't be judged."),
+            (FormChecks(passed: [.squatDepthTooShallow], notJudged: [.squatForwardLean],
+                        leanCoverage: .init(judged: 2, total: 3)),
+             "1 check passed", "1 check couldn't be judged. Lean couldn't be judged in 1 of 3 reps.")
+        ]
+        for (checks, expectedHeadline, expectedDetail) in cases {
+            let result = AnalysisResult(score: 100, feedback: [], checks: checks)
+            guard case let .limited(headline, detail) = ShareWording.scoreCardTakeaway(in: result) else {
+                XCTFail("Skipped checks must not produce the clean share-card takeaway")
+                continue
+            }
+            XCTAssertEqual(headline, expectedHeadline)
+            XCTAssertEqual(detail, expectedDetail)
+        }
+    }
+
+    func testShareScoreCardPreservesFaultsAndFullyAssessedCleanResults() {
+        let checks = FormChecks(passed: [.squatDepthTooShallow], notJudged: [.squatKneeValgus])
+        let fault = AnalysisResult(score: 80, feedback: [item(.squatForwardLean)], checks: checks)
+        guard case let .faults(faults) = ShareWording.scoreCardTakeaway(in: fault) else {
+            XCTFail("An actual fault still comes first")
+            return
+        }
+        XCTAssertEqual(faults.map(\.kind), [.squatForwardLean])
+
+        let complete = AnalysisResult(score: 100, feedback: [],
+                                      checks: FormChecks(passed: [.squatDepthTooShallow, .squatForwardLean]))
+        guard case .clean = ShareWording.scoreCardTakeaway(in: complete) else {
+            XCTFail("A fully assessed clean result should retain its clean takeaway")
+            return
+        }
+    }
+
+    func testShareScoreCardDoesNotTreatUnknownCoverageOrCameraWarningAsClean() {
+        for checks in [nil, FormChecks()] as [FormChecks?] {
+            let legacy = AnalysisResult(score: 100, feedback: [], checks: checks)
+            guard case let .limited(headline, detail) = ShareWording.scoreCardTakeaway(in: legacy) else {
+                XCTFail("Unknown coverage must not be presented as clean")
+                continue
+            }
+            XCTAssertEqual(headline, "No faults seen")
+            XCTAssertEqual(detail, "Check coverage not recorded.")
+        }
+
+        let warning = AnalysisResult(score: 80, feedback: [item(.squatCameraAngleLimited)],
+                                     checks: FormChecks(passed: [.squatKneeValgus]))
+        guard case let .limited(headline, _) = ShareWording.scoreCardTakeaway(in: warning) else {
+            XCTFail("Camera warning should not render a clean takeaway")
+            return
+        }
+        XCTAssertEqual(headline, CoachLines.lines(for: .squatCameraAngleLimited)?.fault)
+
+        let unavailable = AnalysisResult(score: 100, feedback: [
+            item(.muayThaiCaptureQualityLimited, .critical)
+        ])
+        XCTAssertNil(unavailable.reliableScore)
+        guard case .limited = ShareWording.scoreCardTakeaway(in: unavailable) else {
+            XCTFail("No-score result is not clean")
+            return
+        }
+    }
+
     // MARK: - Faults
 
     func testFaultsAreGroupedAndCriticalComesFirst() {

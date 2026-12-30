@@ -16,6 +16,19 @@ final class SessionShareCardTests: XCTestCase {
         XCTAssertGreaterThan(image?.size.height ?? 0, 200)
     }
 
+    func testRenderLimitedCoverageScoreCard() throws {
+        let result = AnalysisResult(
+            score: 100, feedback: [],
+            checks: FormChecks(passed: [.squatKneeValgus],
+                               notJudged: [.squatDepthTooShallow, .squatIncompleteROM, .squatForwardLean])
+        )
+        let session = Session(movementType: .squat, videoURL: URL(fileURLWithPath: "/tmp/test.mov"),
+                              analysisResult: result)
+        let image = try XCTUnwrap(SessionSharePayloadBuilder.renderCardImage(session: session, analysisResult: result))
+        XCTAssertEqual(image.size.width, 390)
+        XCTAssertGreaterThan(image.size.height, 200)
+    }
+
     func testActivityItemsIncludeImageAndCaption() {
         let session = PreviewData.sessionWithAnalysis()
         let items = SessionSharePayloadBuilder.activityItems(session: session, includeVideo: false)

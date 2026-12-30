@@ -33,11 +33,6 @@ struct SessionShareCardView: View {
 
     private var telemetryPillText: String? { ShareWording.count(summary) }
 
-    /// The same words as in the app, one line for each fault.
-    private var topFaults: [FormFault] {
-        Array(FormFault.all(in: analysisResult).prefix(2))
-    }
-
     var body: some View {
         ZStack {
             // Flat black, like the video screen
@@ -153,7 +148,8 @@ struct SessionShareCardView: View {
                 }
 
                 // Top coaching takeaway
-                if !topFaults.isEmpty {
+                switch ShareWording.scoreCardTakeaway(in: analysisResult) {
+                case .faults(let topFaults):
                     VStack(alignment: .leading, spacing: 9) {
                         Text("WORKING ON")
                             .font(.system(size: 10, weight: .heavy))
@@ -181,7 +177,25 @@ struct SessionShareCardView: View {
                             .stroke(Color.white.opacity(0.08), lineWidth: 1)
                     )
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                } else {
+                case .limited(let headline, let detail):
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(headline)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(.white.opacity(0.92))
+                        Text(detail)
+                            .font(.system(size: 12))
+                            .foregroundColor(.white.opacity(0.76))
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(elevatedSurface.opacity(0.68))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(Color.white.opacity(0.08), lineWidth: 1)
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                case .clean:
                     HStack(spacing: 8) {
                         Circle()
                             .fill(CoachTheme.Palette.success)
