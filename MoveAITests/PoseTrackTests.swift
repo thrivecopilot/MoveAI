@@ -54,6 +54,30 @@ final class PoseTrackTests: XCTestCase {
         XCTAssertNil(x(track, at: 7.6 / 30))
     }
 
+    func testJointTrackedForASingleFrameStaysFaint() throws {
+        // Drawn from its own confidence, it would flash on for one frame during playback.
+        let track = PoseTrack(
+            poses: [pose(0, x: 0.1, confidence: 0.15), pose(1, x: 0.2, confidence: 0.95),
+                    pose(2, x: 0.3, confidence: 0.15)],
+            isRecordedLive: false, duration: 1
+        )
+        for time in [0, 0.5 / 30, 1.0 / 30, 1.5 / 30, 2.0 / 30] {
+            XCTAssertEqual(try XCTUnwrap(track.pose(at: time)?.keypoints.first).confidence, 0.15, "at \(time)")
+        }
+    }
+
+    func testObservedEndsOfLongGapAndTheirOuterHoldsAreDrawn() throws {
+        let track = PoseTrack(
+            poses: [pose(0, x: 0.1), pose(30, x: 0.9)], isRecordedLive: false, duration: 1
+        )
+        for (time, index, position) in [(-0.1, 0, 0.1), (0.0, 0, 0.1), (1.0, 30, 0.9), (1.1, 30, 0.9)] {
+            let observed = try XCTUnwrap(track.pose(at: time))
+            XCTAssertEqual(observed.frameIndex, index)
+            XCTAssertEqual(try XCTUnwrap(observed.keypoints.first).position.x, position, accuracy: 1e-6)
+        }
+        for time in [-0.31, 0.01, 0.5, 0.99, 1.31] { XCTAssertNil(track.pose(at: time)) }
+    }
+
     func testLongGapIsNotBridged() {
         let track = PoseTrack(
             poses: [pose(0, x: 0.1), pose(1, x: 0.1), pose(31, x: 0.9), pose(32, x: 0.9)],

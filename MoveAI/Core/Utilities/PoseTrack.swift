@@ -90,6 +90,17 @@ struct PoseTrack {
                 after = middle
             }
         }
+        // Next to a long gap there is nothing to interpolate, but the frame at its edge was
+        // measured, so draw that one alone. Close frames keep the lower of the two confidences,
+        // also at exactly one of them: it hides joints that tracking finds for a single frame,
+        // which would flicker during playback.
+        if times[after] - times[before] > Self.maxGap {
+            if seconds <= times[before] {
+                after = before
+            } else if seconds >= times[after] {
+                before = after
+            }
+        }
         let span = times[after] - times[before]
         guard span <= Self.maxGap else { return nil }
         let fraction = span > 0 ? min(1, max(0, (seconds - times[before]) / span)) : 0
