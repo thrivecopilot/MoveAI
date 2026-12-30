@@ -176,8 +176,7 @@ struct VideoReviewLayoutView: View {
                 titleVisibility: .visible
             ) {
                 Button("Delete Session", role: .destructive) {
-                    sessionManager.deleteSession(current)
-                    leave()
+                    if sessionManager.deleteSession(current) { leave() }
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
