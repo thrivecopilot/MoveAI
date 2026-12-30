@@ -32,7 +32,8 @@ class PoseBasedAnalysisService: AnalysisServiceProtocol {
             // TODO: Implement bench press analysis
             throw AnalysisError.notImplemented
         case .running:
-            return try analyzeRunning(recording: recording, poseData: poseData)
+            let videoAspect = await VideoProcessingHelpers.displayAspectRatio(of: AVURLAsset(url: recording.videoURL))
+            return try analyzeRunning(recording: recording, poseData: poseData, videoAspect: videoAspect)
         case .muayThai:
             let videoAspect = await VideoProcessingHelpers.displayAspectRatio(of: AVURLAsset(url: recording.videoURL))
             return try analyzeMuayThai(recording: recording, poseData: poseData, videoAspect: videoAspect)
@@ -145,8 +146,8 @@ class PoseBasedAnalysisService: AnalysisServiceProtocol {
 
     // MARK: - Running Analysis (v1 heuristic)
 
-    private func analyzeRunning(recording: MovementRecording, poseData: [PoseDetectionResult]) throws -> AnalysisResult {
-        let validFrames = poseData.filter { !$0.keypoints.isEmpty }
+    func analyzeRunning(recording: MovementRecording, poseData: [PoseDetectionResult], videoAspect: Double?) throws -> AnalysisResult {
+        let validFrames = Self.trueShape(poseData.filter { !$0.keypoints.isEmpty }, videoAspect: videoAspect)
         let totalFrames = poseData.count
         let nonEmptyRatio = totalFrames > 0 ? Double(validFrames.count) / Double(totalFrames) : 0
 
@@ -157,7 +158,7 @@ class PoseBasedAnalysisService: AnalysisServiceProtocol {
                 FormFeedback(
                     category: .safety,
                     message: "Running capture quality limited: full-body visibility was not consistent enough for confident gait checks.",
-                    severity: .warning,
+                    severity: .critical,
                     timestamp: 0,
                     issueKind: .runningCaptureQualityLimited
                 )
@@ -274,6 +275,26 @@ class PoseBasedAnalysisService: AnalysisServiceProtocol {
         return AnalysisResult(score: score, feedback: feedback, analysisSummary: summary, checks: checks)
     }
 
+    /// Joint positions count from 0 to 1 across the picture and from 0 to 1 up it, so in any video
+    /// that isn't square, angles and distances come out wrong. This gives both the same length.
+    private static func trueShape(_ poses: [PoseDetectionResult], videoAspect: Double?) -> [PoseDetectionResult] {
+        guard let videoAspect, videoAspect > 0 else { return poses }
+        return poses.map { pose in
+            PoseDetectionResult(
+                keypoints: pose.keypoints.map {
+                    PoseKeypoint(
+                        name: $0.name,
+                        position: CGPoint(x: $0.position.x * videoAspect, y: $0.position.y),
+                        confidence: $0.confidence,
+                        timestamp: $0.timestamp
+                    )
+                },
+                frameIndex: pose.frameIndex,
+                timestamp: pose.timestamp
+            )
+        }
+    }
+
     private func averageTimestamp(_ poses: [PoseDetectionResult]) -> TimeInterval {
         guard !poses.isEmpty else { return 0 }
         let total = poses.reduce(0.0) { partial, pose in
@@ -367,8 +388,17 @@ class PoseBasedAnalysisService: AnalysisServiceProtocol {
     }
 
     private func strideSymmetryRatio(_ poses: [PoseDetectionResult]) -> Double? {
-        let leftX = poses.compactMap { pose in keypoint(.leftAnkle, in: pose).map { Double($0.position.x) } }
-        let rightX = poses.compactMap { pose in keypoint(.rightAnkle, in: pose).map { Double($0.position.x) } }
+        // Measured from the hips. When the runner crosses the picture, both feet cross it too.
+        func swing(_ ankle: BodyJoint) -> [Double] {
+            poses.compactMap { pose in
+                guard let foot = keypoint(ankle, in: pose),
+                      let leftHip = keypoint(.leftHip, in: pose),
+                      let rightHip = keypoint(.rightHip, in: pose) else { return nil }
+                return Double(foot.position.x - midpoint(leftHip.position, rightHip.position).x)
+            }
+        }
+        let leftX = swing(.leftAnkle)
+        let rightX = swing(.rightAnkle)
         guard leftX.count > 6, rightX.count > 6 else { return nil }
 
         let leftAmp = (leftX.max() ?? 0) - (leftX.min() ?? 0)

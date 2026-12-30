@@ -327,6 +327,16 @@ class SessionManager: ObservableObject {
             deletePoseFile(session.id)
             VideoStorage.deleteIfOwned(session.videoURL)
         }
+        // Also what is not in the list: clips that couldn't be read, and videos left by a crash.
+        let fileManager = FileManager.default
+        for directory in [sessionsDirectory, posesDirectory] {
+            for url in (try? fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+            where url.pathExtension == "json" {
+                try? fileManager.removeItem(at: url)
+            }
+        }
+        VideoStorage.deleteAllOwned()
+        poseDataCache = [:]
         sessions = []
         updateSessionsIndex()
     }
@@ -478,8 +488,15 @@ class SessionManager: ObservableObject {
                     Log.storage.warning("SessionManager: Session file missing for \(meta.id), skipping")
                 }
             }
-            
-            sessions = loadedSessions
+
+            // A clip that couldn't be read on an earlier launch has dropped out of the index.
+            let listed = Set(metadata.map(\.id))
+            let unlisted = sessionFiles().filter { url in
+                UUID(uuidString: url.deletingPathExtension().lastPathComponent).map { !listed.contains($0) } ?? false
+            }
+            let found = unlisted.compactMap(loadSession(from:))
+            sessions = loadedSessions + found
+            if !found.isEmpty { updateSessionsIndex() }
         } catch {
             Log.storage.error("SessionManager: Failed to load sessions index: \(error.localizedDescription)")
             // Fallback: try loading from individual files
@@ -487,26 +504,14 @@ class SessionManager: ObservableObject {
         }
     }
     
+    /// Every saved session file, without the index and the poses.
+    private func sessionFiles() -> [URL] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: sessionsDirectory, includingPropertiesForKeys: nil)) ?? []
+        return files.filter { $0.pathExtension == "json" && $0.lastPathComponent != sessionsIndexURL.lastPathComponent }
+    }
+
     private func loadSessionsFromFiles() {
-        let fileManager = FileManager.default
-        guard let files = try? fileManager.contentsOfDirectory(at: sessionsDirectory, includingPropertiesForKeys: nil) else {
-            return
-        }
-        
-        var loadedSessions: [Session] = []
-        for fileURL in files {
-            if fileURL.lastPathComponent == "sessions_index.json" {
-                continue
-            }
-            if fileURL.hasDirectoryPath {
-                continue // Poses/ sidecar directory
-            }
-            if let session = loadSession(from: fileURL) {
-                loadedSessions.append(session)
-            }
-        }
-        
-        sessions = loadedSessions.sorted { $0.timestamp > $1.timestamp }
+        sessions = sessionFiles().compactMap(loadSession(from:)).sorted { $0.timestamp > $1.timestamp }
         // Update index with loaded sessions
         updateSessionsIndex()
     }

@@ -48,6 +48,71 @@ final class RunningAnalysisTests: XCTestCase {
 
         let result = try await service.analyzeMovement(recording)
         XCTAssertTrue(result.feedback.contains { $0.issueKind == .runningCaptureQualityLimited })
+        XCTAssertNil(result.reliableScore, "Nobody could be seen, so there is nothing to score")
+    }
+
+    func testUnreadableClipSavedByAnOlderVersionHasNoScore() {
+        let old = FormFeedback(
+            category: .safety, message: "Running capture quality limited", severity: .warning,
+            timestamp: 0, issueKind: .runningCaptureQualityLimited
+        )
+        XCTAssertNil(AnalysisResult(score: 62, feedback: [old]).reliableScore)
+    }
+
+    func testChecksDoNotDependOnTheShapeOfTheVideo() throws {
+        for lean in [5.0, 13, 25] {
+            for aspect in [9.0 / 16, 1, 16.0 / 9] {
+                let result = try analyzeRunner(aspect: aspect, lean: lean)
+                let faults = result.feedback.filter { $0.severity == .warning }
+                XCTAssertEqual(faults.compactMap(\.issueKind), lean > 20 ? [.runningExcessiveForwardLean] : [], "lean \(lean), shape \(aspect)")
+                if let measured = faults.first?.metrics?.first?.value {
+                    XCTAssertEqual(measured, lean, accuracy: 0.5)
+                }
+            }
+        }
+    }
+
+    func testUnevenStrideIsFoundWhenTheRunnerCrossesThePicture() throws {
+        for travel in [0, 1.2] {
+            let uneven = try analyzeRunner(aspect: 16.0 / 9, lean: 5, rightSwing: 0.06, travel: travel)
+            XCTAssertTrue(uneven.feedback.contains { $0.issueKind == .runningAsymmetricStride }, "travel \(travel)")
+            let even = try analyzeRunner(aspect: 16.0 / 9, lean: 5, travel: travel)
+            XCTAssertFalse(even.feedback.contains { $0.issueKind == .runningAsymmetricStride }, "travel \(travel)")
+        }
+    }
+
+    /// Five seconds of one made-up runner, side on, placed in a picture of the given width / height.
+    private func analyzeRunner(
+        aspect: Double, lean: Double, rightSwing: Double = 0.12, travel: Double = 0
+    ) throws -> AnalysisResult {
+        let poses = (0..<150).map { frame -> PoseDetectionResult in
+            let t = Double(frame) / 30
+            let timestamp = Date(timeIntervalSince1970: t)
+            let phase = 2 * Double.pi * (176.0 / 120) * t
+            let hipX = aspect / 2 + travel * (t / 5 - 0.5)
+            let bounce = 0.004 * sin(2 * phase)
+            let shoulderX = 0.2 * sin(lean * .pi / 180)
+            let shoulderY = 0.5 + 0.2 * cos(lean * .pi / 180) + bounce
+            let left = 0.12 * sin(phase)
+            let right = -rightSwing * sin(phase)
+            func at(_ joint: BodyJoint, _ x: Double, _ y: Double) -> PoseKeypoint {
+                kp(joint, x: (hipX + x) / aspect, y: y, timestamp: timestamp)
+            }
+            return PoseDetectionResult(
+                keypoints: [
+                    at(.leftShoulder, shoulderX - 0.01, shoulderY), at(.rightShoulder, shoulderX + 0.01, shoulderY),
+                    at(.leftHip, -0.01, 0.5 + bounce), at(.rightHip, 0.01, 0.5 + bounce),
+                    at(.leftKnee, 0.4 * left, 0.36 + bounce), at(.rightKnee, 0.4 * right, 0.36 + bounce),
+                    at(.leftAnkle, left, 0.22), at(.rightAnkle, right, 0.22),
+                ],
+                frameIndex: frame,
+                timestamp: timestamp
+            )
+        }
+        let recording = MovementRecording(
+            movementType: .running, videoURL: URL(fileURLWithPath: "/tmp/runner.mov"), duration: 5, poseData: poses
+        )
+        return try PoseBasedAnalysisService().analyzeRunning(recording: recording, poseData: poses, videoAspect: aspect)
     }
 
     private func makeRunningPoses(frameCount: Int) -> [PoseDetectionResult] {
