@@ -44,7 +44,16 @@ struct AnalysisResult: Codable {
     /// Use reliableScore for presentation and comparison.
     let score: Double
     var reliableScore: Double? {
-        Self.hasCriticalCaptureFailure(in: feedback) ? nil : score
+        guard !Self.hasCriticalCaptureFailure(in: feedback) else { return nil }
+        // Older running results could save a perfect score and a compliment even
+        // though every gait check was explicitly skipped. Missing metadata alone
+        // is not evidence of that bug; keep measured results and actual faults.
+        if let checks, checks.passed.isEmpty,
+           MovementIssueKind.runningGaitChecks.allSatisfy(checks.notJudged.contains),
+           !feedback.contains(where: { $0.severity == .warning || $0.severity == .critical }) {
+            return nil
+        }
+        return score
     }
 
     /// "Jab", or "Jab-Cross" for a clip that mixes strikes.
