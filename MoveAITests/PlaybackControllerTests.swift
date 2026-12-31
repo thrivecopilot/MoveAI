@@ -72,6 +72,40 @@ final class PlaybackControllerTests: XCTestCase {
         XCTAssertEqual(playback.playbackRate, 1)
     }
 
+    /// A fault near the end asks for a second after it, which can be more than the clip has.
+    func testReplayPastTheEndHoldsOnTheLastFrame() async throws {
+        let playback = try await makeReadyController()
+        try await waitUntil("frame times are loaded") { !playback.frameTimes.starts.isEmpty }
+        let lastFrame = try XCTUnwrap(playback.frameTimes.starts.last)
+        playback.loops = true
+
+        for end in [playback.duration - 0.01, playback.duration, playback.duration + 0.8] {
+            playback.playReplay(from: playback.duration - 0.5, to: end, rate: 0.5)
+            XCTAssertEqual(playback.playbackRate, 0.5)
+            try await waitUntil("the replay to \(end) stops") { !playback.isPlaying }
+            // Time for a late end-of-video notification to arrive.
+            try await Task.sleep(nanoseconds: 500_000_000)
+            XCTAssertFalse(playback.isPlaying)
+            XCTAssertEqual(playback.currentTime, lastFrame, accuracy: 0.05)
+            XCTAssertEqual(playback.playbackRate, 1)
+        }
+
+        playback.play()
+        try await waitUntil("normal playback loops again") { playback.currentTime < 1 }
+        XCTAssertTrue(playback.isPlaying)
+        playback.pause()
+    }
+
+    func testPlayFromTheVeryEndStartsOver() async throws {
+        let playback = try await makeReadyController()
+        playback.performSeek(to: playback.duration)
+        try await Task.sleep(nanoseconds: 500_000_000)
+        playback.play()
+        try await waitUntil("it plays from the start") { playback.currentTime > 0 && playback.currentTime < 1 }
+        XCTAssertTrue(playback.isPlaying)
+        playback.pause()
+    }
+
     func testLoopStartsAgainAtTheEnd() async throws {
         let playback = try await makeReadyController()
         playback.loops = true

@@ -21,6 +21,15 @@ final class VideoFrameTimesTests: XCTestCase {
         XCTAssertEqual(VideoFrameTimes(averageFrameRate: 0).frameStart(at: 0.2), 0.2, accuracy: 1e-9)
     }
 
+    func testHoldTimeStaysOnTheLastFrame() {
+        XCTAssertEqual(uneven.holdTime(for: 0.05, duration: 0.14), 0.05, "Inside the clip nothing changes")
+        XCTAssertEqual(uneven.holdTime(for: 0.14, duration: 0.14), 0.108)
+        XCTAssertEqual(uneven.holdTime(for: 5, duration: 0.14), 0.108)
+        XCTAssertEqual(VideoFrameTimes().holdTime(for: 5.8, duration: 5), 5 - 1.0 / 30, accuracy: 1e-9)
+        XCTAssertEqual(VideoFrameTimes().holdTime(for: 1, duration: 0), 1, "Length not loaded yet")
+        XCTAssertEqual(VideoFrameTimes(averageFrameRate: 0).holdTime(for: 9, duration: 0.5), 0)
+    }
+
     func testSampledFrameMatchesTheExtractionRule() {
         // The rule in VideoFrameReader.forEachUniformSample, written the same way.
         func extracted(_ target: Double) -> Double {
