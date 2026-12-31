@@ -97,6 +97,17 @@ final class ProfileUnitsTests: XCTestCase {
         XCTAssertEqual(ProfileUnits.pounds(kg: ProfileUnits.editedWeight(pounds: 150, savedKg: 0)), 150)
     }
 
+    func testASavedValueOutsideTheSliderDoesNotBlockSaving() {
+        XCTAssertTrue(ProfileUnits.canSave(pounds: 33, savedKg: 15))
+        XCTAssertFalse(ProfileUnits.canSave(pounds: 34, savedKg: 15), "Changed, and still outside")
+        XCTAssertTrue(ProfileUnits.canSave(pounds: 50, savedKg: 15))
+        XCTAssertFalse(ProfileUnits.canSave(pounds: 501, savedKg: 0))
+        XCTAssertTrue(ProfileUnits.canSave(age: 8, savedAge: 8))
+        XCTAssertFalse(ProfileUnits.canSave(age: 9, savedAge: 8))
+        XCTAssertTrue(ProfileUnits.canSave(age: 100, savedAge: 101))
+        XCTAssertFalse(ProfileUnits.canSave(age: 0, savedAge: 0))
+    }
+
     // MARK: - HealthKit import path (HealthProfile → stored metric)
 
     func testHealthProfileImportStoresMetric() {

@@ -53,7 +53,7 @@ struct PersonalInfoStepView: View {
 
                 VStack(alignment: .leading, spacing: 4) {
                     measurement("Weight", value: weightText, identifier: "Weight")
-                    Slider(value: $weightPounds, in: 50...500, step: 1) { Text("Weight") }
+                    Slider(value: $weightPounds, in: ProfileUnits.weightRange, step: 1) { Text("Weight") }
                         .tint(CoachTheme.Palette.ink)
                         .accessibilityValue(weightText)
                         .accessibilityIdentifier("DataInput.WeightSlider")
@@ -63,7 +63,7 @@ struct PersonalInfoStepView: View {
                     measurement("Age", value: "\(age)", identifier: "Age")
                     Slider(
                         value: Binding(get: { Double(age) }, set: { age = Int($0) }),
-                        in: 10...100,
+                        in: ProfileUnits.ageRange,
                         step: 1
                     ) { Text("Age") }
                         .tint(CoachTheme.Palette.ink)
@@ -152,7 +152,8 @@ struct PersonalInfoStepView: View {
 
     private var canContinue: Bool {
         heightFeet * 12 + heightInches > 0 && heightInches >= 0 && heightInches < 12 &&
-        weightPounds >= 50 && weightPounds <= 500 && age >= 10 && age <= 100
+        ProfileUnits.canSave(pounds: weightPounds, savedKg: userWeight) &&
+        ProfileUnits.canSave(age: age, savedAge: userAge)
     }
 
     private var hasExistingData: Bool {
