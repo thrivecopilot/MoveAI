@@ -72,6 +72,31 @@ final class ProfileUnitsTests: XCTestCase {
         XCTAssertEqual(ProfileUnits.formatWeight(kg: storedKg), "180 lbs")
     }
 
+    // MARK: - Editing a saved profile (PersonalInfoStepView)
+
+    func testFeetPickerIncludesASavedHeightOutsideTheUsualRange() {
+        XCTAssertEqual(ProfileUnits.feetChoices(savedCm: 0), [3, 4, 5, 6, 7])
+        XCTAssertEqual(ProfileUnits.feetChoices(savedCm: 177.8), [3, 4, 5, 6, 7])
+        XCTAssertEqual(ProfileUnits.feetChoices(savedCm: 88.9), [2, 3, 4, 5, 6, 7], "2'11\"")
+        XCTAssertEqual(ProfileUnits.feetChoices(savedCm: 243.84), [3, 4, 5, 6, 7, 8], "8'0\"")
+    }
+
+    func testSavingWithoutAChangeKeepsTheExactMeasurement() {
+        for cm in [88.9, 243.84, 177.8, 178.3] {
+            XCTAssertEqual(ProfileUnits.editedHeight(inches: ProfileUnits.inches(cm: cm), savedCm: cm), cm)
+        }
+        for kg in [81.64656, 70.2, 15] {
+            XCTAssertEqual(ProfileUnits.editedWeight(pounds: ProfileUnits.pounds(kg: kg), savedKg: kg), kg)
+        }
+    }
+
+    func testAnIntendedChangeIsSaved() {
+        XCTAssertEqual(ProfileUnits.editedHeight(inches: 36, savedCm: 88.9), 91.44, accuracy: 1e-9)
+        XCTAssertEqual(ProfileUnits.editedHeight(inches: 68, savedCm: 0), 172.72, accuracy: 1e-9)
+        XCTAssertEqual(ProfileUnits.pounds(kg: ProfileUnits.editedWeight(pounds: 181, savedKg: 81.64656)), 181)
+        XCTAssertEqual(ProfileUnits.pounds(kg: ProfileUnits.editedWeight(pounds: 150, savedKg: 0)), 150)
+    }
+
     // MARK: - HealthKit import path (HealthProfile → stored metric)
 
     func testHealthProfileImportStoresMetric() {

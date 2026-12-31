@@ -38,7 +38,7 @@ struct PersonalInfoStepView: View {
                     measurement("Height", value: heightText, identifier: "Height")
                     HStack(spacing: 0) {
                         Picker("Feet", selection: $heightFeet) {
-                            ForEach(3..<8) { Text("\($0) ft").tag($0) }
+                            ForEach(ProfileUnits.feetChoices(savedCm: userHeight), id: \.self) { Text("\($0) ft").tag($0) }
                         }
                         .accessibilityIdentifier("DataInput.HeightFeetPicker")
                         Picker("Inches", selection: $heightInches) {
@@ -128,10 +128,9 @@ struct PersonalInfoStepView: View {
 
     private func loadProfile() {
         if userHeight > 0 {
-            // Round before splitting: truncation turns 177.8cm (69.99")
-            // into 5'9" and shrinks the stored height on every edit.
-            let totalInches = Int((userHeight / ProfileUnits.centimetersPerInch).rounded())
-            heightFeet = max(3, min(7, totalInches / 12))
+            // An imported height can be outside the usual 3 to 7 feet. Show it as it is.
+            let totalInches = ProfileUnits.inches(cm: userHeight)
+            heightFeet = totalInches / 12
             heightInches = totalInches % 12
         } else {
             heightFeet = 5
@@ -139,7 +138,7 @@ struct PersonalInfoStepView: View {
         }
 
         if userWeight > 0 {
-            weightPounds = (userWeight * ProfileUnits.poundsPerKilogram).rounded()
+            weightPounds = ProfileUnits.pounds(kg: userWeight)
         } else {
             weightPounds = 150
         }
@@ -152,7 +151,7 @@ struct PersonalInfoStepView: View {
     }
 
     private var canContinue: Bool {
-        heightFeet > 0 && heightInches >= 0 && heightInches < 12 &&
+        heightFeet * 12 + heightInches > 0 && heightInches >= 0 && heightInches < 12 &&
         weightPounds >= 50 && weightPounds <= 500 && age >= 10 && age <= 100
     }
 
@@ -161,10 +160,8 @@ struct PersonalInfoStepView: View {
     }
 
     private func saveProfile() {
-        let totalInches = Double(heightFeet * 12 + heightInches)
-        // Inverse of the onAppear conversions so values round-trip exactly.
-        userHeight = totalInches * ProfileUnits.centimetersPerInch
-        userWeight = weightPounds / ProfileUnits.poundsPerKilogram
+        userHeight = ProfileUnits.editedHeight(inches: heightFeet * 12 + heightInches, savedCm: userHeight)
+        userWeight = ProfileUnits.editedWeight(pounds: weightPounds, savedKg: userWeight)
         userAge = age
     }
 }
