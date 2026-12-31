@@ -97,6 +97,24 @@ final class ProfileUnitsTests: XCTestCase {
         XCTAssertEqual(ProfileUnits.pounds(kg: ProfileUnits.editedWeight(pounds: 150, savedKg: 0)), 150)
     }
 
+    func testWholeUnitSliderDragsAndAccessibleAdjustments() {
+        for range in [ProfileUnits.weightRange, ProfileUnits.ageRange] {
+            for value in Int(range.lowerBound)...Int(range.upperBound) {
+                let n = Double(value)
+                XCTAssertEqual(ProfileUnits.sliderValue(n + 0.49, in: range), n)
+                XCTAssertEqual(ProfileUnits.sliderValue(n + 0.5, in: range), min(n + 1, range.upperBound))
+                XCTAssertEqual(ProfileUnits.adjustedSliderValue(n, increasing: true, in: range), min(n + 1, range.upperBound))
+                XCTAssertEqual(ProfileUnits.adjustedSliderValue(n, increasing: false, in: range), max(n - 1, range.lowerBound))
+            }
+            XCTAssertEqual(ProfileUnits.sliderValue(range.lowerBound - 10, in: range), range.lowerBound)
+            XCTAssertEqual(ProfileUnits.sliderValue(range.upperBound + 10, in: range), range.upperBound)
+            XCTAssertEqual(ProfileUnits.adjustedSliderValue(range.lowerBound - 5, increasing: false, in: range), range.lowerBound - 5)
+            XCTAssertEqual(ProfileUnits.adjustedSliderValue(range.lowerBound - 5, increasing: true, in: range), range.lowerBound)
+            XCTAssertEqual(ProfileUnits.adjustedSliderValue(range.upperBound + 5, increasing: true, in: range), range.upperBound + 5)
+            XCTAssertEqual(ProfileUnits.adjustedSliderValue(range.upperBound + 5, increasing: false, in: range), range.upperBound)
+        }
+    }
+
     func testASavedValueOutsideTheSliderDoesNotBlockSaving() {
         XCTAssertTrue(ProfileUnits.canSave(pounds: 33, savedKg: 15))
         XCTAssertFalse(ProfileUnits.canSave(pounds: 34, savedKg: 15), "Changed, and still outside")
