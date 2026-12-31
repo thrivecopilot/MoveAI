@@ -39,11 +39,7 @@ final class PlaybackControllerTests: XCTestCase {
 
         let copy = FileManager.default.temporaryDirectory.appendingPathComponent("silent-\(UUID().uuidString).mov")
         let export = try XCTUnwrap(AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough))
-        export.outputURL = copy
-        export.outputFileType = .mov
-        await export.export()
-        if let error = export.error { throw error }
-        XCTAssertEqual(export.status, .completed)
+        try await export.export(to: copy, as: .mov)
         silentClip = copy
         return copy
     }
