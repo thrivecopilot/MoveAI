@@ -3,6 +3,7 @@ import SwiftUI
 /// Are you getting better? The first clip against the latest, the score line, and each fault's status.
 struct TrendsView: View {
     @EnvironmentObject private var sessionManager: SessionManager
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var movement: MovementType = .squat
     @State private var hasPickedMovement = false
@@ -114,11 +115,17 @@ struct TrendsView: View {
                 ClipStillView(session: session, sessionManager: sessionManager, bodyHeight: 0.78, lineWidth: 2.5)
                     .aspectRatio(169 / 232, contentMode: .fit)
                     .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                // Half a screen is too narrow for both at the largest text sizes.
+                let caption = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                    : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+                caption {
                     if let score = session.score {
                         Text("\(Int(score.rounded()))")
                             .coachDisplay(36)
                             .monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.5)
                             .foregroundColor(CoachTheme.Palette.ink)
                     }
                     Text(session.timestamp.formatted(.dateTime.month(.abbreviated).day()))
