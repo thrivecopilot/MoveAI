@@ -8,10 +8,40 @@ final class PlaybackControllerTests: XCTestCase {
     private func makeReadyController() async throws -> PlaybackController {
         let url = MuayThaiLabeledFixtureRunner.testVideosDirectory().appendingPathComponent("jab_only.mov")
         try XCTSkipUnless(FileManager.default.fileExists(atPath: url.path), "jab_only.mov is not available here")
-        let playback = PlaybackController(videoURL: url)
+        let playback = PlaybackController(videoURL: try await Self.silentCopy(of: url))
         playback.setup()
         try await waitUntil("player is ready") { playback.playerStatus == .readyToPlay && playback.duration > 0 }
         return playback
+    }
+
+    private static var silentClip: URL?
+
+    override class func tearDown() {
+        MainActor.assumeIsolated {
+            if let silentClip { try? FileManager.default.removeItem(at: silentClip) }
+            silentClip = nil
+        }
+        super.tearDown()
+    }
+
+    /// The same frames without the sound track. When a Mac's sound output is stuck, for example
+    /// with the lid closed, a clip with sound stays at 0 and every playback test times out.
+    private static func silentCopy(of url: URL) async throws -> URL {
+        if let silentClip { return silentClip }
+        let asset = AVURLAsset(url: url)
+        let tracks = try await asset.loadTracks(withMediaType: .video)
+        let source = try XCTUnwrap(tracks.first)
+        let (range, transform) = try await source.load(.timeRange, .preferredTransform)
+        let composition = AVMutableComposition()
+        let track = try XCTUnwrap(composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid))
+        try track.insertTimeRange(range, of: source, at: .zero)
+        track.preferredTransform = transform
+
+        let copy = FileManager.default.temporaryDirectory.appendingPathComponent("silent-\(UUID().uuidString).mov")
+        let export = try XCTUnwrap(AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough))
+        try await export.export(to: copy, as: .mov)
+        silentClip = copy
+        return copy
     }
 
     private func waitUntil(_ what: String, _ condition: () -> Bool) async throws {
