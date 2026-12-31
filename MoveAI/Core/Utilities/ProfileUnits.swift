@@ -18,6 +18,34 @@ enum ProfileUnits {
     static let centimetersPerInch = 2.54
     static let poundsPerKilogram = 2.20462
 
+    /// Height rounded to whole inches. Truncation would turn 177.8 cm (69.99") into 5'9".
+    static func inches(cm: Double) -> Int {
+        Int((cm / centimetersPerInch).rounded())
+    }
+
+    /// Weight rounded to whole pounds.
+    static func pounds(kg: Double) -> Double {
+        (kg * poundsPerKilogram).rounded()
+    }
+
+    /// Feet offered in the height picker: 3 to 7, plus the saved height's feet when it is outside that.
+    static func feetChoices(savedCm: Double) -> [Int] {
+        let usual = Array(3...7)
+        guard savedCm > 0 else { return usual }
+        let saved = inches(cm: savedCm) / 12
+        return usual.contains(saved) ? usual : (usual + [saved]).sorted()
+    }
+
+    /// Height to save after an edit. The saved value stays exactly as it was unless the inches changed.
+    static func editedHeight(inches newInches: Int, savedCm: Double) -> Double {
+        savedCm > 0 && inches(cm: savedCm) == newInches ? savedCm : Double(newInches) * centimetersPerInch
+    }
+
+    /// Weight to save after an edit. The saved value stays exactly as it was unless the pounds changed.
+    static func editedWeight(pounds newPounds: Double, savedKg: Double) -> Double {
+        savedKg > 0 && pounds(kg: savedKg) == newPounds ? savedKg : newPounds / poundsPerKilogram
+    }
+
     /// "5'10\"" (optionally with a metric suffix); zero → "Not set".
     static func formatHeight(cm: Double, includeMetric: Bool = false) -> String {
         guard cm > 0 else { return "Not set" }
