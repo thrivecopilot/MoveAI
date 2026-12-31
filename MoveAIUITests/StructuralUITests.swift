@@ -267,14 +267,18 @@ final class StructuralUITests: XCTestCase {
         )
         assertExists(AID.Trends.scoreLine, "Score line must exist")
 
-        // Drills and expert videos open from the fault.
+        // The fault opens its drills and clearly named channel destinations.
         let fix = element("\(AID.Trends.fixCard).squat.heels_lift")
         XCTAssertTrue(fix.waitForExistence(timeout: 3), "The fault from the latest clip must be listed")
         if !fix.isHittable { app.swipeUp() }
         fix.tap()
         assertExists(AID.Trends.faultDetail, "Tapping a fault must open its details")
         assertExists(AID.Trends.faultDrills, "Fault details must include drills")
-        assertExists("\(AID.Trends.expertCard).0", "Fault details must include an expert video")
+        XCTAssertTrue(app.staticTexts["Creator channels"].exists)
+        let channel = element("\(AID.Trends.expertCard).0")
+        XCTAssertTrue(channel.exists)
+        XCTAssertEqual(channel.label, "Squat University, YouTube channel")
+        XCTAssertEqual(channel.value as? String, "Depth + Balance")
     }
 
     // =========================================================================

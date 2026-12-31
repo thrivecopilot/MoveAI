@@ -1,23 +1,23 @@
 import SafariServices
 import SwiftUI
 
-/// Everything about one fault: why it happens, what to aim for, drills and videos.
+/// Everything about one fault: why it happens, what to aim for, drills and creator channels.
 struct FaultDetailSheet: View {
     let kind: MovementIssueKind
     let lines: CoachLines
     let movement: MovementType
 
     @Environment(\.dismiss) private var dismiss
-    @State private var openedVideo: VideoPage?
+    @State private var openedChannel: ChannelPage?
 
-    private struct VideoPage: Identifiable {
+    private struct ChannelPage: Identifiable {
         let url: URL
         var id: String { url.absoluteString }
     }
 
     private var entry: MovementCueCatalog.Entry? { MovementCueCatalog.entry(for: kind) }
 
-    private var videos: [TrendsExpertResource] {
+    private var channels: [TrendsExpertResource] {
         TrendsExpertCatalog.resources
             .filter { $0.movement == movement && $0.issueKinds.contains(kind) }
             .sorted { $0.priority < $1.priority }
@@ -57,19 +57,19 @@ struct FaultDetailSheet: View {
                     .accessibilityIdentifier(AccessibilityID.Trends.faultDrills)
                 }
 
-                if !videos.isEmpty {
-                    section("Watch") {
-                        ForEach(Array(videos.enumerated()), id: \.element.id) { index, video in
+                if !channels.isEmpty {
+                    section("Creator channels") {
+                        ForEach(Array(channels.enumerated()), id: \.element.id) { index, channel in
                             Button {
-                                openedVideo = VideoPage(url: video.url)
+                                openedChannel = ChannelPage(url: channel.url)
                             } label: {
                                 HStack(spacing: 12) {
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(video.title)
+                                        Text(channel.title)
                                             .font(.body.weight(.medium))
                                             .foregroundColor(CoachTheme.Palette.ink)
                                             .multilineTextAlignment(.leading)
-                                        Text(video.creator)
+                                        Text(channel.issueAssociation)
                                             .font(.subheadline)
                                             .foregroundColor(CoachTheme.Palette.muted)
                                     }
@@ -83,6 +83,8 @@ struct FaultDetailSheet: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel("\(channel.creator), YouTube channel")
+                            .accessibilityValue(channel.issueAssociation)
                             .accessibilityIdentifier("\(AccessibilityID.Trends.expertCard).\(index)")
                         }
                     }
@@ -100,7 +102,7 @@ struct FaultDetailSheet: View {
                 .padding(.trailing, 14)
         }
         .presentationDragIndicator(.visible)
-        .sheet(item: $openedVideo) { page in
+        .sheet(item: $openedChannel) { page in
             SafariSheet(url: page.url)
                 .ignoresSafeArea()
         }

@@ -4,7 +4,8 @@ struct TrendsExpertResource: Identifiable, Hashable {
     let id: String
     let movement: MovementType
     let creator: String
-    let title: String
+    /// All current destinations are creator channels, not individual videos.
+    var title: String { "\(creator) on YouTube" }
     let issueAssociation: String
     let url: URL
     let thumbnailToken: String
@@ -20,7 +21,6 @@ enum TrendsExpertCatalog {
                 id: "squatu-dorsiflexion",
                 movement: .squat,
                 creator: "Squat University",
-                title: "Fix Limited Ankle Dorsiflexion for Deeper Squats",
                 issueAssociation: "Depth + Balance",
                 url: "https://www.youtube.com/@SquatUniversity",
                 thumbnailToken: "figure.strengthtraining.traditional",
@@ -31,7 +31,6 @@ enum TrendsExpertCatalog {
                 id: "conor-hip-shift",
                 movement: .squat,
                 creator: "Conor Harris",
-                title: "Hip Shift and Asymmetry Corrective Strategy",
                 issueAssociation: "Balance + Knee Tracking",
                 url: "https://www.youtube.com/@ConorHarris",
                 thumbnailToken: "figure.core.training",
@@ -42,7 +41,6 @@ enum TrendsExpertCatalog {
                 id: "kot-ankle-foot",
                 movement: .squat,
                 creator: "Knees Over Toes",
-                title: "Foot and Ankle Prep for Better Squat Mechanics",
                 issueAssociation: "Foot Stability",
                 url: "https://www.youtube.com/@TheKneesovertoesguy",
                 thumbnailToken: "figure.run",
@@ -53,7 +51,6 @@ enum TrendsExpertCatalog {
                 id: "torokhtiy-bracing",
                 movement: .squat,
                 creator: "Torokhtiy Weightlifting",
-                title: "Bracing and Torso Control During Squats",
                 issueAssociation: "Torso Control",
                 url: "https://www.youtube.com/@Torokhtiy",
                 thumbnailToken: "rectangle.compress.vertical",
@@ -64,7 +61,6 @@ enum TrendsExpertCatalog {
                 id: "e3-depth",
                 movement: .squat,
                 creator: "E3 Rehab",
-                title: "Consistent Squat Depth: Mobility and Motor Control",
                 issueAssociation: "Depth",
                 url: "https://www.youtube.com/@E3Rehab",
                 thumbnailToken: "figure.mixed.cardio",
@@ -75,7 +71,6 @@ enum TrendsExpertCatalog {
                 id: "juggernaut-squat-pillars",
                 movement: .squat,
                 creator: "Juggernaut Training Systems",
-                title: "Squat Technique Pillars for Strength Athletes",
                 issueAssociation: "Overall Technique",
                 url: "https://www.youtube.com/@JuggernautTrainingSystems",
                 thumbnailToken: "dumbbell.fill",
@@ -88,7 +83,6 @@ enum TrendsExpertCatalog {
                 id: "varga-jab-guard",
                 movement: .muayThai,
                 creator: "Gabriel Varga",
-                title: "Crisp Jab Mechanics & Keeping Your Rear Guard Tight",
                 issueAssociation: "Guard + Retraction",
                 url: "https://www.youtube.com/@GabrielVargaOfficial",
                 thumbnailToken: "figure.kickboxing",
@@ -99,7 +93,6 @@ enum TrendsExpertCatalog {
                 id: "liam-harrison-kick-power",
                 movement: .muayThai,
                 creator: "Liam Harrison",
-                title: "Roundhouse Hip Turnover & Power Mechanics",
                 issueAssociation: "Hip Turnover + Balance",
                 url: "https://www.youtube.com/@LiamHarrisonTraining",
                 thumbnailToken: "figure.martial.arts",
@@ -110,7 +103,6 @@ enum TrendsExpertCatalog {
                 id: "sylvie-muay-thai-balance",
                 movement: .muayThai,
                 creator: "Sylvie von Duuglas-Ittu",
-                title: "Muay Thai Footwork, Stance Balance & Teep Mechanics",
                 issueAssociation: "Stance + Footwork",
                 url: "https://www.youtube.com/@8limbsUs",
                 thumbnailToken: "figure.boxing",
@@ -123,7 +115,6 @@ enum TrendsExpertCatalog {
                 id: "james-dunne-cadence",
                 movement: .running,
                 creator: "James Dunne",
-                title: "Fix Overstriding & Improve Running Cadence",
                 issueAssociation: "Cadence + Overstride",
                 url: "https://www.youtube.com/@KineticRevolution",
                 thumbnailToken: "figure.run",
@@ -134,7 +125,6 @@ enum TrendsExpertCatalog {
                 id: "run-experience-posture",
                 movement: .running,
                 creator: "The Run Experience",
-                title: "Tall Running Posture & Efficient Stride Symmetry",
                 issueAssociation: "Posture + Symmetry",
                 url: "https://www.youtube.com/@TheRunExperience",
                 thumbnailToken: "figure.run.circle",
@@ -172,7 +162,6 @@ enum TrendsExpertCatalog {
         id: String,
         movement: MovementType,
         creator: String,
-        title: String,
         issueAssociation: String,
         url: String,
         thumbnailToken: String,
@@ -184,7 +173,6 @@ enum TrendsExpertCatalog {
             id: id,
             movement: movement,
             creator: creator,
-            title: title,
             issueAssociation: issueAssociation,
             url: parsedURL,
             thumbnailToken: thumbnailToken,

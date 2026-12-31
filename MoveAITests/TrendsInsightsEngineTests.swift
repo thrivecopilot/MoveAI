@@ -117,6 +117,22 @@ final class TrendsInsightsEngineTests: XCTestCase {
         XCTAssertTrue(snapshot.quickRoutine?.frequencyRecommendation.localizedCaseInsensitiveContains("week") ?? false)
     }
 
+    func testChannelResourcesNameTheirDestinationInsteadOfPromisingAnIndividualVideo() throws {
+        let resources = TrendsExpertCatalog.resources
+        XCTAssertFalse(resources.isEmpty)
+        for resource in resources {
+            XCTAssertEqual(resource.url.scheme, "https", resource.id)
+            XCTAssertEqual(resource.url.host, "www.youtube.com", resource.id)
+            let path = resource.url.path.split(separator: "/")
+            XCTAssertEqual(path.count, 1, resource.id)
+            XCTAssertTrue(path.first?.hasPrefix("@") == true, resource.id)
+            XCTAssertEqual(resource.title, "\(resource.creator) on YouTube", resource.id)
+        }
+        let first = try XCTUnwrap(TrendsExpertCatalog.filtered(for: .squatHeelsLift, movement: .squat).first)
+        XCTAssertEqual(first.creator, "Squat University")
+        XCTAssertEqual(first.url.absoluteString, "https://www.youtube.com/@SquatUniversity")
+    }
+
     func testBuildSnapshot_expertDiscoveryFiltersToPrimaryIssue() {
         let sessions: [Session] = [
             makeSession(daysAgo: 1, score: 61, feedback: [feedback(.squatBraceLeak, severity: .critical)]),
