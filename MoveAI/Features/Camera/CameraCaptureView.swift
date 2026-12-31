@@ -84,11 +84,6 @@ struct CameraCaptureView: View {
         .onAppear {
             Log.video.debug("CameraCaptureView appeared; poseEnabled=\(cameraService.isPoseDetectionEnabled), hasPose=\(cameraService.poseAnalysisService.currentPose != nil)")
             cameraService.requestPermissionAndSetup()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                if cameraService.hasPermission {
-                    setupPreviewLayer()
-                }
-            }
         }
         .disabled(cameraService.isFinishingRecording)
         // Closing the screen discards the movie, so it can't be swiped away after Stop.
@@ -112,11 +107,8 @@ struct CameraCaptureView: View {
             cameraService.cancelRecording()
             cameraService.stopSession()
         }
-        .onChange(of: cameraService.hasPermission) { hasPermission in
-            Log.video.debug("CameraCaptureView permission changed: \(hasPermission)")
-            if hasPermission {
-                setupPreviewLayer()
-            }
+        .onChange(of: cameraService.isCaptureConfigured, initial: true) { _, ready in
+            if ready { setupPreviewLayer() }
         }
     }
 
@@ -208,7 +200,16 @@ struct CameraCaptureView: View {
 
     private var bottomBar: some View {
         VStack(spacing: 20) {
-            if !cameraService.isRecording {
+            if let message = cameraService.setupError {
+                VStack(spacing: 8) {
+                    Text(message)
+                        .multilineTextAlignment(.center)
+                    Button("Retry camera") { cameraService.requestPermissionAndSetup() }
+                        .buttonStyle(CoachSecondaryButtonStyle())
+                        .accessibilityIdentifier("Camera.Retry")
+                }
+                .padding(.horizontal, 24)
+            } else if !cameraService.isRecording {
                 Text(captureTip)
                     .font(.body)
                     .foregroundColor(.white)
@@ -293,8 +294,8 @@ struct CameraCaptureView: View {
             if let previewLayer = previewLayer {
                 Log.video.debug("Camera preview layer created; gravity=\(previewLayer.videoGravity.rawValue, privacy: .public), bounds=\(previewLayer.bounds.debugDescription, privacy: .public)")
             }
-            cameraService.startSession()
         }
+        cameraService.startSession()
     }
 
     private func toggleRecording() {

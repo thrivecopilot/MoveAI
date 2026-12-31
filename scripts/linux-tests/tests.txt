@@ -30,3 +30,4 @@ TestHelpers/RunningLabeledFixtureRunner.swift
 TestHelpers/PoseCacheManager.swift
 CameraInputSwitchTests.swift
 CameraRecordingStateTests.swift
+CameraCaptureOutputsTests.swift
