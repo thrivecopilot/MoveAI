@@ -40,6 +40,17 @@ enum ProfileUnits {
     static let weightRange: ClosedRange<Double> = 50...500
     static let ageRange: ClosedRange<Double> = 10...100
 
+    /// Snap a thumb or an explicit drag to an offered whole unit without changing stored imports on read.
+    static func sliderValue(_ value: Double, in range: ClosedRange<Double>) -> Double {
+        min(range.upperBound, max(range.lowerBound, value.rounded()))
+    }
+
+    static func adjustedSliderValue(_ value: Double, increasing: Bool, in range: ClosedRange<Double>) -> Double {
+        // At or beyond an end, an outward swipe must not silently move the value the other way.
+        guard increasing ? value < range.upperBound : value > range.lowerBound else { return value }
+        return sliderValue(value + (increasing ? 1 : -1), in: range)
+    }
+
     /// An imported value can be outside the slider. It must not block saving the other fields.
     static func canSave(pounds newPounds: Double, savedKg: Double) -> Bool {
         weightRange.contains(newPounds) || (savedKg > 0 && pounds(kg: savedKg) == newPounds)

@@ -53,20 +53,17 @@ struct PersonalInfoStepView: View {
 
                 VStack(alignment: .leading, spacing: 4) {
                     measurement("Weight", value: weightText, identifier: "Weight")
-                    Slider(value: $weightPounds, in: ProfileUnits.weightRange, step: 1) { Text("Weight") }
-                        .tint(CoachTheme.Palette.ink)
+                    wholeUnitSlider("Weight", value: $weightPounds, range: ProfileUnits.weightRange)
                         .accessibilityValue(weightText)
                         .accessibilityIdentifier("DataInput.WeightSlider")
                 }
 
                 VStack(alignment: .leading, spacing: 4) {
                     measurement("Age", value: "\(age)", identifier: "Age")
-                    Slider(
-                        value: Binding(get: { Double(age) }, set: { age = Int($0) }),
-                        in: ProfileUnits.ageRange,
-                        step: 1
-                    ) { Text("Age") }
-                        .tint(CoachTheme.Palette.ink)
+                    wholeUnitSlider(
+                        "Age", value: Binding(get: { Double(age) }, set: { age = Int($0) }),
+                        range: ProfileUnits.ageRange
+                    )
                         .accessibilityValue("\(age)")
                         .accessibilityIdentifier("DataInput.AgeSlider")
                 }
@@ -109,6 +106,23 @@ struct PersonalInfoStepView: View {
 
     private var weightText: String {
         "\(Int(weightPounds)) lbs"
+    }
+
+    /// A continuous track avoids one visible tick per pound or year on iOS 26.
+    private func wholeUnitSlider(_ title: LocalizedStringKey, value: Binding<Double>, range: ClosedRange<Double>) -> some View {
+        let thumb = Binding<Double>(
+            get: { ProfileUnits.sliderValue(value.wrappedValue, in: range) },
+            set: { value.wrappedValue = ProfileUnits.sliderValue($0, in: range) }
+        )
+        return Slider(value: thumb, in: range) { Text(title) }
+            .tint(CoachTheme.Palette.ink)
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: value.wrappedValue = ProfileUnits.adjustedSliderValue(value.wrappedValue, increasing: true, in: range)
+                case .decrement: value.wrappedValue = ProfileUnits.adjustedSliderValue(value.wrappedValue, increasing: false, in: range)
+                @unknown default: break
+                }
+            }
     }
 
     private func measurement(_ title: String, value: String, identifier: String) -> some View {
