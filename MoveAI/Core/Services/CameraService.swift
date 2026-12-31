@@ -20,12 +20,11 @@ class CameraService: NSObject, ObservableObject {
     var canStartRecording: Bool { recordingState.canStart && isCaptureConfigured && sessionIsRunning && pendingSessionChanges == 0 }
     var completedRecording: CameraRecordingState.Completion? { recordingState.completion }
     @Published var recordingDuration: TimeInterval = 0
-    @Published var hasPermission = false {
-        didSet {
-            Log.video.debug("📷 CameraService: hasPermission changed from \(oldValue) to \(self.hasPermission)")
-        }
-    }
-    
+    @Published private var permissionFlow = CameraPermissionFlow(access: .notDetermined)
+    var hasPermission: Bool { permissionFlow.access == .authorized }
+    var cameraAccess: CameraAccess { permissionFlow.access }
+    var isRequestingPermission: Bool { permissionFlow.isRequesting }
+
     // Pose analysis
     @Published var poseAnalysisService = PoseAnalysisService()
     @Published var isPoseDetectionEnabled = true
@@ -33,7 +32,7 @@ class CameraService: NSObject, ObservableObject {
     @Published private(set) var setupError: String?
     
     private let sessionCommands = CameraSessionCommands()
-    private var wantsCamera = false
+    private var wantsCamera: Bool { permissionFlow.wantsCamera }
     @Published private var pendingSessionChanges = 0
     @Published private var sessionIsRunning = false
     @Published private(set) var previewLayer: AVCaptureVideoPreviewLayer?
@@ -47,53 +46,48 @@ class CameraService: NSObject, ObservableObject {
     override init() {
         super.init()
         Log.video.debug("📷 CameraService: Initializing CameraService")
-        hasPermission = AVCaptureDevice.authorizationStatus(for: .video) == .authorized
+        permissionFlow = CameraPermissionFlow(access: Self.currentAccess())
     }
     
     // MARK: - Permission Management
     
-    private func checkPermissions() {
-        Log.video.debug("📷 CameraService: Checking camera permissions...")
+    private static func currentAccess() -> CameraAccess {
         switch AVCaptureDevice.authorizationStatus(for: .video) {
-        case .authorized:
-            Log.video.debug("✅ CameraService: Camera permission already granted")
-            hasPermission = true
-            // Note: setupCaptureSession() will be called by requestPermissionAndSetup()
-        case .notDetermined:
-            Log.video.debug("❓ CameraService: Camera permission not determined, requesting...")
-            requestPermission()
-        case .denied, .restricted:
-            Log.video.error("CameraService: Camera permission denied or restricted")
-            hasPermission = false
-            errorMessage = "Camera access is required to record movements"
-        @unknown default:
-            Log.video.error("CameraService: Unknown camera permission status")
-            hasPermission = false
+        case .authorized: return .authorized
+        case .notDetermined: return .notDetermined
+        case .denied: return .denied
+        case .restricted: return .restricted
+        @unknown default: return .restricted
         }
     }
-    
-    private func requestPermission() {
-        Log.video.debug("📷 CameraService: Requesting camera permission...")
-        AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
-            DispatchQueue.main.async {
-                Log.video.debug("📷 CameraService: Permission request result: \(granted)")
-                self?.hasPermission = granted
-                if granted {
-                    Log.video.debug("✅ CameraService: Permission granted, setting up capture session...")
-                    if self?.wantsCamera == true { self?.queueSetup() }
-                } else {
-                    Log.video.error("CameraService: Permission denied")
-                    self?.errorMessage = "Camera access denied. Please enable in Settings."
+
+    private func runPermissionAction(_ action: CameraPermissionFlow.Action?) {
+        switch action {
+        case .request:
+            AVCaptureDevice.requestAccess(for: .video) { [weak self] _ in
+                // Read the live authorization when the callback reaches the main
+                // actor. Settings may already have changed it.
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    let action = self.permissionFlow.authorizationCompleted(current: Self.currentAccess())
+                    self.runPermissionAction(action)
                 }
             }
+        case .setup:
+            queueSetup()
+        case .stop:
+            cancelRecording()
+            queueStop()
+        case nil:
+            break
         }
     }
-    
+
     // MARK: - Capture Session Setup
     
     private func queueSetup() {
         enqueueSessionChange {
-            guard self.wantsCamera else { return }
+            guard self.wantsCamera, self.hasPermission else { return }
             self.setupCaptureSession()
             await self.startConfiguredSession()
         }
@@ -232,17 +226,16 @@ class CameraService: NSObject, ObservableObject {
     // MARK: - Permission & Setup Management
     
     func requestPermissionAndSetup() {
-        Log.video.debug("📷 CameraService: Requesting permission and setting up...")
-        wantsCamera = true
-        checkPermissions()
-        
-        // If permission is already granted, set up the capture session
-        if hasPermission {
-            Log.video.debug("📷 CameraService: Permission already granted, setting up capture session...")
-            queueSetup()
-        }
+        let action = permissionFlow.open(current: Self.currentAccess())
+        runPermissionAction(action)
     }
-    
+
+    /// Returning from Settings while the recording sheet is still visible.
+    func refreshPermissionAfterForeground() {
+        let action = permissionFlow.foreground(current: Self.currentAccess())
+        runPermissionAction(action)
+    }
+
     // MARK: - Session Management
     
     private func enqueueSessionChange(_ action: @escaping @MainActor () async -> Void) {
@@ -270,7 +263,11 @@ class CameraService: NSObject, ObservableObject {
     }
 
     func stopSession() {
-        wantsCamera = false
+        permissionFlow.close()
+        queueStop()
+    }
+
+    private func queueStop() {
         enqueueSessionChange {
             self.sessionIsRunning = await self.changeRunning(to: false)
             self.previewLayer = nil

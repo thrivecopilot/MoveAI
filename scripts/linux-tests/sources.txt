@@ -58,3 +58,5 @@ Core/Services/CameraInputSwitch.swift
 Core/Services/CameraRecordingState.swift
 Core/Services/CameraCaptureOutputs.swift
 Core/Services/CameraSessionCommands.swift
+
+Core/Services/CameraPermissionFlow.swift

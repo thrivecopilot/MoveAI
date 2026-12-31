@@ -32,3 +32,5 @@ CameraInputSwitchTests.swift
 CameraRecordingStateTests.swift
 CameraCaptureOutputsTests.swift
 CameraSessionCommandsTests.swift
+
+CameraPermissionFlowTests.swift
