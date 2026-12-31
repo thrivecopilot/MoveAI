@@ -33,7 +33,10 @@ final class CameraPreviewTests: XCTestCase {
     /// The camera screen makes the picture while SwiftUI is still opening the screen.
     func testPictureMadeWhileTheScreenOpensFillsIt() throws {
         let layer = AVCaptureVideoPreviewLayer()
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+        // Without a scene, the window never gives its views a size.
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
         window.rootViewController = UIHostingController(rootView: OpeningScreen(layer: layer))
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
