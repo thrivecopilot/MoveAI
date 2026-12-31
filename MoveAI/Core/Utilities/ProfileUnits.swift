@@ -36,6 +36,19 @@ enum ProfileUnits {
         return usual.contains(saved) ? usual : (usual + [saved]).sorted()
     }
 
+    /// What the sliders offer, in pounds and years.
+    static let weightRange: ClosedRange<Double> = 50...500
+    static let ageRange: ClosedRange<Double> = 10...100
+
+    /// An imported value can be outside the slider. It must not block saving the other fields.
+    static func canSave(pounds newPounds: Double, savedKg: Double) -> Bool {
+        weightRange.contains(newPounds) || (savedKg > 0 && pounds(kg: savedKg) == newPounds)
+    }
+
+    static func canSave(age: Int, savedAge: Int) -> Bool {
+        ageRange.contains(Double(age)) || (savedAge > 0 && savedAge == age)
+    }
+
     /// Height to save after an edit. The saved value stays exactly as it was unless the inches changed.
     static func editedHeight(inches newInches: Int, savedCm: Double) -> Double {
         savedCm > 0 && inches(cm: savedCm) == newInches ? savedCm : Double(newInches) * centimetersPerInch
