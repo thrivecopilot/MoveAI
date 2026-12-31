@@ -16,7 +16,8 @@ class CameraService: NSObject, ObservableObject {
     var isRecording: Bool { recordingState.isRecording }
     var isFinishingRecording: Bool { recordingState.isFinishing }
     var canSwitchCamera: Bool { recordingState.canStart }
-    var canStartRecording: Bool { recordingState.canStart && videoInput != nil && videoOutput != nil }
+    var isCaptureConfigured: Bool { hasPermission && videoInput != nil && outputs.isReady }
+    var canStartRecording: Bool { recordingState.canStart && isCaptureConfigured }
     var completedRecording: CameraRecordingState.Completion? { recordingState.completion }
     @Published var recordingDuration: TimeInterval = 0
     @Published var hasPermission = false {
@@ -29,10 +30,10 @@ class CameraService: NSObject, ObservableObject {
     @Published var poseAnalysisService = PoseAnalysisService()
     @Published var isPoseDetectionEnabled = true
     @Published var errorMessage: String?
+    @Published private(set) var setupError: String?
     
     private let captureSession = AVCaptureSession()
-    @Published private var videoOutput: AVCaptureMovieFileOutput?
-    private var videoDataOutput: AVCaptureVideoDataOutput?
+    @Published private var outputs = CameraCaptureOutputs<AVCaptureMovieFileOutput, AVCaptureVideoDataOutput>()
     private var recordingTimer: Timer?
     private var recordingStartTime: Date?
     @Published var currentCameraPosition: AVCaptureDevice.Position = .back
@@ -86,72 +87,56 @@ class CameraService: NSObject, ObservableObject {
     // MARK: - Capture Session Setup
     
     func setupCaptureSession() {
-        guard hasPermission else { 
-            Log.video.error("CameraService: No permission to setup capture session")
-            return 
-        }
-        
-        Log.video.debug("📷 CameraService: Setting up capture session...")
-        
+        guard hasPermission, canSwitchCamera else { return }
+        if isCaptureConfigured { return }
+
         captureSession.beginConfiguration()
-        
-        // Configure session preset for high quality video
+        defer { captureSession.commitConfiguration() }
         if captureSession.canSetSessionPreset(.high) {
             captureSession.sessionPreset = .high
         }
-        
-        // Add video input
-        guard let videoDevice = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: currentCameraPosition),
-              let videoInput = try? AVCaptureDeviceInput(device: videoDevice),
-              captureSession.canAddInput(videoInput) else {
-            errorMessage = "Failed to setup camera input"
-            Log.video.error("CameraService: Failed to setup camera input")
-            captureSession.commitConfiguration()
-            return
+        if videoInput == nil {
+            guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: currentCameraPosition),
+                  let input = try? AVCaptureDeviceInput(device: device),
+                  captureSession.canAddInput(input) else {
+                setupError = "No camera is connected. Retry or switch cameras."
+                return
+            }
+            captureSession.addInput(input)
+            videoInput = input
         }
-        
-        self.videoInput = videoInput
-        captureSession.addInput(videoInput)
-        Log.video.debug("✅ CameraService: Video input added for \(self.currentCameraPosition == .back ? "back" : "front") camera")
-        
-        // Add video output for recording
-        let movieOutput = AVCaptureMovieFileOutput()
-        if captureSession.canAddOutput(movieOutput) {
-            captureSession.addOutput(movieOutput)
-            videoOutput = movieOutput
-            Log.video.debug("✅ CameraService: Video output added")
-        } else {
-            Log.video.error("CameraService: Failed to add video output")
-        }
-        
-        // Add video data output for pose detection
-        let dataOutput = AVCaptureVideoDataOutput()
-        dataOutput.setSampleBufferDelegate(self, queue: DispatchQueue(label: "video.data.queue"))
-        dataOutput.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
-        
-        if captureSession.canAddOutput(dataOutput) {
-            captureSession.addOutput(dataOutput)
-            videoDataOutput = dataOutput
-            Log.video.debug("✅ CameraService: Video data output added for pose detection")
-        } else {
-            Log.video.error("CameraService: Failed to add video data output")
-        }
-        
-        // Configure video output settings
-        if let connection = movieOutput.connection(with: .video) {
-            if connection.isVideoStabilizationSupported {
+        attachMissingOutputs()
+    }
+
+    /// Called inside a configuration with an attached input. Keep anything that already worked.
+    private func attachMissingOutputs() {
+        let failure = outputs.attachMissing(movie: {
+            let movie = AVCaptureMovieFileOutput()
+            guard captureSession.canAddOutput(movie) else { return nil }
+            captureSession.addOutput(movie)
+            if let connection = movie.connection(with: .video), connection.isVideoStabilizationSupported {
                 connection.preferredVideoStabilizationMode = .auto
             }
+            return movie
+        }, frames: {
+            let frames = AVCaptureVideoDataOutput()
+            frames.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
+            frames.setSampleBufferDelegate(self, queue: DispatchQueue(label: "video.data.queue"))
+            guard captureSession.canAddOutput(frames) else { return nil }
+            captureSession.addOutput(frames)
+            return frames
+        })
+        switch failure {
+        case .movie: setupError = "The camera cannot record video yet."
+        case .frames: setupError = "The camera cannot deliver video frames yet."
+        case nil: setupError = nil
         }
-        
-        captureSession.commitConfiguration()
-        Log.video.debug("✅ CameraService: Capture session configured successfully")
     }
-    
+
     // MARK: - Recording Control
     
     func startRecording(for movementType: MovementType) {
-        guard canStartRecording, hasPermission, let videoOutput = videoOutput else {
+        guard canStartRecording, let videoOutput = outputs.movie else {
             errorMessage = "Camera not ready for recording"
             return
         }
@@ -185,7 +170,7 @@ class CameraService: NSObject, ObservableObject {
     func finishRecording() {
         guard recordingState.requestStop() else { return }
         stopRecordingTimer()
-        videoOutput?.stopRecording()
+        outputs.movie?.stopRecording()
     }
 
     func takeCompletedRecording(_ expected: CameraRecordingState.Completion) -> CameraRecordingState.Completion? {
@@ -199,7 +184,7 @@ class CameraService: NSObject, ObservableObject {
         stopRecordingTimer()
         switch action {
         case .stop:
-            videoOutput?.stopRecording()
+            outputs.movie?.stopRecording()
         case .delete(let url):
             try? FileManager.default.removeItem(at: url)
         case .none:
@@ -216,7 +201,7 @@ class CameraService: NSObject, ObservableObject {
     }
     
     func getVideoDimensions() -> CGSize {
-        guard let videoOutput = videoDataOutput,
+        guard let videoOutput = outputs.frames,
               let connection = videoOutput.connection(with: .video),
               let videoDevice = videoInput?.device else {
             Log.video.error("CameraService: Cannot get video dimensions - no video output or device")
@@ -336,7 +321,7 @@ extension CameraService: AVCaptureVideoDataOutputSampleBufferDelegate {
     
     // MARK: - Camera Flip
     
-    /// Nil on success (or if recording); otherwise a message for the camera screen.
+    /// Returns a switch alert only when the previous camera is still usable. Setup failures stay inline.
     func flipCamera() -> String? {
         guard hasPermission, canSwitchCamera else { return nil }
         let target: AVCaptureDevice.Position = currentCameraPosition == .back ? .front : .back
@@ -346,18 +331,24 @@ extension CameraService: AVCaptureVideoDataOutputSampleBufferDelegate {
             previous: videoInput, candidate: candidate,
             begin: { captureSession.beginConfiguration() }, commit: { captureSession.commitConfiguration() },
             remove: { captureSession.removeInput($0) }, canAdd: { captureSession.canAddInput($0) },
-            add: { captureSession.addInput($0) }
+            add: {
+                captureSession.addInput($0)
+                if !outputs.isReady { attachMissingOutputs() }
+            }
         )
         switch result {
         case .switched:
             videoInput = candidate
             currentCameraPosition = target
-            return nil
+            if outputs.isReady { setupError = nil }
+            return nil // A setup error, if any, is shown inline with Retry.
         case .keptPrevious:
+            if setupError != nil { return nil }
             return "The other camera is unavailable. You can keep filming with this camera."
         case .noInput:
             videoInput = nil
-            return "No camera is connected. Try switching again or reopen the camera."
+            setupError = "No camera is connected. Retry or switch cameras."
+            return nil // The inline recovery controls are actionable; do not cover them with an alert.
         }
     }
 }
