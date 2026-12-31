@@ -236,6 +236,21 @@ final class FormFeedbackCodableTests: XCTestCase {
         }
     }
 
+    /// Fault details in Trends show these as they are.
+    func testCueTextIsWrittenForPeople() {
+        for kind in MovementIssueKind.allCases {
+            guard let entry = MovementCueCatalog.entry(for: kind) else { continue }
+            for text in entry.recommendedDrills + [entry.oneLineDescription] {
+                XCTAssertFalse(text.contains("_"), "\(kind.rawValue): \(text)")
+                XCTAssertFalse(text.first?.isLowercase ?? true, "\(kind.rawValue): \(text)")
+            }
+        }
+        XCTAssertEqual(
+            MovementCueCatalog.entry(for: .muayThaiJabRearHandDropping)?.recommendedDrills,
+            ["Jab shadowboxing guard check", "Mirror jab drill"]
+        )
+    }
+
     func testMovementCueCatalogResolvesAllDefinedKinds() {
         for kind in MovementIssueKind.allCases where kind != .muayThaiAnalysisCoverageLimited {
             let entry = MovementCueCatalog.entry(for: kind)
