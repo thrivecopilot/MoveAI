@@ -217,8 +217,7 @@ final class PlaybackController: ObservableObject {
                 if seconds.isFinite, self.isPlaying, !self.seekQueue.isSeeking {
                     self.currentTime = seconds
                     if let replay = self.replay, seconds >= replay.end {
-                        self.pause()
-                        self.performSeek(to: replay.end)
+                        self.holdReplay(at: replay.end)
                     }
                 }
             }
@@ -275,14 +274,7 @@ final class PlaybackController: ObservableObject {
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self else { return }
-                if self.loops, self.isPlaying {
-                    self.performSeek(to: 0)
-                    self.player?.play()
-                } else {
-                    self.pause()
-                    self.performSeek(to: 0)
-                }
+                self?.reachedEndOfVideo()
             }
         }
     }
@@ -293,6 +285,10 @@ final class PlaybackController: ObservableObject {
 
     func play() {
         guard let player, playerStatus == .readyToPlay, !isPlaying else { return }
+        // A player that sits at the very end does not move, so start over.
+        if !seekQueue.isSeeking, duration > 0, seconds(of: player) >= duration - 0.001 {
+            performSeek(to: 0)
+        }
         player.play()
         isPlaying = true
         overlayClock.refresh()
@@ -319,6 +315,29 @@ final class PlaybackController: ObservableObject {
         setPlaybackRate(rate)
         replay = (end, rateAfter)
         play()
+    }
+
+    private func holdReplay(at end: Double) {
+        pause()
+        performSeek(to: frameTimes.holdTime(for: end, duration: duration))
+    }
+
+    private func reachedEndOfVideo() {
+        // Already paused, for example by a replay that ended just before the video did.
+        guard isPlaying else { return }
+        if seekQueue.isSeeking {
+            // The video ended just as a seek started, so play on from the new place.
+            player?.play()
+        } else if let replay {
+            // The replay was meant to stop later than the video lasts.
+            holdReplay(at: replay.end)
+        } else if loops {
+            performSeek(to: 0)
+            player?.play()
+        } else {
+            pause()
+            performSeek(to: 0)
+        }
     }
 
     private func endReplay() {

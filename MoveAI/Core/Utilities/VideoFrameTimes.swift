@@ -21,6 +21,14 @@ struct VideoFrameTimes: Equatable {
         return starts[max(0, firstIndex(after: time) - 1)]
     }
 
+    /// Where to stop so the frame at `end` stays on screen. Never later than the start of the
+    /// last frame: a player stopped at the very end can't play on.
+    func holdTime(for end: Double, duration: Double) -> Double {
+        guard duration.isFinite, duration > 0 else { return end }
+        let lastFrame = starts.last ?? duration - 1 / max(averageFrameRate, 1)
+        return max(0, min(end, lastFrame))
+    }
+
     /// Start of the frame that import extraction picks for a sample time.
     /// Must match `VideoFrameReader.forEachUniformSample`: nearest frame, later one on a tie.
     func sampledFrameStart(for sampleTime: Double) -> Double {
