@@ -27,7 +27,7 @@ struct MovementBaseline: Equatable {
     }
 }
 
-/// Compares a target session against the athlete's personal best (excluding self).
+/// Compares a target session against the athlete's best comparable score strictly before that session.
 struct SessionComparisonInsight: Equatable {
     let targetSessionId: UUID
     let targetScore: Double

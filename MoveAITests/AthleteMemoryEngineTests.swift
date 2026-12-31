@@ -156,6 +156,27 @@ final class AthleteMemoryEngineTests: XCTestCase {
 
     // MARK: - Best vs. Latest & PR Detection
 
+    func testHistoricalComparisonDoesNotTreatALaterClipAsAPreviousBest() throws {
+        let first = makeSession(daysAgo: 3, score: 90, feedback: [])
+        let later = makeSession(daysAgo: 1, score: 80, feedback: [])
+        XCTAssertNil(AthleteMemoryEngine.compareSession(first, against: [later, first]))
+    }
+
+    func testHistoricalComparisonStaysTheSameAfterALaterRecord() throws {
+        let previous = makeSession(daysAgo: 4, score: 75, feedback: [])
+        let target = makeSession(daysAgo: 3, score: 85, feedback: [])
+        let simultaneous = makeSession(daysAgo: 3, score: 92, feedback: [])
+        let later = makeSession(daysAgo: 1, score: 95, feedback: [])
+        let firstComparison = try XCTUnwrap(AthleteMemoryEngine.compareSession(target, against: [target, previous]))
+        let history = [simultaneous, previous, later, target]
+        XCTAssertTrue(firstComparison.isNewPersonalBest)
+        XCTAssertEqual(firstComparison.referenceBestSessionId, previous.id)
+        XCTAssertEqual(AthleteMemoryEngine.compareSession(target, against: history), firstComparison)
+        let latest = try XCTUnwrap(AthleteMemoryEngine.buildSnapshot(sessions: history, movement: .squat))
+        XCTAssertEqual(latest.baseline.personalBestSessionId, later.id)
+        XCTAssertEqual(latest.bestVsLatest?.referenceBestSessionId, simultaneous.id)
+    }
+
     func testCompareSession_detectsNewPersonalBestGoodUnitDeltaAndResolvedIssues() throws {
         let older = makeSession(
             daysAgo: 4,

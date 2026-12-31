@@ -132,10 +132,11 @@ enum AthleteMemoryEngine {
     ) -> SessionComparisonInsight? {
         guard let targetResult = target.analysisResult, targetResult.reliableScore != nil, judgesDepth(target) else { return nil }
 
-        let otherAnalyzed = analyzedSessions(from: history, movement: target.movementType)
-            .filter { $0.id != target.id }
+        // A later clip (or one with the exact same timestamp) is not a previous best.
+        let priorSessions = analyzedSessions(from: history, movement: target.movementType)
+            .filter { $0.id != target.id && $0.timestamp < target.timestamp }
 
-        guard let referenceBest = bestScoredSession(in: otherAnalyzed.filter(judgesDepth)),
+        guard let referenceBest = bestScoredSession(in: priorSessions.filter(judgesDepth)),
               let referenceBestResult = referenceBest.analysisResult else {
             return nil
         }
@@ -154,8 +155,7 @@ enum AthleteMemoryEngine {
             return targetRate - referenceRate
         }()
 
-        // Issues seen in prior sessions (<= target timestamp) that did not recur in target.
-        let priorSessions = otherAnalyzed.filter { $0.timestamp <= target.timestamp }
+        // Issues seen before this session that did not recur.
         let targetIssues = actionableIssueKinds(in: targetResult)
         var priorIssueCounts: [MovementIssueKind: Int] = [:]
         for session in priorSessions {
