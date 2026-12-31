@@ -19,6 +19,4 @@ P
 swift build -c release --package-path "$OUT/pkg"
 BIN="$(swift build -c release --package-path "$OUT/pkg" --show-bin-path)/PoseStress"
 [ $# -gt 0 ] || set -- test_case_1 squat_side squat_front squat_diagonal jab_only cross_only
-# Three at a time, so the Mac stays usable.
-printf '%s\n' "$@" | xargs -P 3 -I{} sh -c '"$0" "$1" "$2" {} > "$2/{}.log" 2> "$2/{}.progress" || echo "FAILED {}: $(tail -3 "$2/{}.progress")"' "$BIN" "$ROOT/MoveAITests/TestVideos" "$OUT/results"
-echo "RESULTS"; for id in "$@"; do cat "$OUT/results/$id.txt" 2>/dev/null || echo "== $id: no results"; echo; done
+exec bash "$ROOT/Tools/PoseStress/run-clips.sh" "$BIN" "$ROOT/MoveAITests/TestVideos" "$OUT/results" "$@"
