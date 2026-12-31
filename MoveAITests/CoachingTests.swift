@@ -74,6 +74,34 @@ final class CoachingTests: XCTestCase {
         XCTAssertNil(try JSONDecoder().decode(AnalysisResult.self, from: JSONSerialization.data(withJSONObject: old)).checks)
     }
 
+    func testTrendsEmptyFaultsRespectActualRecentCheckCoverage() {
+        func clip(_ checks: FormChecks?, daysAgo: Int) -> Session {
+            Session(movementType: .squat, videoURL: URL(fileURLWithPath: "/tmp/synthetic.mov"),
+                    timestamp: Date(timeIntervalSince1970: 1_760_000_000 - Double(daysAgo) * 86_400),
+                    analysisResult: AnalysisResult(score: 100, feedback: [], checks: checks),
+                    poseData: nil, notes: nil)
+        }
+        let passed = clip(FormChecks(passed: [.squatKneeValgus], notJudged: []), daysAgo: 0)
+        let partial = clip(FormChecks(passed: [.squatKneeValgus],
+                                      notJudged: [.squatDepthTooShallow, .squatForwardLean]), daysAgo: 1)
+        let unknown = clip(nil, daysAgo: 2)
+        let fault = session([.squatForwardLean], score: 75, daysAgo: 1)
+        func story(_ clips: [Session], lookback: Int = 10) -> ProgressStory {
+            ProgressStory.build(sessions: clips, movement: .squat, lookback: lookback)
+        }
+        XCTAssertEqual(story([passed]).emptyFaultsMessage, "No faults found in the recorded checks.")
+        for clips in [[partial], [unknown], [passed, partial], [passed, unknown]] {
+            let result = story(clips)
+            XCTAssertTrue(result.faults.isEmpty)
+            XCTAssertEqual(result.emptyFaultsMessage, "No tracked faults to show. Not every check was confirmed.")
+            XCTAssertEqual(result.latest?.score, 100)
+        }
+        XCTAssertEqual(story([partial, passed], lookback: 1).emptyFaultsMessage, story([passed]).emptyFaultsMessage)
+        XCTAssertNil(story([]).emptyFaultsMessage)
+        XCTAssertFalse(story([passed, fault]).faults.isEmpty)
+        XCTAssertNil(story([passed, fault]).emptyFaultsMessage)
+    }
+
     func testHistoryCardReportsPassedAndSkippedChecks() {
         func card(_ passed: [MovementIssueKind], _ skipped: [MovementIssueKind]) -> (headline: String, skipped: String?) {
             FormFault.historyCardMessage(in: AnalysisResult(

@@ -34,6 +34,9 @@ struct ProgressStory {
     let scores: [Double]
     let faults: [FaultRow]
 
+    /// Only shown when there are recent scored clips but no fault rows.
+    let emptyFaultsMessage: String?
+
     /// Score change from the first clip to the latest.
     var change: Int? {
         guard let from = first?.score, let to = latest?.score else { return nil }
@@ -65,11 +68,28 @@ struct ProgressStory {
         let judgesDepth = latest.map { sessionJudgesDepth($0) } ?? true
         let comparable = analyzed.filter { sessionJudgesDepth($0) == judgesDepth }
 
+        let recent = Array(analyzed.prefix(lookback))
+        let rows = faultRows(in: recent)
+        let emptyMessage: String?
+        if !rows.isEmpty || recent.isEmpty {
+            emptyMessage = nil
+        } else {
+            let allAssessed = recent.allSatisfy { session in
+                guard let result = session.analysisResult,
+                      case .clean = ShareWording.scoreCardTakeaway(in: result) else { return false }
+                return true
+            }
+            emptyMessage = allAssessed
+                ? "No faults found in the recorded checks."
+                : "No tracked faults to show. Not every check was confirmed."
+        }
+
         return ProgressStory(
             first: comparable.count > 1 ? comparable.last : nil,
             latest: latest,
             scores: comparable.reversed().compactMap(\.score),
-            faults: faultRows(in: Array(analyzed.prefix(lookback)))
+            faults: rows,
+            emptyFaultsMessage: emptyMessage
         )
     }
 

@@ -30,7 +30,7 @@ struct TrendsView: View {
                                 .accessibilityIdentifier(AccessibilityID.Trends.scoreLine)
                         }
                         if story.latest != nil {
-                            faultList(story.faults)
+                            faultList(story)
                         }
                     }
                     .padding(.horizontal, 20)
@@ -145,14 +145,14 @@ struct TrendsView: View {
     // MARK: - Faults
 
     @ViewBuilder
-    private func faultList(_ faults: [ProgressStory.FaultRow]) -> some View {
-        if faults.isEmpty {
-            Text("Nothing to fix in your recent clips.")
+    private func faultList(_ story: ProgressStory) -> some View {
+        if let message = story.emptyFaultsMessage {
+            Text(message)
                 .font(.body)
                 .foregroundColor(CoachTheme.Palette.muted)
         } else {
             VStack(spacing: 0) {
-                ForEach(faults) { row in
+                ForEach(story.faults) { row in
                     Button { openedFault = row } label: { faultRow(row) }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("\(AccessibilityID.Trends.fixCard).\(row.kind.rawValue)")
