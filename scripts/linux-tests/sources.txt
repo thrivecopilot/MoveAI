@@ -57,3 +57,4 @@ Features/Trends/TrendsMappings.swift
 Core/Services/CameraInputSwitch.swift
 Core/Services/CameraRecordingState.swift
 Core/Services/CameraCaptureOutputs.swift
+Core/Services/CameraSessionCommands.swift

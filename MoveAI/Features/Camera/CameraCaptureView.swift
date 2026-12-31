@@ -18,7 +18,6 @@ struct CameraCaptureView: View {
     let onRecordingComplete: (MovementRecording) -> Void
     let onSessionCreated: (Session) -> Void
 
-    @State private var previewLayer: AVCaptureVideoPreviewLayer?
     @State private var showingRecordingError = false
     @State private var switchError: String?
     @Environment(\.dismiss) private var dismiss
@@ -56,7 +55,7 @@ struct CameraCaptureView: View {
             Color.black.ignoresSafeArea()
 
             if cameraService.hasPermission {
-                CameraPreviewView(previewLayer: previewLayer)
+                CameraPreviewView(previewLayer: cameraService.previewLayer)
                     .ignoresSafeArea()
                 if cameraService.isPoseDetectionEnabled {
                     LiveFigure(
@@ -106,9 +105,6 @@ struct CameraCaptureView: View {
         .onDisappear {
             cameraService.cancelRecording()
             cameraService.stopSession()
-        }
-        .onChange(of: cameraService.isCaptureConfigured, initial: true) { _, ready in
-            if ready { setupPreviewLayer() }
         }
     }
 
@@ -283,21 +279,6 @@ struct CameraCaptureView: View {
 
     // MARK: - Camera
 
-    private func setupPreviewLayer() {
-        guard cameraService.hasPermission else {
-            Log.video.debug("CameraCaptureView waiting for camera permission")
-            return
-        }
-
-        if previewLayer == nil {
-            previewLayer = cameraService.createPreviewLayer()
-            if let previewLayer = previewLayer {
-                Log.video.debug("Camera preview layer created; gravity=\(previewLayer.videoGravity.rawValue, privacy: .public), bounds=\(previewLayer.bounds.debugDescription, privacy: .public)")
-            }
-        }
-        cameraService.startSession()
-    }
-
     private func toggleRecording() {
         if cameraService.isRecording {
             cameraService.finishRecording()
@@ -356,7 +337,7 @@ struct CameraCaptureView: View {
 
     private func flipCamera() {
         CoachHaptics.selection()
-        switchError = cameraService.flipCamera()
+        cameraService.flipCamera { switchError = $0 }
     }
 
     private func formatDuration(_ duration: TimeInterval) -> String {

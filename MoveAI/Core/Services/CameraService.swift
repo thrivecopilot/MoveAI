@@ -6,7 +6,7 @@
 //
 
 import Foundation
-import AVFoundation
+@preconcurrency import AVFoundation
 import UIKit
 import Vision
 
@@ -17,7 +17,7 @@ class CameraService: NSObject, ObservableObject {
     var isFinishingRecording: Bool { recordingState.isFinishing }
     var canSwitchCamera: Bool { recordingState.canStart }
     var isCaptureConfigured: Bool { hasPermission && videoInput != nil && outputs.isReady }
-    var canStartRecording: Bool { recordingState.canStart && isCaptureConfigured }
+    var canStartRecording: Bool { recordingState.canStart && isCaptureConfigured && sessionIsRunning && pendingSessionChanges == 0 }
     var completedRecording: CameraRecordingState.Completion? { recordingState.completion }
     @Published var recordingDuration: TimeInterval = 0
     @Published var hasPermission = false {
@@ -32,6 +32,11 @@ class CameraService: NSObject, ObservableObject {
     @Published var errorMessage: String?
     @Published private(set) var setupError: String?
     
+    private let sessionCommands = CameraSessionCommands()
+    private var wantsCamera = false
+    @Published private var pendingSessionChanges = 0
+    @Published private var sessionIsRunning = false
+    @Published private(set) var previewLayer: AVCaptureVideoPreviewLayer?
     private let captureSession = AVCaptureSession()
     @Published private var outputs = CameraCaptureOutputs<AVCaptureMovieFileOutput, AVCaptureVideoDataOutput>()
     private var recordingTimer: Timer?
@@ -47,7 +52,7 @@ class CameraService: NSObject, ObservableObject {
     
     // MARK: - Permission Management
     
-    func checkPermissions() {
+    private func checkPermissions() {
         Log.video.debug("📷 CameraService: Checking camera permissions...")
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:
@@ -75,7 +80,7 @@ class CameraService: NSObject, ObservableObject {
                 self?.hasPermission = granted
                 if granted {
                     Log.video.debug("✅ CameraService: Permission granted, setting up capture session...")
-                    self?.setupCaptureSession()
+                    if self?.wantsCamera == true { self?.queueSetup() }
                 } else {
                     Log.video.error("CameraService: Permission denied")
                     self?.errorMessage = "Camera access denied. Please enable in Settings."
@@ -86,7 +91,15 @@ class CameraService: NSObject, ObservableObject {
     
     // MARK: - Capture Session Setup
     
-    func setupCaptureSession() {
+    private func queueSetup() {
+        enqueueSessionChange {
+            guard self.wantsCamera else { return }
+            self.setupCaptureSession()
+            await self.startConfiguredSession()
+        }
+    }
+
+    private func setupCaptureSession() {
         guard hasPermission, canSwitchCamera else { return }
         if isCaptureConfigured { return }
 
@@ -194,7 +207,7 @@ class CameraService: NSObject, ObservableObject {
 
     // MARK: - Preview Layer
     
-    func createPreviewLayer() -> AVCaptureVideoPreviewLayer {
+    private func createPreviewLayer() -> AVCaptureVideoPreviewLayer {
         let previewLayer = AVCaptureVideoPreviewLayer(session: captureSession)
         previewLayer.videoGravity = .resizeAspectFill
         return previewLayer
@@ -218,46 +231,52 @@ class CameraService: NSObject, ObservableObject {
     
     // MARK: - Permission & Setup Management
     
-    func requestPermissionAndSetup(completion: (() -> Void)? = nil) {
+    func requestPermissionAndSetup() {
         Log.video.debug("📷 CameraService: Requesting permission and setting up...")
+        wantsCamera = true
         checkPermissions()
         
         // If permission is already granted, set up the capture session
         if hasPermission {
             Log.video.debug("📷 CameraService: Permission already granted, setting up capture session...")
-            setupCaptureSession()
-            completion?()
+            queueSetup()
         }
     }
     
     // MARK: - Session Management
     
-    func startSession() {
-        guard !captureSession.isRunning else { 
-            Log.video.debug("📷 CameraService: Session already running")
-            return 
-        }
-        
-        Log.video.debug("📷 CameraService: Starting capture session...")
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            self?.captureSession.startRunning()
-            Log.video.debug("✅ CameraService: Capture session started")
+    private func enqueueSessionChange(_ action: @escaping @MainActor () async -> Void) {
+        pendingSessionChanges += 1
+        sessionCommands.enqueue {
+            await action()
+            self.pendingSessionChanges -= 1
         }
     }
-    
+
+    /// Called only within a queued command, after its configuration transaction has committed.
+    private func startConfiguredSession() async {
+        guard wantsCamera, isCaptureConfigured else { return }
+        if previewLayer == nil { previewLayer = createPreviewLayer() }
+        sessionIsRunning = await changeRunning(to: true)
+        if !sessionIsRunning { setupError = "The camera did not start. Retry or switch cameras." }
+        else { setupError = nil }
+    }
+
+    private func changeRunning(to wanted: Bool) async -> Bool {
+        let session = captureSession
+        return await sessionCommands.setRunning(wanted, isRunning: { session.isRunning },
+                                               start: { session.startRunning() },
+                                               stop: { session.stopRunning() })
+    }
+
     func stopSession() {
-        guard captureSession.isRunning else { 
-            Log.video.debug("📷 CameraService: Session already stopped")
-            return 
-        }
-        
-        Log.video.debug("📷 CameraService: Stopping capture session...")
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            self?.captureSession.stopRunning()
-            Log.video.debug("✅ CameraService: Capture session stopped")
+        wantsCamera = false
+        enqueueSessionChange {
+            self.sessionIsRunning = await self.changeRunning(to: false)
+            self.previewLayer = nil
         }
     }
-    
+
     // MARK: - Pose Detection Control
     
     func enablePoseDetection() {
@@ -322,7 +341,17 @@ extension CameraService: AVCaptureVideoDataOutputSampleBufferDelegate {
     // MARK: - Camera Flip
     
     /// Returns a switch alert only when the previous camera is still usable. Setup failures stay inline.
-    func flipCamera() -> String? {
+    func flipCamera(report: @escaping @MainActor (String?) -> Void) {
+        guard wantsCamera, hasPermission, canSwitchCamera else { return }
+        enqueueSessionChange {
+            guard self.wantsCamera else { return }
+            let message = self.replaceCameraInput()
+            await self.startConfiguredSession()
+            if self.wantsCamera { report(message) }
+        }
+    }
+
+    private func replaceCameraInput() -> String? {
         guard hasPermission, canSwitchCamera else { return nil }
         let target: AVCaptureDevice.Position = currentCameraPosition == .back ? .front : .back
         let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: target)
