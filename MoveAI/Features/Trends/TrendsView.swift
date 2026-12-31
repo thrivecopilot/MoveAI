@@ -129,6 +129,8 @@ struct TrendsView: View {
                             .foregroundColor(CoachTheme.Palette.ink)
                     }
                     Text(session.timestamp.formatted(.dateTime.month(.abbreviated).day()))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
                         .font(.subheadline)
                         .foregroundColor(CoachTheme.Palette.muted)
                 }
