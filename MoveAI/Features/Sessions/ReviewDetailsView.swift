@@ -156,9 +156,9 @@ struct ReviewDetailsView: View {
 
     private func comparisonText(_ comparison: SessionComparisonInsight) -> String {
         let best = Int(comparison.referenceBestScore.rounded())
-        if comparison.isNewPersonalBest { return "Your best yet. It was \(best) before." }
-        if comparison.isMatchedPersonalBest { return "Matches your best." }
-        return "Your best is \(best)"
+        if comparison.isNewPersonalBest { return "New personal best. Previous best: \(best)." }
+        if comparison.isMatchedPersonalBest { return "Matched your previous best." }
+        return "Best before this clip: \(best)"
     }
 
     // MARK: - Faults
