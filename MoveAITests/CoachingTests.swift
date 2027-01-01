@@ -163,6 +163,40 @@ final class CoachingTests: XCTestCase {
         XCTAssertNil(ShareWording.scoreCardGrade(in: noScore))
     }
 
+    func testReviewRepCountMatchesJudgedCoverage() {
+        let partial = FormChecks(passed: [.squatKneeValgus],
+            notJudged: [.squatDepthTooShallow, .squatForwardLean, .squatIncompleteROM])
+        let adequate = FormChecks(passed: [.squatKneeValgus], notJudged: [.squatForwardLean])
+        let complete = FormChecks(passed: [.squatKneeValgus], notJudged: [])
+        func rep(_ checks: FormChecks?, total: Int = 3, good: Int = 3, feedback: [FormFeedback] = []) -> AnalysisResult {
+            AnalysisResult(score: 100, feedback: feedback,
+                analysisSummary: AnalysisSummary(unitKind: .rep, totalUnits: total, goodUnits: good,
+                    unitsNeedingAttention: total - good, warningEvents: 0), checks: checks)
+        }
+        for checks in [partial, nil, FormChecks()] as [FormChecks?] {
+            let clip = rep(checks)
+            XCTAssertEqual(clip.reliableScore, 100)
+            XCTAssertEqual(ShareWording.reviewCountText(in: clip), "3 reps")
+            XCTAssertNil(ShareWording.count(in: clip)?.clean)
+        }
+        XCTAssertEqual(ShareWording.reviewCountText(in: rep(nil, total: 1, good: 1)), "1 rep")
+        for checks in [adequate, complete] {
+            XCTAssertEqual(ShareWording.reviewCountText(in: rep(checks, good: 2)), "2 of 3 reps looked good")
+        }
+        XCTAssertNil(ShareWording.reviewCountText(in: rep(complete, feedback: [item(.squatCaptureQualityLimited, .critical)])))
+        XCTAssertNil(ShareWording.reviewCountText(in: rep(complete, total: 0, good: 0)))
+    }
+
+    func testReviewUnitCountPreservesStrikeDisclosureAndOmitsSegments() {
+        let strikes = AnalysisSummary(unitKind: .strike, totalUnits: 5, goodUnits: 2,
+            unitsNeedingAttention: 1, warningEvents: 1, uncheckedUnits: 2)
+        let clip = AnalysisResult(score: 85, feedback: [], analysisSummary: strikes)
+        XCTAssertEqual(ShareWording.reviewCountText(in: clip), "2 of 5 strikes looked good. 2 not fully checked.")
+        let run = AnalysisSummary(unitKind: .attempt, totalUnits: 1, goodUnits: 1,
+            unitsNeedingAttention: 0, warningEvents: 0)
+        XCTAssertNil(ShareWording.reviewCountText(in: AnalysisResult(score: 100, feedback: [], analysisSummary: run)))
+    }
+
     func testSharedCountsAndHighlightFallbackRespectCheckCoverage() {
         func result(_ kind: AnalysisUnitKind?, _ checks: FormChecks?, total: Int = 3) -> AnalysisResult {
             let summary = kind.map { AnalysisSummary(unitKind: $0, totalUnits: total, goodUnits: total,
