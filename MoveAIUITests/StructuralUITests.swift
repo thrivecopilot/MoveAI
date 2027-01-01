@@ -476,7 +476,7 @@ final class StructuralUITests: XCTestCase {
 
     func testDelayedVideoHandoffIsCancellableBeforeAnalysis() throws {
         app = launchScenario("VideoImport_delayed", appearance: .light)
-        assertExists("VideoImport.Preparation")
+        assertExists("VideoImport.Preparation", timeout: 5, "Preparing the selected video must be visible before analysis")
         XCTAssertTrue(app.staticTexts["Getting your video ready"].exists)
         XCTAssertFalse(app.buttons["Open Photos"].exists)
         XCTAssertFalse(app.staticTexts["0%"].exists)
