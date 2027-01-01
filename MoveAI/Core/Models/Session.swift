@@ -196,10 +196,46 @@ struct SessionMetadata: Codable {
 
 @MainActor
 class SessionManager: ObservableObject {
-    @Published var sessions: [Session] = []
+    @Published var sessions: [Session] = [] {
+        didSet {
+            guard !pendingSaveIDs.isEmpty else { return }
+            let live = Set(sessions.map(\.id))
+            if let visibleSaveErrorID, !live.contains(visibleSaveErrorID) { lastStorageError = nil }
+            if pendingSaveIDs.contains(where: { !live.contains($0) }) {
+                pendingSaveIDs.removeAll { !live.contains($0) }
+            }
+        }
+    }
     /// User-visible description of the most recent storage failure. Saves and
     /// deletes previously failed silently; the active screen presents this until acknowledged.
-    @Published var lastStorageError: String?
+    @Published var lastStorageError: String? {
+        didSet { visibleSaveErrorID = nil }
+    }
+    // Only failed interactive writes are retryable. No clip contents are duplicated
+    // or persisted here. Look up the latest live session when retry actually runs.
+    @Published private var pendingSaveIDs: [UUID] = []
+    private var visibleSaveErrorID: UUID?
+
+    var nextPendingSave: Session? {
+        guard let id = pendingSaveIDs.first else { return nil }
+        return sessions.first { $0.id == id }
+    }
+
+    func retrySave(for id: UUID) {
+        guard pendingSaveIDs.contains(id), let session = sessions.first(where: { $0.id == id }) else { return }
+        persistInteractiveSave(session)
+        updateSessionsIndex()
+    }
+
+    private func persistInteractiveSave(_ session: Session) {
+        if saveSession(session) {
+            if pendingSaveIDs.contains(session.id) { pendingSaveIDs.removeAll { $0 == session.id } }
+            if visibleSaveErrorID == session.id { lastStorageError = nil }
+        } else {
+            if !pendingSaveIDs.contains(session.id) { pendingSaveIDs.append(session.id) }
+            visibleSaveErrorID = session.id
+        }
+    }
 
     func acknowledgeStorageError(_ message: String) {
         // A stale dismiss action must not clear a newer failure.
@@ -214,10 +250,7 @@ class SessionManager: ObservableObject {
     /// @Published: hydration happens during view body evaluation.
     private var poseDataCache: [UUID: [PoseDetectionResult]] = [:]
 
-    private var sessionsDirectory: URL {
-        let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        return documentsPath.appendingPathComponent("Sessions", isDirectory: true)
-    }
+    private let sessionsDirectory: URL
 
     /// Pose data sidecars. Kept out of session files so launch stays fast, and
     /// excluded from backup because poses are regenerable from the video.
@@ -237,8 +270,11 @@ class SessionManager: ObservableObject {
         return posesDirectory.appendingPathComponent("\(sessionId.uuidString).json")
     }
     
-    init(userDefaults: UserDefaults = .standard) {
+    init(userDefaults: UserDefaults = .standard, sessionsDirectory: URL? = nil) {
         self.userDefaults = userDefaults
+        self.sessionsDirectory = sessionsDirectory ?? FileManager.default.urls(
+            for: .documentDirectory, in: .userDomainMask
+        )[0].appendingPathComponent("Sessions", isDirectory: true)
         setupSessionsDirectory()
         migrateFromUserDefaultsIfNeeded()
         loadSessions()
@@ -246,14 +282,23 @@ class SessionManager: ObservableObject {
     
     func addSession(_ session: Session) {
         sessions.append(session)
-        saveSession(session)
+        persistInteractiveSave(session)
         updateSessionsIndex()
     }
     
     func updateSession(_ session: Session) {
         if let index = sessions.firstIndex(where: { $0.id == session.id }) {
-            sessions[index] = session
-            saveSession(session)
+            // A metadata-only edit preserves the previous poses. After a
+            // failed sidecar write their only good copy may still be in memory.
+            let latest: Session
+            if pendingSaveIDs.contains(session.id), session.poseData == nil,
+               let pendingPoses = sessions[index].poseData {
+                latest = sessionByReplacingPoseData(session, poseData: pendingPoses)
+            } else {
+                latest = session
+            }
+            sessions[index] = latest
+            persistInteractiveSave(latest)
             updateSessionsIndex()
         }
     }
