@@ -34,6 +34,7 @@ enum UIScenario: String, CaseIterable {
     case trendsSquatFocus = "Trends_squat_focus"
     case muayThaiTechniqueSelection = "MuayThai_techniqueSelection"
     case homeEmpty = "Home_empty"
+    case videoImportDelayed = "VideoImport_delayed"
     case videoImportIdle = "VideoImport_idle"
     case videoImportProcessing = "VideoImport_processing"
     case videoReviewIssuesEmptyMedium = "VideoReview_issues_empty_medium"
@@ -248,6 +249,15 @@ private enum ScenarioViews {
             return AnyView(MuayThaiTechniqueSelectionView { _, _ in })
         case .homeEmpty:
             return AnyView(MovementMasteryHomeView(sessionManager: sessionManager))
+        case .videoImportDelayed:
+            // Exercise the real handoff pipeline, with no Photos library access.
+            return AnyView(VideoImportView(
+                movementType: .squat, sessionManager: sessionManager,
+                previewTransfer: {
+                    try await Task.sleep(for: .seconds(60))
+                    throw VideoImportError.failedToLoadVideo
+                }, onVideoProcessed: { _ in }, onSessionCreated: { _ in }
+            ))
         case .videoImportIdle:
             return AnyView(
                 VideoImportView(
@@ -403,6 +413,7 @@ private enum ScenarioFixtures {
              .dataInputPrefilled,
              .homeEmpty,
              .videoImportIdle,
+             .videoImportDelayed,
              .videoImportProcessing,
              .trendsEmpty:
             return []

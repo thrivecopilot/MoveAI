@@ -60,3 +60,4 @@ Core/Services/CameraCaptureOutputs.swift
 Core/Services/CameraSessionCommands.swift
 
 Core/Services/CameraPermissionFlow.swift
+Core/Services/VideoImportFlow.swift

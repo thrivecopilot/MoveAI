@@ -20,7 +20,7 @@ struct VideoImportView: View {
     let onVideoProcessed: (MovementRecording) -> Void
     let onSessionCreated: (Session) -> Void
 
-    @StateObject private var videoProcessor = VideoProcessor()
+    @State private var flow = VideoImportFlow<VideoProcessor.ProcessingStep>()
     @State private var selectedItem: PhotosPickerItem?
     @State private var errorMessage: String?
     @State private var showingError = false
@@ -28,6 +28,7 @@ struct VideoImportView: View {
     @State private var firstFrame: UIImage?
     @State private var importTask: Task<Void, Never>?
     private let previewProcessingProgress: Double?
+    private let previewTransfer: (@MainActor () async throws -> URL)?
     private let previewProcessingStep: VideoProcessor.ProcessingStep?
 
     @Environment(\.dismiss) private var dismiss
@@ -38,6 +39,7 @@ struct VideoImportView: View {
         fightStance: FightStance? = nil,
         sessionManager: SessionManager,
         previewProcessingProgress: Double? = nil,
+        previewTransfer: (@MainActor () async throws -> URL)? = nil,
         previewProcessingStep: VideoProcessor.ProcessingStep? = nil,
         onVideoProcessed: @escaping (MovementRecording) -> Void,
         onSessionCreated: @escaping (Session) -> Void
@@ -47,21 +49,22 @@ struct VideoImportView: View {
         self.fightStance = fightStance
         self.sessionManager = sessionManager
         self.previewProcessingProgress = previewProcessingProgress
+        self.previewTransfer = previewTransfer
         self.previewProcessingStep = previewProcessingStep
         self.onVideoProcessed = onVideoProcessed
         self.onSessionCreated = onSessionCreated
     }
 
     private var isShowingProcessing: Bool {
-        videoProcessor.isProcessing || previewProcessingProgress != nil
+        flow.attempt != nil || previewProcessingProgress != nil
     }
 
     private var displayedProgress: Double {
-        previewProcessingProgress ?? videoProcessor.progress
+        previewProcessingProgress ?? flow.progress ?? 0
     }
 
     private var displayedStep: VideoProcessor.ProcessingStep {
-        previewProcessingStep ?? videoProcessor.currentStep
+        previewProcessingStep ?? flow.step ?? .idle
     }
 
     var body: some View {
@@ -70,7 +73,17 @@ struct VideoImportView: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityIdentifier("VideoImport.BackgroundCanvas")
 
-            if isShowingProcessing {
+            if flow.isPreparing {
+                VStack(spacing: 16) {
+                    ProgressView().accessibilityHidden(true)
+                    Text("Getting your video ready").font(.title2.bold())
+                    Button("Cancel", action: cancelAndDismiss)
+                        .buttonStyle(CoachPrimaryButtonStyle())
+                }
+                .padding(20)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("VideoImport.Preparation")
+            } else if isShowingProcessing {
                 processingView
                     .transition(.opacity)
             } else {
@@ -88,13 +101,13 @@ struct VideoImportView: View {
         }
         .interactiveDismissDisabled(isShowingProcessing)
         .onChange(of: selectedItem) { _, newItem in
-            importTask?.cancel()
-            importTask = Task {
-                await processSelectedVideo(newItem)
-            }
+            guard let newItem else { return }
+            beginImport { try await importedVideoURL(from: newItem) }
         }
-        // Closed while Photos was still handing over the video, or while it was being read.
-        .onDisappear { importTask?.cancel() }
+        .onAppear {
+            if let previewTransfer { beginImport(receiveCopy: previewTransfer) }
+        }
+        .onDisappear { cancelImport() }
         .alert("Couldn't use that video", isPresented: $showingError) {
             Button("OK") { selectedItem = nil }
         } message: {
@@ -192,10 +205,7 @@ struct VideoImportView: View {
             .padding(.top, 24)
             .accessibilityHidden(true)
 
-            Button("Cancel") {
-                importTask?.cancel()
-                dismiss()
-            }
+            Button("Cancel", action: cancelAndDismiss)
             .font(.headline)
             .foregroundColor(ink)
             .frame(maxWidth: .infinity, minHeight: 56)
@@ -246,54 +256,53 @@ struct VideoImportView: View {
 
     // MARK: - Video Processing
 
-    private func processSelectedVideo(_ item: PhotosPickerItem?) async {
-        guard let item = item else { return }
-        // This app's own copy. Without a session nothing would ever show or remove it.
-        var copy: URL?
+    @MainActor private func cancelImport() {
+        flow.reset()
+        importTask?.cancel()
+        importTask = nil
+    }
 
-        do {
-            let tempURL = try await importedVideoURL(from: item)
-            copy = tempURL
-            try Task.checkCancellation()
-            let videoURL = try VideoStorage.importToPermanentStorage(tempURL)
-            copy = videoURL
-            firstFrame = await Self.firstFrame(of: videoURL)
+    @MainActor private func cancelAndDismiss() {
+        cancelImport()
+        dismiss()
+    }
 
-            let recording = try await videoProcessor.processVideo(
-                videoURL,
-                movementType: movementType,
-                technique: technique,
-                fightStance: fightStance
-            ) { _ in }
-            try Task.checkCancellation()
-
-            await MainActor.run {
-                let session = Session(
-                    movementType: recording.movementType,
-                    technique: recording.technique,
-                    fightStance: recording.fightStance,
-                    videoURL: recording.videoURL,
-                    timestamp: recording.timestamp,
-                    // An empty list means the clip was read and has nobody in it.
-                    poseData: recording.poseData.map { $0.showNobody ? [] : $0 },
-                    isRecordedLive: false
-                )
-
-                sessionManager.addSession(session)
-                CoachHaptics.success()
-
-                onVideoProcessed(recording)
-                onSessionCreated(session)
-            }
-
-        } catch {
-            if let copy { try? FileManager.default.removeItem(at: copy) }
-            // Cancelled on purpose, so there is nothing to say.
-            guard !Task.isCancelled else { return }
-            await MainActor.run {
-                errorMessage = error.localizedDescription
-                showingError = true
-            }
+    @MainActor private func beginImport(receiveCopy: @escaping @MainActor () async throws -> URL) {
+        importTask?.cancel()
+        let id = flow.begin()
+        firstFrame = nil
+        errorMessage = nil
+        showingError = false
+        importTask = Task { @MainActor in
+            await flow.run(id, receiveCopy: receiveCopy,
+                moveCopy: VideoStorage.importToPermanentStorage,
+                thumbnail: { await Self.firstFrame(of: $0) },
+                analyze: { videoURL, frame in
+                    firstFrame = frame
+                    let processor = VideoProcessor()
+                    return try await processor.processVideo(videoURL, movementType: movementType,
+                        technique: technique, fightStance: fightStance) { value in
+                        flow.report(value, step: processor.currentStep, for: id)
+                    }
+                }, commit: { recording in
+                    let session = Session(
+                        movementType: recording.movementType,
+                        technique: recording.technique,
+                        fightStance: recording.fightStance,
+                        videoURL: recording.videoURL,
+                        timestamp: recording.timestamp,
+                        poseData: recording.poseData.map { $0.showNobody ? [] : $0 },
+                        isRecordedLive: false
+                    )
+                    sessionManager.addSession(session)
+                    CoachHaptics.success()
+                    onVideoProcessed(recording)
+                    onSessionCreated(session)
+                }, failed: { error in
+                    selectedItem = nil // allow picking the same asset after a failure
+                    errorMessage = error.localizedDescription
+                    showingError = true
+                })
         }
     }
 
@@ -310,6 +319,7 @@ struct VideoImportView: View {
             return movie.url
         }
 
+        try Task.checkCancellation()
         guard let data = try await item.loadTransferable(type: Data.self) else {
             throw VideoImportError.failedToLoadVideo
         }
@@ -317,7 +327,8 @@ struct VideoImportView: View {
         let tempURL = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString)
             .appendingPathExtension("mov")
-        try data.write(to: tempURL)
+        try Task.checkCancellation()
+        try data.write(to: tempURL, options: .atomic)
         return tempURL
     }
 }

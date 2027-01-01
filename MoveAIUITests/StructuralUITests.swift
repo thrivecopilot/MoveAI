@@ -474,6 +474,18 @@ final class StructuralUITests: XCTestCase {
     // MARK: - Video Import: Processing (Full-Width Guard)
     // =========================================================================
 
+    func testDelayedVideoHandoffIsCancellableBeforeAnalysis() throws {
+        app = launchScenario("VideoImport_delayed", appearance: .light)
+        assertExists("VideoImport.Preparation", timeout: 5, "Preparing the selected video must be visible before analysis")
+        XCTAssertTrue(app.staticTexts["Getting your video ready"].exists)
+        XCTAssertFalse(app.buttons["Open Photos"].exists)
+        XCTAssertFalse(app.staticTexts["0%"].exists)
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.buttons["Open Photos"].waitForExistence(timeout: 3))
+        XCTAssertFalse(element("VideoImport.Preparation").exists)
+        XCTAssertFalse(app.alerts["Couldn't use that video"].exists)
+    }
+
     func testVideoImportProcessing_fillsFullScreenWidthWithoutCropping() throws {
         app = launchScenario("VideoImport_processing", appearance: .dark)
 
