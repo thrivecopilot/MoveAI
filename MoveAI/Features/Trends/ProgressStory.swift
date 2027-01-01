@@ -5,7 +5,7 @@ struct ProgressStory {
     struct FaultRow: Identifiable, Equatable {
         enum Status: Equatable {
             case active
-            /// How many clips in a row it has been gone, newest first.
+            /// Consecutive assessed clips with no observed fault, newest checked clip first.
             case fixed(cleanSessions: Int)
         }
 
@@ -21,8 +21,8 @@ struct ProgressStory {
         var detail: String {
             switch status {
             case .active: return lines.cue
-            case .fixed(cleanSessions: 1): return "Gone last time"
-            case .fixed(cleanSessions: let sessions): return "Fixed. Clean for \(sessions) sessions"
+            case .fixed(cleanSessions: 1): return "Not seen in last checked clip"
+            case .fixed(cleanSessions: let sessions): return "Not seen in last \(sessions) checked clips"
             }
         }
     }

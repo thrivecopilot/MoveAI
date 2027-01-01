@@ -337,6 +337,7 @@ final class CoachingTests: XCTestCase {
             IssueCoverage.observableSessions(for: kind, in: [quick, clean, slow]).map(\.id), [clean.id, slow.id])
         let row = ProgressStory.build(sessions: [quick, clean, slow], movement: .muayThai).faults.first { $0.kind == kind }
         XCTAssertEqual(row?.status, .fixed(cleanSessions: 1))
+        XCTAssertEqual(row?.detail, "Not seen in last checked clip")
 
         let slowAndQuick = jabs([item(kind, at: 1)], unchecked: 4, daysAgo: 0)
         XCTAssertEqual(
@@ -391,8 +392,19 @@ final class CoachingTests: XCTestCase {
         XCTAssertTrue(IssueCoverage.canObserve(kind, in: assessedMixed.analysisResult!, movement: .muayThai))
         let rowAfter = ProgressStory.build(sessions: [clean] + history, movement: .muayThai).faults.first { $0.kind == kind }
         XCTAssertEqual(rowAfter?.status, .fixed(cleanSessions: 1))
-        let rowAfterMixed = ProgressStory.build(sessions: [assessedMixed, clean] + history, movement: .muayThai).faults.first { $0.kind == kind }
+        XCTAssertEqual(rowAfter?.detail, "Not seen in last checked clip")
+        let laterSkip = clip(.roundhouseKick, daysAgo: -2,
+                             checks: FormChecks(notJudged: [.muayThaiRoundhouseNoSupportFootPivot]))
+        let betweenSkip = clip(nil, daysAgo: -0.5, checks: FormChecks())
+        let separatedHistory = [laterSkip, assessedMixed, betweenSkip, clean] + history
+        let rowAfterMixed = ProgressStory.build(sessions: separatedHistory, movement: .muayThai).faults.first { $0.kind == kind }
         XCTAssertEqual(rowAfterMixed?.status, .fixed(cleanSessions: 2))
+        XCTAssertEqual(rowAfterMixed?.detail, "Not seen in last 2 checked clips")
+        XCTAssertEqual(rowAfterMixed?.count, rowAfter?.count)
+        let recurrence = clip(.jab, daysAgo: -3, checks: nil, feedback: [item(kind)])
+        let rowAfterRecurrence = ProgressStory.build(sessions: [recurrence] + separatedHistory, movement: .muayThai).faults.first { $0.kind == kind }
+        XCTAssertEqual(rowAfterRecurrence?.status, .active)
+        XCTAssertEqual(rowAfterRecurrence?.detail, rowAfterRecurrence?.lines.cue)
     }
 
     func testMuayThaiCoverageStillAllowsPersonalBestButNotFalseResolution() throws {
