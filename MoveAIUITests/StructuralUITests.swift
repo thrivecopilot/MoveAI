@@ -474,6 +474,18 @@ final class StructuralUITests: XCTestCase {
     // MARK: - Video Import: Processing (Full-Width Guard)
     // =========================================================================
 
+    func testDelayedVideoHandoffIsCancellableBeforeAnalysis() throws {
+        app = launchScenario("VideoImport_delayed", appearance: .light)
+        assertExists("VideoImport.Preparation", timeout: 5, "Preparing the selected video must be visible before analysis")
+        XCTAssertTrue(app.staticTexts["Getting your video ready"].exists)
+        XCTAssertFalse(app.buttons["Open Photos"].exists)
+        XCTAssertFalse(app.staticTexts["0%"].exists)
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.buttons["Open Photos"].waitForExistence(timeout: 3))
+        XCTAssertFalse(element("VideoImport.Preparation").exists)
+        XCTAssertFalse(app.alerts["Couldn't use that video"].exists)
+    }
+
     func testVideoImportProcessing_fillsFullScreenWidthWithoutCropping() throws {
         app = launchScenario("VideoImport_processing", appearance: .dark)
 
@@ -507,6 +519,7 @@ final class StructuralUITests: XCTestCase {
         app = launchScenario("VideoReview_issues_empty_medium", appearance: .dark)
         assertExists(AID.ReviewDetails.noFaults, timeout: 5, "A clean clip must say so")
         assertExists(AID.ReviewDetails.checks, timeout: 5, "A clean clip must list what was checked")
+        XCTAssertEqual(element(AID.ReviewDetails.reps).label, "3 reps", "One judged check and three skipped checks support the total only")
         XCTAssertTrue(app.staticTexts["Knees stayed out"].exists, "Passed checks must be named")
         XCTAssertTrue(app.staticTexts["Couldn't be judged from this clip"].exists, "Unjudged checks must be kept apart")
     }
@@ -524,6 +537,7 @@ final class StructuralUITests: XCTestCase {
         app = launchScenario("VideoReview_diagonal_expanded", appearance: .dark)
 
         assertExists(AID.ReviewDetails.personalBest, timeout: 5, "Comparison must appear when history exists")
+        XCTAssertEqual(element(AID.ReviewDetails.reps).label, "3 of 3 reps looked good", "Sufficiently judged clips keep their good count")
         app.buttons["About this clip"].firstMatch.tap()
         XCTAssertTrue(
             app.staticTexts["Filmed at an angle, so depth and knees were checked but lean wasn't."]

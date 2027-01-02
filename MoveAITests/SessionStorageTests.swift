@@ -82,6 +82,104 @@ final class SessionStorageTests: XCTestCase {
     }
 
 
+    // MARK: - Retrying interactive session saves
+
+    private func blockSave(_ session: Session, sidecar: Bool = false) throws -> URL {
+        let base = sidecar ? sessionsDirectory.appendingPathComponent("Poses") : sessionsDirectory!
+        let record = base.appendingPathComponent(session.id.uuidString + ".json")
+        try FileManager.default.createDirectory(at: record, withIntermediateDirectories: false)
+        return record
+    }
+
+    func testRetryAfterFullRecordWriteFailureSavesSameClipOnce() throws {
+        let manager = SessionManager()
+        let video = try makeVideoFile(named: "retry-record.mov")
+        let clip = Session(movementType: .squat, videoURL: video, poseData: makePoseData())
+        let blocked = try blockSave(clip)
+        manager.addSession(clip)
+        manager.retrySave(for: clip.id) // still blocked
+        XCTAssertEqual(manager.sessions.map(\.id), [clip.id])
+        XCTAssertEqual(manager.nextPendingSave?.id, clip.id)
+        XCTAssertTrue(SessionManager().sessions.isEmpty, "An index entry isn't a saved session")
+        manager.acknowledgeStorageError(try XCTUnwrap(manager.lastStorageError))
+        XCTAssertNil(manager.lastStorageError)
+        XCTAssertEqual(manager.nextPendingSave?.id, clip.id, "Acknowledging a notice must not discard the retry")
+        try FileManager.default.removeItem(at: blocked)
+        manager.retrySave(for: clip.id)
+        manager.retrySave(for: clip.id) // stale tap
+        XCTAssertNil(manager.nextPendingSave)
+        XCTAssertNil(manager.lastStorageError)
+        let reopened = SessionManager()
+        XCTAssertEqual(reopened.sessions.map(\.id), [clip.id])
+        let restored = reopened.hydratedSession(try XCTUnwrap(reopened.sessions.first))
+        XCTAssertEqual(restored.videoURL, video)
+        XCTAssertEqual(restored.poseData?.count, 3)
+        XCTAssertEqual(try Data(contentsOf: video), Data("fake video".utf8))
+    }
+
+    func testRetryAfterSidecarFailureKeepsLatestEditsAndUnwrittenPoses() throws {
+        let manager = SessionManager()
+        let video = try makeVideoFile(named: "retry-poses.mov")
+        let clip = Session(movementType: .squat, videoURL: video, poseData: makePoseData(frames: 5))
+        let blocked = try blockSave(clip, sidecar: true)
+        manager.addSession(clip)
+        // Metadata-only saves normally keep the existing sidecar.
+        manager.updateSession(Session(id: clip.id, movementType: .squat, videoURL: video,
+                                      timestamp: clip.timestamp, analysisResult: AnalysisResult(score: 82, feedback: []),
+                                      notes: "Latest synthetic note"))
+        XCTAssertEqual(manager.nextPendingSave?.id, clip.id)
+        try FileManager.default.removeItem(at: blocked)
+        manager.retrySave(for: clip.id)
+        let reopened = SessionManager()
+        let saved = reopened.hydratedSession(try XCTUnwrap(reopened.sessions.first))
+        XCTAssertEqual(saved.id, clip.id)
+        XCTAssertEqual(saved.analysisResult?.score, 82)
+        XCTAssertEqual(saved.notes, "Latest synthetic note")
+        XCTAssertEqual(saved.poseData?.map(\.frameIndex), [0, 1, 2, 3, 4])
+        XCTAssertNil(manager.nextPendingSave)
+        XCTAssertNil(manager.lastStorageError)
+    }
+
+    func testMultiplePendingSavesStayBoundToTheirIDs() throws {
+        let manager = SessionManager()
+        let a = makeSession(videoURL: try makeVideoFile(named: "retry-a.mov"))
+        let b = makeSession(videoURL: try makeVideoFile(named: "retry-b.mov"))
+        let c = makeSession(videoURL: try makeVideoFile(named: "retry-c.mov"))
+        let blockedA = try blockSave(a), blockedB = try blockSave(b)
+        manager.addSession(a)
+        manager.addSession(b)
+        let bNotice = try XCTUnwrap(manager.lastStorageError)
+        manager.addSession(c)
+        XCTAssertEqual(manager.nextPendingSave?.id, a.id)
+        XCTAssertEqual(manager.lastStorageError, bNotice)
+        try FileManager.default.removeItem(at: blockedA)
+        manager.retrySave(for: a.id)
+        XCTAssertEqual(manager.nextPendingSave?.id, b.id)
+        XCTAssertEqual(manager.lastStorageError, bNotice, "Saving A must not clear B's later warning")
+        try FileManager.default.removeItem(at: blockedB)
+        manager.retrySave(for: b.id)
+        XCTAssertNil(manager.nextPendingSave)
+        XCTAssertNil(manager.lastStorageError)
+        let ids = SessionManager().sessions.map(\.id)
+        XCTAssertEqual(Set(ids), Set([a.id, b.id, c.id]))
+        XCTAssertEqual(ids.count, 3)
+    }
+
+    func testRetryNeverRecreatesRemovedSessionOrClearsUnrelatedNotice() throws {
+        let manager = SessionManager()
+        let clip = makeSession(videoURL: try makeVideoFile(named: "retry-removed.mov"))
+        let blocked = try blockSave(clip)
+        manager.addSession(clip)
+        manager.lastStorageError = "A different storage operation failed."
+        try FileManager.default.removeItem(at: blocked)
+        XCTAssertTrue(manager.deleteSession(clip))
+        manager.retrySave(for: clip.id)
+        XCTAssertNil(manager.nextPendingSave)
+        XCTAssertEqual(manager.lastStorageError, "A different storage operation failed.")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: blocked.path))
+        XCTAssertTrue(SessionManager().sessions.isEmpty)
+    }
+
     // MARK: - Legacy defaults migration
 
     private func migrationDefaults() throws -> (UserDefaults, String) {

@@ -223,20 +223,25 @@ struct VideoReviewLayoutView: View {
     }
 
     private var shade: some View {
-        VStack(spacing: 0) {
-            LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .top, endPoint: .bottom)
-                .frame(height: 150)
-            Spacer(minLength: 0)
-            LinearGradient(
-                stops: [
-                    .init(color: .clear, location: 0),
-                    .init(color: .black.opacity(0.75), location: 0.5),
-                    .init(color: .black.opacity(0.92), location: 1),
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .frame(height: 400)
+        GeometryReader { geometry in
+            // The decorative gradients must not impose a minimum height on the
+            // review. In landscape (or a short window), scale them together.
+            let scale = min(1, geometry.size.height / 550)
+            VStack(spacing: 0) {
+                LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 150 * scale)
+                Spacer(minLength: 0)
+                LinearGradient(
+                    stops: [
+                        .init(color: .clear, location: 0),
+                        .init(color: .black.opacity(0.75), location: 0.5),
+                        .init(color: .black.opacity(0.92), location: 1),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: 400 * scale)
+            }
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)

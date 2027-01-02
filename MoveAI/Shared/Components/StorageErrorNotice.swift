@@ -8,22 +8,37 @@ private struct StorageErrorNotice: ViewModifier {
 
     func body(content: Content) -> some View {
         content.safeAreaInset(edge: .top, spacing: 0) {
-            if isVisible, let message = sessionManager.lastStorageError {
+            if isVisible && (sessionManager.lastStorageError != nil || sessionManager.nextPendingSave != nil) {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
                         Text("Storage problem")
                             .font(.headline)
                             .accessibilityAddTraits(.isHeader)
                         Spacer()
-                        Button("OK") { sessionManager.acknowledgeStorageError(message) }
-                            .font(.headline)
-                            .frame(minWidth: 44, minHeight: 44)
-                            .accessibilityIdentifier("StorageError.dismiss")
+                        if let message = sessionManager.lastStorageError {
+                            Button("OK") { sessionManager.acknowledgeStorageError(message) }
+                                .font(.headline)
+                                .frame(minWidth: 44, minHeight: 44)
+                                .accessibilityIdentifier("StorageError.dismiss")
+                        }
                     }
-                    Text(message)
-                        .font(.subheadline)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("StorageError.message")
+                    if let message = sessionManager.lastStorageError {
+                        Text(message)
+                            .font(.subheadline)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("StorageError.message")
+                    }
+                    if let clip = sessionManager.nextPendingSave {
+                        Text("Not fully saved: \(clip.displayName), \(clip.formattedDate). Keep the app open until it saves.")
+                            .font(.subheadline)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("StorageError.pendingClip")
+                        Button("Retry Save") { sessionManager.retrySave(for: clip.id) }
+                            .font(.headline)
+                            .frame(minHeight: 44)
+                            .accessibilityLabel("Retry saving \(clip.displayName) from \(clip.formattedDate)")
+                            .accessibilityIdentifier("StorageError.retry")
+                    }
                 }
                 .foregroundStyle(CoachTheme.Palette.ink)
                 .padding(.horizontal, 16)

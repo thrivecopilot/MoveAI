@@ -34,6 +34,7 @@ enum UIScenario: String, CaseIterable {
     case trendsSquatFocus = "Trends_squat_focus"
     case muayThaiTechniqueSelection = "MuayThai_techniqueSelection"
     case homeEmpty = "Home_empty"
+    case videoImportDelayed = "VideoImport_delayed"
     case videoImportIdle = "VideoImport_idle"
     case videoImportProcessing = "VideoImport_processing"
     case videoReviewIssuesEmptyMedium = "VideoReview_issues_empty_medium"
@@ -123,8 +124,14 @@ struct ScenarioHostView: View {
 
         ScenarioFixtures.configurePersistentState(for: scenario)
 
-        let manager = SessionManager()
-        manager.sessions = ScenarioFixtures.sessions(for: scenario)
+        let manager: SessionManager
+        if scenario == .sessionHistoryEmpty, ProcessInfo.processInfo.arguments.contains("--uitesting"),
+           ProcessInfo.processInfo.arguments.contains("-uiRetryableSave") {
+            manager = Self.retryableSaveFixture()
+        } else {
+            manager = SessionManager()
+            manager.sessions = ScenarioFixtures.sessions(for: scenario)
+        }
         if ProcessInfo.processInfo.arguments.contains("-uiStorageError") {
             manager.lastStorageError = "Your session couldn't be saved. Free up storage and try again."
         }
@@ -133,6 +140,24 @@ struct ScenarioHostView: View {
         if settings.disableAnimations {
             UIView.setAnimationsEnabled(false)
         }
+    }
+
+    /// A failed real write, then a repaired destination. Never block or rewrite the user's session store.
+    private static func retryableSaveFixture() -> SessionManager {
+        let token = UUID().uuidString
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("MoveAI-Retry-UI-" + token)
+        let manager = SessionManager(userDefaults: UserDefaults(suiteName: "MoveAI.Retry.UI." + token)!,
+                                     sessionsDirectory: root)
+        let clip = Session(movementType: .squat, videoURL: root.appendingPathComponent("synthetic.mov"))
+        let blocked = root.appendingPathComponent(clip.id.uuidString + ".json", isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: blocked, withIntermediateDirectories: false)
+            manager.addSession(clip)
+            try FileManager.default.removeItem(at: blocked)
+        } catch {
+            assertionFailure("Could not prepare the isolated save-retry fixture: \(error)")
+        }
+        return manager
     }
 
     var body: some View {
@@ -224,6 +249,15 @@ private enum ScenarioViews {
             return AnyView(MuayThaiTechniqueSelectionView { _, _ in })
         case .homeEmpty:
             return AnyView(MovementMasteryHomeView(sessionManager: sessionManager))
+        case .videoImportDelayed:
+            // Exercise the real handoff pipeline, with no Photos library access.
+            return AnyView(VideoImportView(
+                movementType: .squat, sessionManager: sessionManager,
+                previewTransfer: {
+                    try await Task.sleep(for: .seconds(60))
+                    throw VideoImportError.failedToLoadVideo
+                }, onVideoProcessed: { _ in }, onSessionCreated: { _ in }
+            ))
         case .videoImportIdle:
             return AnyView(
                 VideoImportView(
@@ -379,6 +413,7 @@ private enum ScenarioFixtures {
              .dataInputPrefilled,
              .homeEmpty,
              .videoImportIdle,
+             .videoImportDelayed,
              .videoImportProcessing,
              .trendsEmpty:
             return []

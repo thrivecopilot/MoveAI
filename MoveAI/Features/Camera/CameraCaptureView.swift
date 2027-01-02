@@ -21,6 +21,7 @@ struct CameraCaptureView: View {
     @State private var showingRecordingError = false
     @State private var switchError: String?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
 
     init(
         movementType: MovementType,
@@ -84,6 +85,9 @@ struct CameraCaptureView: View {
             Log.video.debug("CameraCaptureView appeared; poseEnabled=\(cameraService.isPoseDetectionEnabled), hasPose=\(cameraService.poseAnalysisService.currentPose != nil)")
             cameraService.requestPermissionAndSetup()
         }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { cameraService.refreshPermissionAfterForeground() }
+        }
         .disabled(cameraService.isFinishingRecording)
         // Closing the screen discards the movie, so it can't be swiped away after Stop.
         .interactiveDismissDisabled(cameraService.isFinishingRecording)
@@ -125,23 +129,38 @@ struct CameraCaptureView: View {
 
     private var permissionPrompt: some View {
         VStack(alignment: .leading, spacing: 24) {
-            CoachHeadline(
-                text: "Let the app see you lift",
-                detail: "It needs the camera to film your set. The video stays on this phone.",
-                size: 48
-            )
-            VStack(spacing: 12) {
+            switch cameraService.cameraAccess.prompt {
+            case .allow:
+                CoachHeadline(
+                    text: "Let the app see you train",
+                    detail: "It needs the camera to film your movement. The video stays on this phone.",
+                    size: 48
+                )
                 Button("Allow camera") {
                     cameraService.requestPermissionAndSetup()
                 }
                 .buttonStyle(CoachPrimaryButtonStyle())
-
+                .disabled(cameraService.isRequestingPermission)
+            case .settings:
+                CoachHeadline(
+                    text: "Camera access is off",
+                    detail: "Allow camera access in Settings, then return here to record.",
+                    size: 48
+                )
                 Button("Open Settings") {
                     if let settingsURL = URL(string: UIApplication.openSettingsURLString) {
                         UIApplication.shared.open(settingsURL)
                     }
                 }
-                .buttonStyle(CoachSecondaryButtonStyle())
+                .buttonStyle(CoachPrimaryButtonStyle())
+            case .unavailable:
+                CoachHeadline(
+                    text: "Camera access is restricted",
+                    detail: "This device’s restrictions prevent recording. You can close this screen and choose an existing video instead.",
+                    size: 48
+                )
+            case nil:
+                EmptyView()
             }
         }
         .padding(.horizontal, 20)

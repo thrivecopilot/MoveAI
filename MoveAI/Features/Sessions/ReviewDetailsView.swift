@@ -125,7 +125,7 @@ struct ReviewDetailsView: View {
                         .font(.subheadline)
                         .foregroundColor(CoachTheme.Palette.muted)
                 }
-                if result.reliableScore != nil, let units = unitText(result) {
+                if let units = ShareWording.reviewCountText(in: result) {
                     Text(units)
                         .font(.headline)
                         .foregroundColor(CoachTheme.Palette.ink)
@@ -139,18 +139,6 @@ struct ReviewDetailsView: View {
                 }
             }
             Spacer(minLength: 0)
-        }
-    }
-
-    private func unitText(_ result: AnalysisResult) -> String? {
-        guard let summary = AnalysisSummaryBuilder.buildLegacy(from: result), summary.totalUnits > 0 else { return nil }
-        switch summary.unitKind {
-        case .rep: return "\(summary.goodUnits) of \(summary.totalUnits) reps looked good"
-        case .strike:
-            let good = "\(summary.goodUnits) of \(summary.totalUnits) strikes looked good"
-            guard let unchecked = summary.uncheckedUnits, unchecked > 0 else { return good }
-            return good + ". \(unchecked) not fully checked."
-        case .attempt: return nil
         }
     }
 

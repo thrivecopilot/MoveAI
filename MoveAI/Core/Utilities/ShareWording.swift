@@ -1,6 +1,6 @@
 import Foundation
 
-/// The short words on everything that is shared: the score card and the exported clip.
+/// Count and coverage wording for Review Details, the score card and the exported clip.
 enum ShareWording {
     enum ScoreCardTakeaway {
         case faults([FormFault])
@@ -74,6 +74,23 @@ enum ShareWording {
             text = "\(total) \(unitLabel)"
         }
         return UnitCount(total: total, unitLabel: unitLabel, clean: clean, text: text)
+    }
+
+    /// The sentence in Review Details. Strike summaries already disclose unjudged strikes.
+    static func reviewCountText(in result: AnalysisResult) -> String? {
+        guard result.reliableScore != nil, let summary = AnalysisSummaryBuilder.buildLegacy(from: result), summary.totalUnits > 0 else { return nil }
+        switch summary.unitKind {
+        case .rep:
+            let reps = summary.totalUnits == 1 ? "rep" : "reps"
+            let total = "\(summary.totalUnits) \(reps)"
+            guard hasJudgedCoverage(in: result) else { return total }
+            return "\(summary.goodUnits) of \(total) looked good"
+        case .strike:
+            let good = "\(summary.goodUnits) of \(summary.totalUnits) strikes looked good"
+            guard let unchecked = summary.uncheckedUnits, unchecked > 0 else { return good }
+            return good + ". \(unchecked) not fully checked."
+        case .attempt: return nil
+        }
     }
 
     /// A scored highlight with neither a count nor a supported grade keeps a neutral label.

@@ -1,6 +1,23 @@
 import XCTest
 
 final class StorageErrorUITests: XCTestCase {
+    @MainActor
+    func testRetrySavesThePendingClipAfterAcknowledgingTheWarning() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["--uitesting", "-uiScenario", "SessionHistory_empty", "-uiRetryableSave", "-uiDisableAnimations"]
+        app.launch()
+        let retry = app.buttons["StorageError.retry"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["StorageError.pendingClip"].label.contains("Squat"))
+        app.buttons["StorageError.dismiss"].tap()
+        XCTAssertTrue(retry.isHittable)
+        XCTAssertFalse(app.staticTexts["StorageError.message"].exists)
+        retry.tap()
+        XCTAssertTrue(retry.waitForNonExistence(timeout: 3))
+        XCTAssertFalse(app.staticTexts["StorageError.pendingClip"].exists)
+        XCTAssertFalse(app.staticTexts["StorageError.message"].exists)
+    }
+
     func testStorageErrorVisibleOnEveryRelevantScreen() throws {
         for scenario in ["Home_loaded", "SessionHistory_loaded", "VideoReview_overview_collapsed", "VideoReview_overview_medium"] {
             let app = XCUIApplication()
