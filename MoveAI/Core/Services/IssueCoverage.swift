@@ -42,7 +42,10 @@ enum IssueCoverage {
         movement: MovementType
     ) -> Bool {
         guard result.reliableScore != nil else { return false }
-        if movement == .muayThai, result.feedback.contains(where: {
+        // Running clips saved before check lists existed say nothing about a missing fault.
+        let needsRecordedPass = movement == .muayThai
+            || (movement == .running && MovementIssueKind.runningGaitChecks.contains(kind))
+        if needsRecordedPass, result.feedback.contains(where: {
             MovementIssueResolver.resolve(for: $0) == kind
                 && ($0.severity == .warning || $0.severity == .critical)
         }) {
@@ -55,10 +58,10 @@ enum IssueCoverage {
             // These two are skipped on a jab that runs straight into a cross.
             return false
         }
-        if movement == .muayThai {
-            // Only checks applicable to strikes in this clip appear in the detector's
+        if needsRecordedPass {
+            // Only checks that were measured in this clip appear in the detector's
             // pass list. A missing kind (including legacy results without checks) is
-            // unknown, not a pass; neither a selected strike nor a mixed clip proves it.
+            // unknown, not a pass; for strikes, neither a selected technique nor a mixed clip proves it.
             return result.checks?.passed.contains(kind) == true
         }
         guard movement == .squat else { return true }

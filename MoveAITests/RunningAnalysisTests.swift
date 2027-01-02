@@ -320,6 +320,27 @@ final class RunningAnalysisTests: XCTestCase {
         }
     }
 
+    func testRunWithoutARecordedCheckIsNotACleanClip() throws {
+        let kind = MovementIssueKind.runningLowCadence
+        let fault = runClip(AnalysisResult(score: 88, feedback: [
+            FormFeedback(category: .posture, message: "Low cadence", severity: .warning, timestamp: 1, issueKind: kind)]), at: 100)
+        let unknown = runClip(AnalysisResult(score: 100, feedback: []), at: 200)
+        let partial = runClip(AnalysisResult(score: 100, feedback: [],
+            checks: FormChecks(passed: [.runningExcessiveForwardLean])), at: 300)
+        let pass = runClip(AnalysisResult(score: 100, feedback: [], checks: FormChecks(passed: [kind])), at: 400)
+        let laterUnknown = runClip(AnalysisResult(score: 100, feedback: []), at: 500)
+        let again = runClip(fault.analysisResult!, at: 600)
+        func row(_ sessions: [Session]) -> ProgressStory.FaultRow? {
+            ProgressStory.build(sessions: sessions, movement: .running).faults.first { $0.kind == kind }
+        }
+
+        XCTAssertEqual(row([fault, unknown, partial])?.status, .active, "No record of the check is not a pass")
+        XCTAssertEqual(row([fault, unknown, partial, pass, laterUnknown])?.status, .fixed(cleanSessions: 1))
+        XCTAssertEqual(row([fault, pass, laterUnknown, again])?.status, .active)
+        XCTAssertEqual(IssueCoverage.observableSessions(for: kind, in: [fault, unknown, partial, pass]).map(\.id), [fault.id, pass.id])
+        XCTAssertEqual(unknown.score, 100)
+    }
+
     /// Five seconds of one made-up runner, side on, placed in a picture of the given width / height.
     private func analyzeRunner(
         aspect: Double, lean: Double, rightSwing: Double = 0.12, travel: Double = 0,
