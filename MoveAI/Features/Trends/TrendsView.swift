@@ -87,6 +87,9 @@ struct TrendsView: View {
         if story.latest == nil {
             return "Film two clips from the same angle and you'll see them side by side here."
         }
+        if story.lacksComparableEarlierRun {
+            return "No earlier run has the same recorded gait checks. Film your whole body from the same angle to compare runs."
+        }
         if story.first == nil {
             return "Film another from the same angle to see what changed."
         }

@@ -33,6 +33,7 @@ struct ProgressStory {
     /// Scores that can be compared with each other, oldest first.
     let scores: [Double]
     let faults: [FaultRow]
+    let lacksComparableEarlierRun: Bool
 
     /// Only shown when there are recent scored clips but no fault rows.
     let emptyFaultsMessage: String?
@@ -45,6 +46,7 @@ struct ProgressStory {
 
     func headline(calendar: Calendar = .current) -> String {
         guard latest != nil else { return "Nothing to compare yet" }
+        if lacksComparableEarlierRun { return "No comparable run yet" }
         guard let first, let change else { return "First clip is in" }
         let since = calendar.isDateInToday(first.timestamp)
             ? "today"
@@ -64,9 +66,11 @@ struct ProgressStory {
             .sorted { $0.timestamp > $1.timestamp }
         let latest = analyzed.first
 
-        // A front view leaves depth out of the score, so only compare clips that judged the same things.
-        let judgesDepth = latest.map { sessionJudgesDepth($0) } ?? true
-        let comparable = analyzed.filter { sessionJudgesDepth($0) == judgesDepth }
+        // Keep the latest clip visible even when its older check metadata is unknown.
+        let comparable = analyzed.filter { clip in
+            guard let latest else { return false }
+            return clip.id == latest.id || IssueCoverage.scoresAreComparable(clip, latest)
+        }
 
         let recent = Array(analyzed.prefix(lookback))
         let rows = faultRows(in: recent)
@@ -89,12 +93,9 @@ struct ProgressStory {
             latest: latest,
             scores: comparable.reversed().compactMap(\.score),
             faults: rows,
+            lacksComparableEarlierRun: movement == .running && analyzed.count > 1 && comparable.count == 1,
             emptyFaultsMessage: emptyMessage
         )
-    }
-
-    private static func sessionJudgesDepth(_ session: Session) -> Bool {
-        session.analysisResult.map { IssueCoverage.judgesDepth($0, movement: session.movementType) } ?? true
     }
 
     private static func faultRows(in recent: [Session]) -> [FaultRow] {
