@@ -255,6 +255,71 @@ final class RunningAnalysisTests: XCTestCase {
         XCTAssertTrue(gap.feedback.contains { $0.issueKind == .runningExcessiveVerticalOscillation })
     }
 
+    private func runClip(_ result: AnalysisResult, at time: TimeInterval) -> Session {
+        Session(movementType: .running, videoURL: URL(fileURLWithPath: "/dev/null"),
+                timestamp: Date(timeIntervalSince1970: time), analysisResult: result)
+    }
+
+    func testLosingAnkleTrackingDoesNotMakeTheSameRunARecord() throws {
+        let full = try analyzeRunner(aspect: 1, lean: 5, cadence: 120)
+        let cropped = try analyzeRunner(aspect: 1, lean: 5, cadence: 120, hideAnkles: { _ in true })
+        let earlier = runClip(full, at: 100)
+        let later = runClip(cropped, at: 200)
+        XCTAssertEqual(earlier.score, 88)
+        XCTAssertEqual(later.score, 100) // The one judged check still has a valid individual score.
+        XCTAssertTrue(full.feedback.contains { $0.issueKind == .runningLowCadence })
+        XCTAssertTrue(cropped.checks?.notJudged.contains(.runningLowCadence) == true)
+
+        let story = ProgressStory.build(sessions: [earlier, later], movement: .running)
+        XCTAssertEqual(story.latest?.id, later.id)
+        XCTAssertNil(story.first)
+        XCTAssertNil(story.change)
+        XCTAssertEqual(story.scores, [100])
+        XCTAssertEqual(story.headline(), "No comparable run yet")
+        XCTAssertTrue(story.faults.contains { $0.kind == .runningLowCadence && $0.isActive })
+        XCTAssertNil(AthleteMemoryEngine.compareSession(later, against: [earlier, later]))
+        XCTAssertEqual(ProgressStory.build(sessions: [later], movement: .running).headline(), "First clip is in")
+    }
+
+    func testRunComparisonFindsEarlierMatchingChecksEvenWhenFaultTurnsIntoPass() throws {
+        let slow = runClip(try analyzeRunner(aspect: 1, lean: 5, cadence: 120), at: 100)
+        let partial = runClip(try analyzeRunner(aspect: 1, lean: 5, cadence: 120, hideAnkles: { _ in true }), at: 200)
+        let faster = runClip(try analyzeRunner(aspect: 1, lean: 5, cadence: 176), at: 300)
+        let history = [faster, partial, slow]
+        let story = ProgressStory.build(sessions: history, movement: .running)
+        XCTAssertEqual(story.scores, [88, 100])
+        XCTAssertEqual(story.first?.id, slow.id)
+        XCTAssertEqual(story.change, 12)
+        let comparison = try XCTUnwrap(AthleteMemoryEngine.compareSession(faster, against: history))
+        XCTAssertEqual(comparison.referenceBestSessionId, slow.id)
+        XCTAssertTrue(comparison.isNewPersonalBest)
+    }
+
+    func testRunComparisonUsesCheckIdentityAndRequiresKnownCoverage() {
+        func partial(_ judged: MovementIssueKind, _ value: Double) -> AnalysisResult {
+            AnalysisResult(score: value, feedback: [], checks: FormChecks(
+                passed: [judged], notJudged: MovementIssueKind.runningGaitChecks.filter { $0 != judged }))
+        }
+        let clean = runClip(partial(.runningLowCadence, 100), at: 100)
+        let same = runClip(partial(.runningLowCadence, 100), at: 200)
+        XCTAssertTrue(IssueCoverage.scoresAreComparable(clean, same))
+        XCTAssertEqual(AthleteMemoryEngine.compareSession(same, against: [clean])?.isMatchedPersonalBest, true)
+
+        var otherResults = [partial(.runningExcessiveForwardLean, 100)]
+        for checks in [nil, FormChecks(), FormChecks(passed: [.runningLowCadence]),
+                       FormChecks(passed: [.runningLowCadence], notJudged: MovementIssueKind.runningGaitChecks)] as [FormChecks?] {
+            otherResults.append(AnalysisResult(score: 100, feedback: [], checks: checks))
+        }
+        for other in otherResults {
+            let later = runClip(other, at: 300)
+            XCTAssertEqual(later.score, 100)
+            XCTAssertFalse(IssueCoverage.scoresAreComparable(clean, later))
+            XCTAssertFalse(IssueCoverage.scoresAreComparable(later, clean))
+            XCTAssertNil(AthleteMemoryEngine.compareSession(later, against: [clean]))
+            XCTAssertNil(ProgressStory.build(sessions: [clean, later], movement: .running).change)
+        }
+    }
+
     /// Five seconds of one made-up runner, side on, placed in a picture of the given width / height.
     private func analyzeRunner(
         aspect: Double, lean: Double, rightSwing: Double = 0.12, travel: Double = 0,

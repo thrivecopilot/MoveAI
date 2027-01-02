@@ -136,7 +136,7 @@ enum AthleteMemoryEngine {
         let priorSessions = analyzedSessions(from: history, movement: target.movementType)
             .filter { $0.id != target.id && $0.timestamp < target.timestamp }
 
-        guard let referenceBest = bestScoredSession(in: priorSessions.filter(judgesDepth)),
+        guard let referenceBest = bestScoredSession(in: priorSessions.filter { IssueCoverage.scoresAreComparable($0, target) }),
               let referenceBestResult = referenceBest.analysisResult else {
             return nil
         }

@@ -11,6 +11,31 @@ enum IssueCoverage {
         return canObserve(.squatDepthTooShallow, in: result, movement: movement)
     }
 
+    /// Two runs are comparable only when both scores included the same known gait checks.
+    /// A warning is evidence of a measured check, just as a pass is.
+    static func scoresAreComparable(_ lhs: Session, _ rhs: Session) -> Bool {
+        guard lhs.movementType == rhs.movementType,
+              let left = lhs.analysisResult, let right = rhs.analysisResult,
+              left.reliableScore != nil, right.reliableScore != nil else { return false }
+        if lhs.movementType == .running {
+            guard let basis = runningScoreBasis(left) else { return false }
+            return basis == runningScoreBasis(right)
+        }
+        return judgesDepth(left, movement: lhs.movementType) == judgesDepth(right, movement: rhs.movementType)
+    }
+
+    private static func runningScoreBasis(_ result: AnalysisResult) -> Set<MovementIssueKind>? {
+        guard let checks = result.checks else { return nil }
+        let gait = Set(MovementIssueKind.runningGaitChecks)
+        let faults = result.feedback.filter { $0.severity == .warning || $0.severity == .critical }
+            .compactMap { MovementIssueResolver.resolve(for: $0) }
+        let judged = Set(checks.passed).union(faults).intersection(gait)
+        let skipped = Set(checks.notJudged).intersection(gait)
+        // Missing or contradictory legacy metadata cannot establish a comparison.
+        guard !judged.isEmpty, judged.isDisjoint(with: skipped), judged.union(skipped) == gait else { return nil }
+        return judged
+    }
+
     static func canObserve(
         _ kind: MovementIssueKind,
         in result: AnalysisResult,
