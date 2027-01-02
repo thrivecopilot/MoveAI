@@ -11,13 +11,41 @@ enum IssueCoverage {
         return canObserve(.squatDepthTooShallow, in: result, movement: movement)
     }
 
+    /// Two runs are comparable only when both scores included the same known gait checks.
+    /// A warning is evidence of a measured check, just as a pass is.
+    static func scoresAreComparable(_ lhs: Session, _ rhs: Session) -> Bool {
+        guard lhs.movementType == rhs.movementType,
+              let left = lhs.analysisResult, let right = rhs.analysisResult,
+              left.reliableScore != nil, right.reliableScore != nil else { return false }
+        if lhs.movementType == .running {
+            guard let basis = runningScoreBasis(left) else { return false }
+            return basis == runningScoreBasis(right)
+        }
+        return judgesDepth(left, movement: lhs.movementType) == judgesDepth(right, movement: rhs.movementType)
+    }
+
+    private static func runningScoreBasis(_ result: AnalysisResult) -> Set<MovementIssueKind>? {
+        guard let checks = result.checks else { return nil }
+        let gait = Set(MovementIssueKind.runningGaitChecks)
+        let faults = result.feedback.filter { $0.severity == .warning || $0.severity == .critical }
+            .compactMap { MovementIssueResolver.resolve(for: $0) }
+        let judged = Set(checks.passed).union(faults).intersection(gait)
+        let skipped = Set(checks.notJudged).intersection(gait)
+        // Missing or contradictory legacy metadata cannot establish a comparison.
+        guard !judged.isEmpty, judged.isDisjoint(with: skipped), judged.union(skipped) == gait else { return nil }
+        return judged
+    }
+
     static func canObserve(
         _ kind: MovementIssueKind,
         in result: AnalysisResult,
         movement: MovementType
     ) -> Bool {
         guard result.reliableScore != nil else { return false }
-        if movement == .muayThai, result.feedback.contains(where: {
+        // Running clips saved before check lists existed say nothing about a missing fault.
+        let needsRecordedPass = movement == .muayThai
+            || (movement == .running && MovementIssueKind.runningGaitChecks.contains(kind))
+        if needsRecordedPass, result.feedback.contains(where: {
             MovementIssueResolver.resolve(for: $0) == kind
                 && ($0.severity == .warning || $0.severity == .critical)
         }) {
@@ -30,10 +58,10 @@ enum IssueCoverage {
             // These two are skipped on a jab that runs straight into a cross.
             return false
         }
-        if movement == .muayThai {
-            // Only checks applicable to strikes in this clip appear in the detector's
+        if needsRecordedPass {
+            // Only checks that were measured in this clip appear in the detector's
             // pass list. A missing kind (including legacy results without checks) is
-            // unknown, not a pass; neither a selected strike nor a mixed clip proves it.
+            // unknown, not a pass; for strikes, neither a selected technique nor a mixed clip proves it.
             return result.checks?.passed.contains(kind) == true
         }
         guard movement == .squat else { return true }
